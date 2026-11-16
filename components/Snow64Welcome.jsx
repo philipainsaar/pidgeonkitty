@@ -14,6 +14,9 @@ import { startSnow64Music } from "./snow64Music";
 import { Snow64TextureProvider } from "./snow64VisualMaterials";
 import Snow64IntroCourse, { introGroundY } from "./Snow64IntroCourse";
 import Snow64HDRSky from "./Snow64HDRSky";
+import Snow360StyleStudioPanel from "./Snow360StyleStudioPanel";
+import Snow360WelcomeStudioMirror from "./Snow360WelcomeStudioMirror";
+import { readSnow360Outfit, writeSnow360Outfit } from "./snow360Wardrobe";
 
 // The original gameplay scene loads behind the welcome. The intro camera and
 // rider animations stay exactly as before; the visual changes are CSS only.
@@ -27,7 +30,7 @@ function WelcomeHDRSky({ mobile }) {
   </Suspense>;
 }
 
-function WelcomeScene({rider,onError,mobile,stage,onComplete}) {
+function WelcomeScene({rider,onError,mobile,stage,onComplete,studio}) {
   return <Snow64ModelProvider><Snow64TextureProvider mobile={mobile}>
     <color attach="background" args={["#bfd9e6"]}/>
     <fog attach="fog" args={["#bfd9e6",30,138]}/>
@@ -40,7 +43,9 @@ function WelcomeScene({rider,onError,mobile,stage,onComplete}) {
       <Snow360RiderBoundary key={`${rider}:${mobile}`} onError={onError}>
         <Snow64StartCeremony riderId={rider} mobile={mobile}
           phase={stage === "ready" ? "ready" : "intro"}
-          onComplete={onComplete} groundY={introGroundY}/>
+          onComplete={onComplete} groundY={introGroundY} styleStudio={studio}/>
+        <Snow360WelcomeStudioMirror active={!!studio?.open}
+          enabled={studio?.mirror!==false} mobile={mobile}/>
       </Snow360RiderBoundary>
     </Suspense>
   </Snow64TextureProvider></Snow64ModelProvider>;
@@ -75,6 +80,33 @@ export default function Snow64Welcome(){
   const [retro,setRetro]=useState(false);
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [assetsReady,setAssetsReady]=useState(false);
+  // Reuse the Welcome canvas, character and rig in Style Studio.
+  const [studioOpen,setStudioOpen]=useState(false);
+  const [studioTop,setStudioTop]=useState(null);
+  const [studioAnimation,setStudioAnimation]=useState("Wave_Hello");
+  const [studioPlaying,setStudioPlaying]=useState(true);
+  const [studioSpeed,setStudioSpeed]=useState(1);
+  const [studioView,setStudioView]=useState("front");
+  const [studioYaw,setStudioYaw]=useState(0);
+  const [studioZoom,setStudioZoom]=useState(1);
+  const [studioMirror,setStudioMirror]=useState(true);
+  const [outfitRevision,setOutfitRevision]=useState(0);
+  const startStudio=useCallback(()=>{
+    let top=null;
+    try {top=readSnow360Outfit(window.localStorage).top;} catch {}
+    setStudioTop(top);
+    setStudioAnimation("Wave_Hello");setStudioPlaying(true);setStudioView("front");
+    setStudioYaw(0);setStudioZoom(1);setStudioMirror(true);
+    setSettingsOpen(false);setStudioOpen(true);
+  },[]);
+  const closeStudio=useCallback(()=>setStudioOpen(false),[]);
+  const saveStudio=useCallback(()=>{
+    try {writeSnow360Outfit(window.localStorage,studioTop);} catch(e) {
+      window.alert("Outfit could not be saved: storage is blocked.");return;
+    }
+    setStudioOpen(false);
+    setOutfitRevision(n=>n+1);
+  },[studioTop]);
   const {active:loadingActive,progress:loadingProgress,total:loadTotal}=useProgress();
   const committed=useRef(false);
   const canPlay=assetsReady && riderStatus.ready && !introError;
@@ -110,15 +142,15 @@ export default function Snow64Welcome(){
   },[]);
 
   const play=useCallback(()=>{
-    if(stage!=="ready"||!canPlay)return;
+    if(stage!=="ready"||!canPlay||studioOpen)return;
     setSnow64AudioEnabled(soundOn);
     if(soundOn)unlockSnow64Audio();
     if(musicOn)void startSnow64Music();
     setStage("intro");
-  },[stage,soundOn,musicOn,canPlay]);
+  },[stage,soundOn,musicOn,canPlay,studioOpen]);
 
   useEffect(()=>{
-    if(stage!=="ready")return;
+    if(stage!=="ready"||studioOpen)return;
     const down=e=>{
       if(e.target?.closest?.("button"))return;
       if(e.code==="Space"||e.key==="Enter"){
@@ -127,7 +159,7 @@ export default function Snow64Welcome(){
     };
     window.addEventListener("keydown",down);
     return()=>window.removeEventListener("keydown",down);
-  },[stage,play]);
+  },[stage,play,studioOpen]);
 
   // Preserve the existing seamless preloaded-game handoff and all input options.
   useEffect(()=>{
@@ -171,7 +203,7 @@ export default function Snow64Welcome(){
   },[stage,trickButtons,soundOn,musicOn,retro]);
 
   return <>
-    <SnowboardGame renderActive={stage!=="ready"&&stage!=="intro"}
+    <SnowboardGame key={`studio-outfit-${outfitRevision}`} renderActive={stage!=="ready"&&stage!=="intro"}
       rider={rider} onRiderChange={setRider} onRiderStatus={setRiderStatus}/>
     {stage!=="done"&&<style>{`
       main > div:has([data-snow64-settings="true"]) {visibility:hidden!important;pointer-events:none!important;}
@@ -188,7 +220,10 @@ export default function Snow64Welcome(){
         style={{position:"absolute",inset:0,pointerEvents:"none",
           opacity:assetsReady?1:0,transition:"opacity .72s ease-out"}}>
         <WelcomeScene rider={rider} onError={setIntroError} mobile={mobile}
-          stage={stage} onComplete={onComplete}/>
+          stage={stage} onComplete={onComplete}
+          studio={{open:studioOpen,top:studioTop,animation:studioAnimation,
+            playing:studioPlaying,speed:studioSpeed,view:studioView,yaw:studioYaw,
+            zoom:studioZoom,mirror:studioMirror}}/>
       </Canvas>}
       <style>{`
         @keyframes snow360LogoHover {0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-5px)}}
@@ -203,7 +238,8 @@ export default function Snow64Welcome(){
       <div className="snow360-start-logo" style={{position:"absolute",zIndex:3,pointerEvents:"none",
         left:"50%",top:mobile?"7.2%":"6.6%",
         width:mobile?"min(82vw,350px)":"min(44vw,520px)",
-        aspectRatio:"2.3 / 1",transform:"translateX(-50%)"}}>
+        aspectRatio:"2.3 / 1",transform:"translateX(-50%)",
+        opacity:studioOpen?0:1,transition:"opacity .5s ease"}}>
         <img src="/images/Snow360Logo-background.png" alt="" aria-hidden="true"
           draggable={false} decoding="async" loading="eager"
           style={{width:"100%",height:"100%",position:"absolute",inset:0,
@@ -226,7 +262,9 @@ export default function Snow64Welcome(){
         bottom:mobile?"max(15px,env(safe-area-inset-bottom))":"clamp(18px,4.7vh,65px)",
         transform:"translateX(-50%)",width:mobile?"min(83vw,330px)":"min(320px,88vw)",
         display:"flex",flexDirection:"column",gap:11,alignItems:"stretch",
-        boxSizing:"border-box",textAlign:"center",color:"#355676"}}>
+        boxSizing:"border-box",textAlign:"center",color:"#355676",
+        opacity:studioOpen?0:1,pointerEvents:studioOpen?"none":"auto",
+        transition:"opacity .35s ease"}}>
 
         {/* Settings expand UPWARDS from the controls. Each option floats alone.
             There is deliberately NO glass menu window behind any of them. */}
@@ -289,6 +327,24 @@ export default function Snow64Welcome(){
         whiteSpace:"nowrap",pointerEvents:"none"}}>
         {stage==="intro"?"GET READY! ❄":"LET'S RIDE!"}
       </div>}
+      {stage==="ready"&&!studioOpen&&<button type="button"
+        aria-label="Open Style Studio" onClick={startStudio}
+        style={{position:"absolute",zIndex:10,right:mobile?"10px":"clamp(12px,3vw,38px)",
+          top:mobile?"max(72px,env(safe-area-inset-top))":"clamp(18px,3vw,36px)",
+          padding:mobile?"9px 12px":"12px 17px",borderRadius:999,
+          border:"2px solid white",background:"linear-gradient(115deg,#ffe4f1,#e7d7ff,#d1edff)",
+          color:"#6b4c80",font:"900 13px Fredoka,system-ui,sans-serif",
+          cursor:"pointer",boxShadow:"0 8px 22px #2c436d35"}}>♡ STYLE STUDIO</button>}
+      {stage==="ready"&&studioOpen&&<Snow360StyleStudioPanel
+        top={studioTop} setTop={setStudioTop}
+        clip={studioAnimation} setClip={setStudioAnimation}
+        playing={studioPlaying} setPlaying={setStudioPlaying}
+        speed={studioSpeed} setSpeed={setStudioSpeed}
+        cameraView={studioView} setCameraView={setStudioView}
+        mirror={studioMirror} setMirror={setStudioMirror}
+        rotate={d=>setStudioYaw(v=>v+d)}
+        zoom={d=>setStudioZoom(v=>Math.max(.7,Math.min(1.7,v+d)))}
+        onClose={closeStudio} onSave={saveStudio}/>}
     </div>}
   </>;
 }

@@ -27,6 +27,8 @@ import Snow360RiderSecret from "./Snow360RiderSecret";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
 import { getSnow360Rider, assertSnow360Clips, snow360CarvePose } from "./snow360RiderConfig";
 import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
+import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
+import { readSnow360BrowserTop } from "./snow360Wardrobe";
 import { Snow64ExplosionVFX } from "./snow64ExplosionVFX";
 import { useSnow64Obstacles, Snow64ObstacleField, Snow64ObstacleShatterVFX, getSnow64ObstacleParams, getSnow64ObstacleBaseY, snow64ObstacleHit } from "./snow64Obstacles";
 import Snow360CloudRamp from "./Snow360CloudRamps";
@@ -1363,6 +1365,7 @@ function activateArmedTrick(s) {
 
 function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueRef, stateRef, collectedRef, cameraOrbitRef, onHud, onFinish, onSound }) {
   const profile=getSnow360Rider(rider);
+  const equippedTop = rider === "alien-cat" ? readSnow360BrowserTop() : null;
   const {scene, animations}=useGLTF(mobile?profile.mobile:profile.desktop);
   useMemo(()=>assertSnow360Clips(animations),[animations]);
   const character=useMemo(()=>cloneSkinned(scene),[scene]);
@@ -2607,6 +2610,7 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
         <group ref={riderModel} position-x={profile.offsetX}>
           <group ref={plushVisual}>
             <primitive object={character} dispose={null} scale={profile.scale} />
+            <Snow360SkinnedWardrobe character={character} top={equippedTop}/>
           </group>
         </group>
       </group>

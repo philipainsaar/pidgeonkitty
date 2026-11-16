@@ -1,4 +1,5 @@
 // One contract for the welcome scene, game and character inspection page.
+
 export const SNOW360_GAME_CLIPS = Object.freeze([
   "SnowboardIdle", "SnowboardCruise", "SnowboardTuck",
   "SnowboardCarveLeft", "SnowboardCarveRight", "SnowboardOllie",
@@ -24,6 +25,8 @@ const riders = Object.freeze({
   }),
 });
 
+// All modes load the exact same base game model. Outfits are now separate
+// skinned garments attached to that character's existing skeleton.
 export function getSnow360Rider(id) {
   return riders[id] || riders["alien-cat"];
 }
@@ -31,7 +34,7 @@ export function getSnow360Rider(id) {
 export function assertSnow360Clips(animations) {
   const names = new Set(animations.map(clip => clip.name));
   const missing = SNOW360_GAME_CLIPS.filter(name => !names.has(name));
-  if (missing.length) throw new Error(`Rider is missing animations: ${missing.join(", ")}`);
+  if (missing.length) throw new Error(`Rider is missing animations: ${missing.join(', ')}`);
 }
 
 /** Hysteresis keeps small steering corrections from restarting the carve. */

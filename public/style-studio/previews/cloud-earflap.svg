@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Wardrobe concept thumbnail">
+    <defs>
+      <linearGradient id="fabric" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4f1ff"/><stop offset=".52" stop-color="#fae8f7"/><stop offset="1" stop-color="#e9d5ff"/></linearGradient>
+      <radialGradient id="glow"><stop offset="0" stop-color="#ffffff" stop-opacity=".75"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    </defs>
+    <circle cx="128" cy="129" r="115" fill="url(#glow)"/>
+    <g transform="translate(0 0)"><path d="M66 145 Q62 64 127 58 Q196 63 190 145Z" fill="url(#fabric)" stroke="#cbb7da" stroke-width="5" stroke-linejoin="round"/><path d="M60 141 Q128 162 194 141" stroke="#fff" stroke-width="11" fill="none"/><path d="M63 149 Q30 150 48 212 L75 205 L93 158Z" fill="url(#fabric)" stroke="#cbb7da" stroke-width="5" stroke-linejoin="round"/><path d="M190 149 Q218 150 210 211 L183 205 L165 158Z" fill="url(#fabric)" stroke="#cbb7da" stroke-width="5" stroke-linejoin="round"/><circle cx="127" cy="52" r="19" fill="#fff9fd"/><path d="M70 176 L69 199 M187 176 L189 199" stroke="#ffffff" stroke-opacity=".85" stroke-width="3" stroke-dasharray="5 7" fill="none" stroke-linecap="round"/></g>
+    <g fill="#fffaf4" opacity=".9"><path d="M35 46 l3 9 9 3 -9 3 -3 9 -3 -9 -9 -3 9 -3Z"/><path d="M218 37 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2Z"/><circle cx="218" cy="221" r="4"/></g>
+    </svg>

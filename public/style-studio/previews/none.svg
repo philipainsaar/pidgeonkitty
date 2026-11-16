@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Wardrobe concept thumbnail">
+    <defs>
+      <linearGradient id="fabric" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ede9fb"/><stop offset=".52" stop-color="#fae8f7"/><stop offset="1" stop-color="#e7f4ff"/></linearGradient>
+      <radialGradient id="glow"><stop offset="0" stop-color="#ffffff" stop-opacity=".75"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    </defs>
+    <circle cx="128" cy="129" r="115" fill="url(#glow)"/>
+    <g transform="translate(0 0)"><circle cx="128" cy="132" r="64" fill="#f8f3ff" stroke="#ded0e9" stroke-width="6" stroke-dasharray="8 9"/><path d="M97 102 L159 164 M159 102 L97 164" stroke="#b6a7c7" stroke-linecap="round" stroke-width="10"/></g>
+    <g fill="#fffaf4" opacity=".9"><path d="M35 46 l3 9 9 3 -9 3 -3 9 -3 -9 -9 -3 9 -3Z"/><path d="M218 37 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2Z"/><circle cx="218" cy="221" r="4"/></g>
+    </svg>

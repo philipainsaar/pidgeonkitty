@@ -9,6 +9,8 @@ import { useSnowModel, SnowGLBInstances, SnowGLBVisual } from "./snow64VisualMod
 import { useSnow64Texture } from "./snow64VisualMaterials";
 import { getSnow360Rider, assertSnow360Clips } from "./snow360RiderConfig";
 import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
+import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
+import { readSnow360BrowserTop } from "./snow360Wardrobe";
 
 const FRONT_REVEAL = 1.15;
 const WALK_END = 2.18;
@@ -121,8 +123,9 @@ function IntroSundaeTrees({ groundY, mobile }) {
   </group>;
 }
 
-export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase, onComplete, groundY }) {
+export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase, onComplete, groundY, styleStudio=null }) {
   const profile=getSnow360Rider(riderId);
+  const top = riderId === "alien-cat" ? (styleStudio?.open ? styleStudio.top : readSnow360BrowserTop()) : null;
   const { scene, animations } = useGLTF(mobile ? profile.mobile : profile.desktop);
   useMemo(()=>assertSnow360Clips(animations),[animations]);
   const character = useMemo(() => cloneSkinned(scene), [scene]);
@@ -131,6 +134,7 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
   const waveBone = useMemo(() => findWaveBone(character), [character]);
   const root = useRef(), rider = useRef(), board = useRef(), dust = useRef();
   const previousPhase = useRef(null), elapsed = useRef(0), finished = useRef(false);
+  const studioBlend=useRef(0), studioSpin=useRef(0);
   const asset = useSnowModel("snowboard"), { camera } = useThree();
   const aim = useMemo(() => new THREE.Vector3(), []), goal = useMemo(() => new THREE.Vector3(), []);
   const matchingGameCamera = useMemo(() => new THREE.Vector3(), []), gameAim = useMemo(() => new THREE.Vector3(), []);
@@ -154,6 +158,9 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     }
 
     const playing = phase === "intro";
+    const inStudio = !!styleStudio?.open && !playing;
+    studioBlend.current = THREE.MathUtils.damp(studioBlend.current,inStudio?1:0,5.2,dt);
+    studioSpin.current = THREE.MathUtils.damp(studioSpin.current,inStudio?(styleStudio.yaw||0):0,7,dt);
     if (playing) elapsed.current = Math.min(INTRO_END, elapsed.current + dt);
     const t = playing ? elapsed.current : 0;
     const walkP = ease((t - .74) / (WALK_END - .74));
@@ -162,11 +169,12 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     const y = groundY(0, z);
 
     const waveName=clips[profile.wave] ? profile.wave : "SnowboardIdle";
-    if (!playing || t < .95) animate(waveName, .9);
+    if (inStudio && clips[styleStudio.animation]) animate(styleStudio.animation,styleStudio.speed||1);
+    else if (!playing || t < .95) animate(waveName, .9);
     else if (t < WALK_END) animate(clips.Walk ? "Walk" : "Run", .9);
     else if(t < MOUNT_END) animate("SnowboardRemount",clips.SnowboardRemount.duration/(MOUNT_END-WALK_END));
     else animate("SnowboardCruise");
-    animator.update(dt);
+    animator.update(inStudio && !styleStudio.playing ? 0 : dt);
     if (waveBone && !clips[profile.wave]) {
       const waveAmount = playing ? 1 - ease((t - .45) / .60) : 1;
       waveBone.rotation.x += waveAmount * (.22 + .15 * Math.sin(clock.elapsedTime * 5.5));
@@ -175,7 +183,8 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
 
     if (root.current) root.current.position.set(0, y + .12, z);
     if (rider.current) {
-      rider.current.rotation.y = profile.plush ? lerp(Math.PI,Math.PI/2,mountP) : Math.PI/2;
+      rider.current.rotation.y = (profile.plush ? lerp(Math.PI,Math.PI/2,mountP) : Math.PI/2)
+        + studioSpin.current * studioBlend.current;
       rider.current.position.x = profile.offsetX*mountP;
       rider.current.position.y = profile.plush
         ? lerp(-.12-.013*profile.scale,profile.bindingHeight,mountP)
@@ -222,9 +231,24 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     gameAim.set(0, startGround + 1.14, -1.30);
     aim.lerp(gameAim, returnP);
 
+    // Cinematic welcome-to-wardrobe camera dolly: same scene, same character.
+    const zCenter=1.80;
+    const cameraZoom=Math.max(.7,Math.min(1.7,styleStudio?.zoom||1));
+    const view=styleStudio?.view||"front";
+    const positions={front:[0.40,2.18,-2.20],side:[4.1,2.1,zCenter],
+      back:[0,2.15,5.85],mirror:[0.65,2.07,-2.55]};
+    const p=positions[view]||positions.front;
+    const aimStudio=new THREE.Vector3(mobile?-.35:-.65,groundY(0,zCenter)+1.02,zCenter);
+    const nextStudio=new THREE.Vector3(
+      aimStudio.x+(p[0]-aimStudio.x)*cameraZoom,
+      aimStudio.y+(p[1]-aimStudio.y)*cameraZoom,
+      aimStudio.z+(p[2]-aimStudio.z)*cameraZoom);
+    goal.lerp(nextStudio,studioBlend.current);
+    aim.lerp(aimStudio,studioBlend.current);
     camera.position.copy(goal);
     camera.lookAt(aim);
-    camera.fov = lerp(mobile ? 55 : 50, mobile ? 43 : 42, returnP);
+    camera.fov = lerp(lerp(mobile ? 55 : 50, mobile ? 43 : 42, returnP),
+      mobile ? 43 : 38, studioBlend.current);
     camera.updateProjectionMatrix();
 
     if (playing && t >= INTRO_END && !finished.current) {
@@ -238,6 +262,7 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     <group ref={root}>
       <group ref={rider}>
         <primitive object={character} dispose={null} scale={profile.scale} />
+        <Snow360SkinnedWardrobe character={character} top={top}/>
       </group>
       <group ref={board}>
         {asset ? <SnowGLBVisual asset={asset} type="snowboard" dimensions={[.74, .25, 2.43]} />

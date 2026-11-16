@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="theme-color" content="#ebe4fc"/>
+  <title>SNOW360 | Alien Cat Style Studio</title>
+  <script>
+    if (new URLSearchParams(location.search).get('embedded') === '1') {
+      document.documentElement.classList.add('snow360-embedded');
+    }
+  </script>
+  <link rel="stylesheet" href="./styles.css"/>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="site-shell">
+    <header class="site-header">
+      <div class="brand" aria-label="SNOW360 Alien Cat Style Studio">
+        <div class="brand-mark" aria-hidden="true">✳</div>
+        <div><span class="brand-title">SNOW<span>360</span></span><span class="brand-subtitle">ALIEN CAT • STYLE STUDIO</span></div>
+      </div>
+      <div class="header-right"><span class="status-light"></span><span id="modelStatus">LOADING CHARACTER</span><button id="resetAll" class="header-reset" title="Remove clothing and reset the view">↺ <span>Reset look</span></button></div>
+    </header>
+
+    <main class="studio">
+      <section class="viewer" aria-label="Interactive 3D character and mirror">
+        <div class="halo halo-one"></div><div class="halo halo-two"></div>
+        <div class="stage-top">
+          <div class="stage-eyebrow">✦ LIVE 3D FITTING ROOM</div>
+          <div class="stage-title">Your alien, your style<span> ♡</span></div>
+        </div>
+        
+        <div class="snow360-game-nav"><button id="returnWithoutSaving" type="button" class="snow360-game-back">← Back to game</button><button id="saveAndReturn" type="button" class="snow360-game-save">♡ Save outfit &amp; return</button></div>
+        <canvas id="threeCanvas" aria-label="Three.js 3D Alien Cat model with mirror showing rear view"></canvas>
+        <div class="stage-bubbles" aria-hidden="true"><span>✧</span><span>✴</span><span>✧</span><span>✦</span></div>
+        <div class="mirror-caption" id="mirrorCaption" hidden aria-hidden="true"></div>
+        <div class="stage-toolbar">
+          <div class="angle-set" role="group" aria-label="Camera presets">
+            <button class="angle active" data-angle="front">Front</button>
+            <button class="angle" data-angle="side">Side</button>
+            <button class="angle" data-angle="back">Back</button>
+            <button class="angle" data-angle="mirror">Mirror</button>
+          </div>
+          <button class="camera-button" id="snapshot" title="Save a PNG of the preview" aria-label="Save a PNG screenshot">⌑</button>
+        </div>
+        <div class="viewer-bottom">
+          <span class="footnote">✧ SAME RIG · LIVE OUTFIT SYNC</span>
+          <button id="mirrorToggle" class="mirror-toggle" aria-pressed="true"><span class="toggle-dot"></span> MIRROR ON</button>
+        </div>
+        <div class="loading" id="loadingPanel">
+          <div class="loader-character">✳</div>
+          <div class="loading-title">Unpacking a little universe...</div>
+          <div class="progress"><span id="loadingBar"></span></div>
+          <div class="loading-percent" id="loadingText">Loading 3D model</div>
+          <div class="loading-error" id="loadingError" hidden></div>
+        </div>
+      </section>
+
+      <aside class="wardrobe" aria-label="Wardrobe customization panel">
+        <div class="wardrobe-header">
+          <div><div class="mini-eyebrow">✦ SNOW360 LOOKBOOK</div><h1>Style Selection</h1><p>Dress up your little snow explorer.</p></div>
+          <div class="sparkle-icon">✧</div>
+        </div>
+        <div class="categories" role="tablist" aria-label="Wardrobe categories">
+          <button class="category active" role="tab" data-category="body" aria-selected="true"><span class="category-icon">◉</span><span>Body</span></button>
+          <button class="category" role="tab" data-category="tops" aria-selected="false"><span class="category-icon">♧</span><span>Tops</span></button>
+          <button class="category" role="tab" data-category="boots" aria-selected="false"><span class="category-icon">♢</span><span>Boots</span></button>
+          <button class="category" role="tab" data-category="extras" aria-selected="false"><span class="category-icon">✧</span><span>Extras</span></button>
+        </div>
+        <div class="collection-header"><div><span id="collectionLabel">BODY & BASE</span><div class="collection-title" id="collectionTitle">Your character</div></div><span id="itemCounter" class="counter">01 / 01</span></div>
+        <div id="itemList" class="item-list" role="group" aria-label="Clothing and appearance options"></div>
+        <div class="selection-summary"><span class="summary-sparkle">✳</span><div><strong id="currentLook">Original Alien Cat</strong><small id="currentDetail">No clothing or accessories</small></div><span class="summary-check">✓</span></div>
+        <div class="animation-panel">
+          <div class="animation-heading"><span>✦ ANIMATION STUDIO</span><span id="animationCount">23 CLIPS</span></div>
+          <label for="animationSelect">Preview movement & clothing fit</label>
+          <select id="animationSelect" disabled><option>Loading clips...</option></select>
+          <div class="timeline-controls"><button id="playPause" class="play-control" disabled aria-label="Pause animation">Ⅱ</button><input id="timeline" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="Animation timeline"/><span class="time-readout" id="timeReadout">0:00</span></div>
+          <div class="clip-footer"><span>Playback speed</span><div class="speed-buttons" role="group" aria-label="Playback speed"><button data-speed="0.5">½×</button><button data-speed="1" class="selected">1×</button><button data-speed="1.5">1½×</button></div></div>
+        </div>
+        <div class="wardrobe-footer"><span>✦</span> Built for the real SNOW360 Alien Cat · <b>25 bones</b> · <b>23 animations</b></div>
+      </aside>
+    </main>
+    <footer>SNOW360 STYLE STUDIO <span>✧</span> SAVE AN OUTFIT FOR GAMEPLAY <span>✧</span> BOOTS COMING LATER</footer>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import Snow64Welcome from "../components/Snow64Welcome";
+import Snow360WelcomeWithStyleStudio from "../components/Snow360WelcomeWithStyleStudio";
 import Snow64ReactiveMusic from "../components/Snow64ReactiveMusic";
 import Snow360TrickOverlay from "../components/Snow360TrickOverlay";
 import Snow360StartupLoader from "../components/Snow360StartupLoader";
@@ -12,8 +12,7 @@ export const metadata = {
 export default function HomePage() {
   return <>
     <style>{`
-      /* The original Welcome screen contains two uncropped images. Hide
-         those old children and portal the actual in-game logo in their place. */
+      /* Preserve original logo placement. */
       .snow360-start-logo {
         left: clamp(9px, 2vw, 22px) !important;
         top: clamp(9px, 2vw, 22px) !important;
@@ -32,7 +31,7 @@ export default function HomePage() {
         }
       }
     `}</style>
-    <Snow64Welcome />
+    <Snow360WelcomeWithStyleStudio />
     <Snow360WelcomeBrandLogo />
     <Snow64ReactiveMusic />
     <Snow360TrickOverlay />
