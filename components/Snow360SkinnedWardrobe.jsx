@@ -1,20 +1,20 @@
 "use client";
 
-import { Suspense, useEffect, useMemo } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo } from "react";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-
-const VEST_URL = "/models/snow360-bubblegum-vest-rigged.glb";
+import { resolveWardrobe, WARDROBE_NODE_NAMES } from "./snow360WardrobeCatalog";
 
 /**
- * Bind the garment's SkinnedMesh primitives to the *existing* Alien Cat rig.
+ * Bind a garment GLB's SkinnedMesh primitives to the *existing* character rig
+ * (catalog items worn as `{ url }`).
  *
  * GLTFLoader sanitizes node names (spaces become underscores) and splits a
  * multi-material glTF mesh into several Three.js SkinnedMeshes. Finding the
- * vest by an exact, unsanitized node name therefore breaks in Three.js r187.
+ * garment by an exact, unsanitized node name therefore breaks in Three.js r187.
  * Collecting the actual skinned primitives is independent of those names.
  */
-function bindVestToCharacter(gltfScene, character) {
+function bindGarmentToCharacter(gltfScene, character, url) {
   const sourceMeshes = [];
   gltfScene.traverse((object) => {
     if (object.isSkinnedMesh) sourceMeshes.push(object);
@@ -22,7 +22,7 @@ function bindVestToCharacter(gltfScene, character) {
 
   // Invalid or mismatched assets should not take down the whole game.
   if (sourceMeshes.length === 0) {
-    console.error("SNOW360: Vest GLB contains no skinned meshes:", VEST_URL);
+    console.error("SNOW360: Garment GLB contains no skinned meshes:", url);
     return null;
   }
 
@@ -34,18 +34,16 @@ function bindVestToCharacter(gltfScene, character) {
   });
 
   // Preserve each primitive's local transform relative to the source rig.
-  // The supplied vest has identity mesh transforms, but this also supports
-  // exports where the garment sits inside an extra group in the GLB.
   gltfScene.updateMatrixWorld(true);
   const sourceRigInverse = sourceRig.matrixWorld.clone().invert();
   const worn = new THREE.Group();
-  worn.name = "SNOW360_Bubblegum_Vest_Equipped";
+  worn.name = `SNOW360_Garment_${url}`;
   const skeletons = [];
 
   for (const source of sourceMeshes) {
     const sourceBones = source.skeleton?.bones;
     if (!sourceBones?.length) {
-      console.error("SNOW360: Vest primitive has no skeleton:", source.name);
+      console.error("SNOW360: Garment primitive has no skeleton:", source.name);
       skeletons.forEach((skeleton) => skeleton.dispose());
       return null;
     }
@@ -54,7 +52,7 @@ function bindVestToCharacter(gltfScene, character) {
       .map((bone) => bone.name)
       .filter((name) => !characterBones.has(name));
     if (missing.length) {
-      console.error("SNOW360: Vest and Alien Cat rigs differ. Missing bones:", missing);
+      console.error("SNOW360: Garment and character rigs differ. Missing bones:", missing);
       skeletons.forEach((skeleton) => skeleton.dispose());
       return null;
     }
@@ -64,8 +62,7 @@ function bindVestToCharacter(gltfScene, character) {
     const skeleton = new THREE.Skeleton(matchedBones, inverseBindMatrices);
     skeletons.push(skeleton);
 
-    // Clone just the skinned primitive. Do not clone the garment's armature,
-    // and do not clone another Alien Cat model.
+    // Clone just the skinned primitive, never the garment's armature.
     const skinned = source.clone(false);
     sourceRigInverse.clone().multiply(source.matrixWorld)
       .decompose(skinned.position, skinned.quaternion, skinned.scale);
@@ -80,29 +77,67 @@ function bindVestToCharacter(gltfScene, character) {
   return { targetRig, worn, skeletons };
 }
 
-function BoundBubblegumVest({ character }) {
-  const { scene } = useGLTF(VEST_URL);
-  const vest = useMemo(() => bindVestToCharacter(scene, character), [scene, character]);
+function BoundGarment({ character, url }) {
+  const { scene } = useGLTF(url);
+  const garment = useMemo(() => bindGarmentToCharacter(scene, character, url), [scene, character, url]);
 
   useEffect(() => {
-    if (!vest) return undefined;
-    vest.targetRig.add(vest.worn);
+    if (!garment) return undefined;
+    garment.targetRig.add(garment.worn);
     return () => {
-      vest.worn.removeFromParent();
-      vest.skeletons.forEach((skeleton) => skeleton.dispose());
+      garment.worn.removeFromParent();
+      garment.skeletons.forEach((skeleton) => skeleton.dispose());
       // Cached GLB geometry and materials are deliberately left intact.
     };
-  }, [vest]);
+  }, [garment]);
 
   return null;
 }
 
-/** Single character model, plus an optional separately skinned jacket. */
-export default function Snow360SkinnedWardrobe({ character, top }) {
-  if (!character || top !== "bubblegum-vest") return null;
+/** Wardrobe meshes inside the character GLB (catalog names + tagged nodes). */
+function collectWardrobeNodes(character) {
+  const known = new Set(WARDROBE_NODE_NAMES);
+  const nodes = [];
+  character.traverse((object) => {
+    if (object === character) return;
+    if (known.has(object.name) || object.userData?.wardrobeSlot) nodes.push(object);
+  });
+  return nodes;
+}
+
+/** Set catalog-driven morphs (e.g. BootsOn_Tuck) on visible wardrobe meshes. */
+function applyMorphs(root, morphs) {
+  root.traverse((object) => {
+    const dictionary = object.morphTargetDictionary;
+    const influences = object.morphTargetInfluences;
+    if (!dictionary || !influences) return;
+    for (const [name, value] of Object.entries(morphs)) {
+      const index = dictionary[name];
+      if (index !== undefined) influences[index] = value;
+    }
+  });
+}
+
+/**
+ * Dresses one character instance from a saved outfit:
+ * shows only the equipped in-GLB wardrobe nodes, drives catalog morphs, and
+ * binds any separate garment GLBs to the character skeleton.
+ */
+export default function Snow360SkinnedWardrobe({ character, characterId = "alien-cat", outfit }) {
+  const wardrobeNodes = useMemo(() => (character ? collectWardrobeNodes(character) : []), [character]);
+  const resolved = useMemo(() => resolveWardrobe(outfit, characterId), [outfit, characterId]);
+  const nodeKey = [...resolved.nodes].sort().join("|");
+  const morphKey = JSON.stringify(resolved.morphs);
+
+  useLayoutEffect(() => {
+    if (!character) return;
+    for (const node of wardrobeNodes) node.visible = resolved.nodes.has(node.name);
+    applyMorphs(character, resolved.morphs);  },[character, wardrobeNodes, nodeKey, morphKey]);
+
+  if (!character || resolved.urls.length === 0) return null;
   return (
     <Suspense fallback={null}>
-      <BoundBubblegumVest character={character} />
+      {resolved.urls.map((url) => <BoundGarment key={url} character={character} url={url} />)}
     </Suspense>
   );
 }

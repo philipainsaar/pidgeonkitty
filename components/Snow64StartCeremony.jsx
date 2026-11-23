@@ -7,10 +7,10 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import * as THREE from "three";
 import { useSnowModel, SnowGLBInstances, SnowGLBVisual } from "./snow64VisualModels";
 import { useSnow64Texture } from "./snow64VisualMaterials";
-import { getSnow360Rider, assertSnow360Clips } from "./snow360RiderConfig";
+import { resolveSnow360Rider, assertSnow360Clips } from "./snow360RiderConfig";
 import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
 import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
-import { readSnow360BrowserTop } from "./snow360Wardrobe";
+import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 
 const FRONT_REVEAL = 1.15;
 const WALK_END = 2.18;
@@ -124,8 +124,9 @@ function IntroSundaeTrees({ groundY, mobile }) {
 }
 
 export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase, onComplete, groundY, styleStudio=null }) {
-  const profile=getSnow360Rider(riderId);
-  const top = riderId === "alien-cat" ? (styleStudio?.open ? styleStudio.top : readSnow360BrowserTop()) : null;
+  // Style Studio passes the live (or last saved) outfit; otherwise read it.
+  const outfit = styleStudio?.outfit || readSnow360BrowserOutfit();
+  const profile=resolveSnow360Rider(riderId, outfit.character);
   const { scene, animations } = useGLTF(mobile ? profile.mobile : profile.desktop);
   useMemo(()=>assertSnow360Clips(animations),[animations]);
   const character = useMemo(() => cloneSkinned(scene), [scene]);
@@ -262,7 +263,8 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     <group ref={root}>
       <group ref={rider}>
         <primitive object={character} dispose={null} scale={profile.scale} />
-        <Snow360SkinnedWardrobe character={character} top={top}/>
+        {profile.wardrobe && <Snow360SkinnedWardrobe character={character}
+          characterId={profile.id} outfit={outfit}/>}
       </group>
       <group ref={board}>
         {asset ? <SnowGLBVisual asset={asset} type="snowboard" dimensions={[.74, .25, 2.43]} />

@@ -25,10 +25,10 @@ import { applySnowbankSkylineGroups } from "./snow64SkylineFade";
 import Snow64HDRSky from "./Snow64HDRSky";
 import Snow360RiderSecret from "./Snow360RiderSecret";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
-import { getSnow360Rider, assertSnow360Clips, snow360CarvePose } from "./snow360RiderConfig";
+import { resolveSnow360Rider, assertSnow360Clips, snow360CarvePose } from "./snow360RiderConfig";
 import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
 import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
-import { readSnow360BrowserTop } from "./snow360Wardrobe";
+import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 import { Snow64ExplosionVFX } from "./snow64ExplosionVFX";
 import { useSnow64Obstacles, Snow64ObstacleField, Snow64ObstacleShatterVFX, getSnow64ObstacleParams, getSnow64ObstacleBaseY, snow64ObstacleHit } from "./snow64Obstacles";
 import Snow360CloudRamp from "./Snow360CloudRamps";
@@ -1364,8 +1364,9 @@ function activateArmedTrick(s) {
 }
 
 function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueRef, stateRef, collectedRef, cameraOrbitRef, onHud, onFinish, onSound }) {
-  const profile=getSnow360Rider(rider);
-  const equippedTop = rider === "alien-cat" ? readSnow360BrowserTop() : null;
+  // The saved Style Studio character and outfit (Welcome remounts the game on save).
+  const outfit=useMemo(()=>readSnow360BrowserOutfit(),[]);
+  const profile=resolveSnow360Rider(rider,outfit.character);
   const {scene, animations}=useGLTF(mobile?profile.mobile:profile.desktop);
   useMemo(()=>assertSnow360Clips(animations),[animations]);
   const character=useMemo(()=>cloneSkinned(scene),[scene]);
@@ -2610,7 +2611,8 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
         <group ref={riderModel} position-x={profile.offsetX}>
           <group ref={plushVisual}>
             <primitive object={character} dispose={null} scale={profile.scale} />
-            <Snow360SkinnedWardrobe character={character} top={equippedTop}/>
+            {profile.wardrobe && <Snow360SkinnedWardrobe character={character}
+              characterId={profile.id} outfit={outfit}/>}
           </group>
         </group>
       </group>
@@ -3169,7 +3171,7 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
   useEffect(()=>{setRiderError(null);},[rider,mobile]);
   useEffect(()=>{onRiderStatus?.({ready:riderReady,error:riderError});},[riderReady,riderError,onRiderStatus]);
   const retryRider=()=>{
-    const profile=getSnow360Rider(rider);
+    const profile=resolveSnow360Rider(rider,readSnow360BrowserOutfit().character);
     useGLTF.clear(mobile?profile.mobile:profile.desktop);
     setRiderError(null);setLoadedRider(null);setAssetAttempt(n=>n+1);
   };

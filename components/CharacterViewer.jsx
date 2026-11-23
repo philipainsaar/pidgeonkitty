@@ -5,6 +5,8 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { Html, OrbitControls, useGLTF } from "@react-three/drei";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { getSnow360Rider, SNOW360_GAME_CLIPS } from "./snow360RiderConfig";
+import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
+import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
 
@@ -25,7 +27,12 @@ export function AnimatedCharacter({animation="SnowboardIdle",modelUrl=CHARACTER_
     animator.update(0);
   },[animator,animation,playing]);
   useFrame((_,dt)=>{if(playing)animator.update(Math.min(dt,.05)*speed);});
-  return <primitive object={character} dispose={null} {...props}/>;
+  // Wardrobe GLBs contain every outfit piece: show only the saved outfit.
+  const outfit=useMemo(()=>readSnow360BrowserOutfit(),[]);
+  return <group {...props}>
+    <primitive object={character} dispose={null}/>
+    <Snow360SkinnedWardrobe character={character} characterId="alien-cat" outfit={outfit}/>
+  </group>;
 }
 
 function LoadingModel() {

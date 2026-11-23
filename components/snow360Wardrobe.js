@@ -1,15 +1,15 @@
 // SNOW360 outfit storage. Backward compatible with V4's top-only calls.
-import { isReadyWardrobeItem } from "./snow360WardrobeCatalog";
+import {
+  WARDROBE_SLOTS, isReadyWardrobeItem, normalizeWardrobeCharacter, DEFAULT_WARDROBE_CHARACTER,
+} from "./snow360WardrobeCatalog.js";
 
 export const SNOW360_OUTFIT_KEY = "snow360-outfit-v1";
-export const SNOW360_OUTFIT_MODEL = "/models/alien-cat-snow360-outfit-v3.glb";
 
-const EMPTY = Object.freeze({
-  version: 1, top: null, bottom: null, shoes: null, hat: null,
-  suit: null, scarf: null, accessory: null,
-  boots: null, headwear: null, handheld: null,
+export const EMPTY_SNOW360_OUTFIT = Object.freeze({
+  version: 1,
+  character: DEFAULT_WARDROBE_CHARACTER,
+  ...Object.fromEntries(WARDROBE_SLOTS.map(slot => [slot, null])),
 });
-const SLOTS = ["top", "bottom", "shoes", "hat", "suit", "scarf", "accessory"];
 
 function normalized(value, slot) {
   return typeof value === "string" && isReadyWardrobeItem(slot, value) && value !== "none"
@@ -19,26 +19,25 @@ function normalized(value, slot) {
 export function readSnow360Outfit(storage) {
   try {
     const saved = JSON.parse(storage?.getItem(SNOW360_OUTFIT_KEY) || "null");
-    if (!saved || saved.version !== 1) return { ...EMPTY };
-    const result = { ...EMPTY };
-    for (const slot of SLOTS) result[slot] = normalized(saved[slot], slot);
+    if (!saved || saved.version !== 1) return { ...EMPTY_SNOW360_OUTFIT };
+    const result = { ...EMPTY_SNOW360_OUTFIT, character: normalizeWardrobeCharacter(saved.character) };
+    for (const slot of WARDROBE_SLOTS) result[slot] = normalized(saved[slot], slot);
     return result;
-  } catch { return { ...EMPTY }; }
-}
-
-export function isSnow360JacketEquipped(storage) {
-  return readSnow360Outfit(storage).top === "bubblegum-vest";
+  } catch { return { ...EMPTY_SNOW360_OUTFIT }; }
 }
 
 /**
- * Accepts the original V4 top string OR a partial record of outfit slots.
- * Keeps all other saved slots intact when V4 Welcome calls this with a top.
+ * Accepts the original V4 top string OR a partial record of outfit slots
+ * (and optionally `character`). Keeps every other saved value intact.
  */
 export function writeSnow360Outfit(storage, change) {
   const existing = readSnow360Outfit(storage);
   const updates = change && typeof change === "object" ? change : { top: change };
   const outfit = { ...existing };
-  for (const slot of SLOTS) {
+  if (Object.prototype.hasOwnProperty.call(updates, "character")) {
+    outfit.character = normalizeWardrobeCharacter(updates.character);
+  }
+  for (const slot of WARDROBE_SLOTS) {
     if (Object.prototype.hasOwnProperty.call(updates, slot)) {
       outfit[slot] = normalized(updates[slot], slot);
     }
@@ -47,7 +46,11 @@ export function writeSnow360Outfit(storage, change) {
   return outfit;
 }
 
+export function readSnow360BrowserOutfit() {
+  try { return typeof window !== "undefined" ? readSnow360Outfit(window.localStorage) : { ...EMPTY_SNOW360_OUTFIT }; }
+  catch { return { ...EMPTY_SNOW360_OUTFIT }; }
+}
+
 export function readSnow360BrowserTop() {
-  try { return typeof window !== "undefined" ? readSnow360Outfit(window.localStorage).top : null; }
-  catch { return null; }
+  return readSnow360BrowserOutfit().top;
 }

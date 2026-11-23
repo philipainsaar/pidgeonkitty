@@ -1,81 +1,190 @@
 /**
- * SNOW360 Style Studio V5 catalog.
- * Each gallery item always has a thumbnail. Only models that have actually been
- * fitted to the Alien Cat and wired to Snow360SkinnedWardrobe are equipable.
- * Add future preview images in public/style-studio/previews/ and model support
- * separately; a preview image alone does not create a wearable GLB.
+ * SNOW360 Style Studio wardrobe catalog (data-driven).
+ *
+ * Add clothes by adding entries here; no other code needs to change.
+ *
+ * Category: { id, slot, label, short, icon, items }
+ *   `slot` is the key saved in localStorage (one item per slot).
+ *
+ * Item: { id, label, image, ready, note?, wear?, characters?, morphs? }
+ *   id          unique inside its category. "none" = empty slot.
+ *   ready       false = lookbook concept only (cannot be equipped).
+ *   characters  optional list of character ids that can wear it. Omit = all.
+ *   morphs      optional { MorphName: value } applied to every *visible*
+ *               wardrobe mesh that has that morph while this item is worn.
+ *               Every morph named anywhere in the catalog defaults to 0.
+ *   wear        how the item is worn, either for every character:
+ *                 { nodes: ["Mesh_A", "Mesh_B"] }  meshes already inside the
+ *                   character GLB; they are shown, all other wardrobe meshes
+ *                   are hidden.
+ *                 { url: "/models/x.glb" }  a separate skinned garment GLB,
+ *                   bound to the character's own skeleton (same bone names).
+ *               or per character: { "alien-cat": {nodes|url}, "alien-bear": {...} }
+ *               (e.g. a hood fitted to each head).
+ *
+ * Both wardrobe GLBs contain both outfits, each fitted to that character
+ * (the hood is per head), under the same node names, so the shared
+ * `nodes` form works for both characters.
  */
+
+export const WARDROBE_CHARACTERS = Object.freeze([
+  Object.freeze({ id: "alien-cat", label: "Alien Cat", short: "Cat", icon: "🐱" }),
+  Object.freeze({ id: "alien-bear", label: "Alien Bear", short: "Bear", icon: "🐻" }),
+]);
+export const DEFAULT_WARDROBE_CHARACTER = "alien-cat";
+
+const P = "/style-studio/previews/";
+const none = (label) => ({ id: "none", label, image: `${P}none.svg`, ready: true });
+const concept = (id, label, ext = "svg") => ({ id, label, image: `${P}${id}.${ext}`, ready: false });
+const piece = (id, label, nodes, extra = {}) => ({
+  id, label, image: `${P}${id}.svg`, ready: true, wear: { nodes }, ...extra,
+});
+
 export const WARDROBE_CATEGORIES = Object.freeze([
   {
     id: "tops", slot: "top", label: "Tops", short: "Tops",
-    icon: "/style-studio/previews/bubblegum-vest.png",
+    icon: `${P}rainbow-jacket.svg`,
     items: [
-      { id: "none", label: "No top", image: "/style-studio/previews/none.svg", ready: true },
-      { id: "bubblegum-vest", label: "Bubblegum Vest", image: "/style-studio/previews/bubblegum-vest.png", ready: true, note: "Rigged for Alien Cat" },
-      { id: "cloud-hoodie", label: "Cloud Hoodie", image: "/style-studio/previews/cloud-hoodie.svg", ready: false },
-      { id: "star-fleece", label: "Starlight Fleece", image: "/style-studio/previews/star-fleece.svg", ready: false },
+      none("No top"),
+      piece("rainbow-jacket", "Rainbow Puffer Jacket", ["Rainbow_Jacket", "Rainbow_ZipperTab"]),
+      piece("panda-jacket", "Panda Jacket", ["Panda_Jacket", "Panda_ZipperTab"]),
+      concept("cloud-hoodie", "Cloud Hoodie"),
+      concept("star-fleece", "Starlight Fleece"),
     ],
   },
   {
     id: "bottoms", slot: "bottom", label: "Bottoms", short: "Bottoms",
-    icon: "/style-studio/previews/snow-pants.svg",
+    icon: `${P}rainbow-pants.svg`,
     items: [
-      { id: "none", label: "No bottoms", image: "/style-studio/previews/none.svg", ready: true },
-      { id: "snow-pants", label: "Candy Snow Pants", image: "/style-studio/previews/snow-pants.svg", ready: false },
-      { id: "snow-skirt", label: "Snowbell Skirt", image: "/style-studio/previews/snow-skirt.svg", ready: false },
+      none("No bottoms"),
+      piece("rainbow-pants", "Rainbow Snow Pants", ["Rainbow_Pants"]),
+      piece("panda-pants", "Panda Pants", ["Panda_Pants"]),
+      concept("snow-skirt", "Snowbell Skirt"),
     ],
   },
   {
     id: "shoes", slot: "shoes", label: "Shoes", short: "Shoes",
-    icon: "/style-studio/previews/moon-boots.svg",
+    icon: `${P}rainbow-boots.svg`,
     items: [
-      { id: "none", label: "Bare paws", image: "/style-studio/previews/none.svg", ready: true },
-      { id: "moon-boots", label: "Moon Boots", image: "/style-studio/previews/moon-boots.svg", ready: false },
-      { id: "snow-sneakers", label: "Snow Sneakers", image: "/style-studio/previews/snow-sneakers.svg", ready: false },
+      none("Bare paws"),
+      // Boots tuck the pant legs in (pants morph BootsOn_Tuck).
+      piece("rainbow-boots", "Rainbow Snow Boots", ["Rainbow_Boots"], { morphs: { BootsOn_Tuck: 1 } }),
+      piece("panda-boots", "Panda Boots", ["Panda_Boots"], { morphs: { BootsOn_Tuck: 1 } }),
+      concept("snow-sneakers", "Snow Sneakers"),
     ],
   },
   {
     id: "hats", slot: "hat", label: "Hats", short: "Hats",
-    icon: "/style-studio/previews/star-beanie.svg",
+    icon: `${P}rainbow-hood.svg`,
     items: [
-      { id: "none", label: "No hat", image: "/style-studio/previews/none.svg", ready: true },
-      { id: "star-beanie", label: "Star Beanie", image: "/style-studio/previews/star-beanie.svg", ready: false },
-      { id: "cloud-earflap", label: "Cloud Earflaps", image: "/style-studio/previews/cloud-earflap.svg", ready: false },
+      none("No hat"),
+      piece("rainbow-hood", "Rainbow Hood", ["Rainbow_Hood"]),
+      piece("panda-hood", "Panda Hood", ["Panda_Hood"]),
+      concept("star-beanie", "Star Beanie"),
+      concept("cloud-earflap", "Cloud Earflaps"),
+    ],
+  },
+  {
+    id: "gloves", slot: "gloves", label: "Gloves", short: "Gloves",
+    icon: `${P}rainbow-mittens.svg`,
+    items: [
+      none("Bare paws"),
+      piece("rainbow-mittens", "Rainbow Mittens", ["Rainbow_Gloves"]),
+      piece("panda-mittens", "Panda Mittens", ["Panda_Gloves"]),
     ],
   },
   {
     id: "suits", slot: "suit", label: "Suits", short: "Suits",
-    icon: "/style-studio/previews/snow-suit.svg",
+    icon: `${P}snow-suit.svg`,
     items: [
-      { id: "none", label: "No suit", image: "/style-studio/previews/none.svg", ready: true },
-      { id: "snow-suit", label: "Star Snowsuit", image: "/style-studio/previews/snow-suit.svg", ready: false },
-      { id: "candy-suit", label: "Candy Onesie", image: "/style-studio/previews/candy-suit.svg", ready: false },
+      none("No suit"),
+      concept("snow-suit", "Star Snowsuit"),
+      concept("candy-suit", "Candy Onesie"),
     ],
   },
   {
     id: "scarves", slot: "scarf", label: "Scarves", short: "Scarves",
-    icon: "/style-studio/previews/marshmallow-scarf.svg",
+    icon: `${P}marshmallow-scarf.svg`,
     items: [
-      { id: "none", label: "No scarf", image: "/style-studio/previews/none.svg", ready: true },
-      { id: "marshmallow-scarf", label: "Marshmallow Scarf", image: "/style-studio/previews/marshmallow-scarf.svg", ready: false },
-      { id: "frost-scarf", label: "Frost Knit Scarf", image: "/style-studio/previews/frost-scarf.svg", ready: false },
+      none("No scarf"),
+      concept("marshmallow-scarf", "Marshmallow Scarf"),
+      concept("frost-scarf", "Frost Knit Scarf"),
     ],
   },
   {
     id: "accessories", slot: "accessory", label: "Accessories", short: "Extras",
-    icon: "/style-studio/previews/heart-backpack.svg",
+    icon: `${P}rainbow-goggles.svg`,
     items: [
-      { id: "none", label: "No accessories", image: "/style-studio/previews/none.svg", ready: true },
-      { id: "heart-backpack", label: "Heart Backpack", image: "/style-studio/previews/heart-backpack.svg", ready: false },
-      { id: "star-bow", label: "Star Bow", image: "/style-studio/previews/star-bow.svg", ready: false },
+      none("No accessories"),
+      piece("rainbow-goggles", "Rainbow Goggles", ["Rainbow_Glasses"]),
+      piece("panda-goggles", "Panda Goggles", ["Panda_Glasses"]),
+      concept("heart-backpack", "Heart Backpack"),
+      concept("star-bow", "Star Bow"),
     ],
   },
 ]);
 
 export const WARDROBE_SLOTS = Object.freeze(WARDROBE_CATEGORIES.map(category => category.slot));
 
+export function normalizeWardrobeCharacter(value) {
+  return WARDROBE_CHARACTERS.some(character => character.id === value) ? value : DEFAULT_WARDROBE_CHARACTER;
+}
+
+export function findWardrobeItem(slot, itemId) {
+  if (itemId == null || itemId === "none") return null;
+  const category = WARDROBE_CATEGORIES.find(candidate => candidate.slot === slot);
+  return category?.items.find(item => item.id === itemId) || null;
+}
+
 export function isReadyWardrobeItem(slot, itemId) {
   if (itemId == null || itemId === "none") return true;
-  const category = WARDROBE_CATEGORIES.find(candidate => candidate.slot === slot);
-  return !!category?.items.some(item => item.id === itemId && item.ready);
+  return !!findWardrobeItem(slot, itemId)?.ready;
+}
+
+/** How `item` is worn by `character`: { nodes } | { url } | null. */
+export function wardrobeWearFor(item, character) {
+  if (!item?.ready || !item.wear) return null;
+  if (item.characters && !item.characters.includes(character)) return null;
+  const wear = item.wear;
+  if (wear.nodes || wear.url) return wear;
+  return wear[character] || null;
+}
+
+export function isWardrobeItemAvailable(item, character) {
+  if (!item || item.id === "none") return true;
+  return !!wardrobeWearFor(item, character);
+}
+
+/** Every node name any catalog item can show (for any character). */
+export const WARDROBE_NODE_NAMES = Object.freeze([...new Set(
+  WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => {
+    const wear = item.wear;
+    if (!wear) return [];
+    const variants = wear.nodes || wear.url ? [wear] : Object.values(wear);
+    return variants.flatMap(variant => variant.nodes || []);
+  })),
+)]);
+
+/** Every morph any catalog item drives; reset to 0 when not driven. */
+export const WARDROBE_MORPH_NAMES = Object.freeze([...new Set(
+  WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => Object.keys(item.morphs || {}))),
+)]);
+
+/**
+ * Resolve a saved outfit into what to render for one character:
+ * { nodes: Set<string>, urls: string[], morphs: {name: value} }.
+ */
+export function resolveWardrobe(outfit, character) {
+  const nodes = new Set();
+  const urls = [];
+  const morphs = Object.fromEntries(WARDROBE_MORPH_NAMES.map(name => [name, 0]));
+  for (const slot of WARDROBE_SLOTS) {
+    const item = findWardrobeItem(slot, outfit?.[slot]);
+    const wear = wardrobeWearFor(item, character);
+    if (!wear) continue;
+    wear.nodes?.forEach(name => nodes.add(name));
+    if (wear.url) urls.push(wear.url);
+    Object.assign(morphs, item.morphs || {});
+  }
+  return { nodes, urls, morphs };
 }

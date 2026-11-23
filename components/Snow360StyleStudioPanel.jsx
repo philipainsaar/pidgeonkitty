@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { WARDROBE_CATEGORIES } from "./snow360WardrobeCatalog";
-import { readSnow360Outfit, writeSnow360Outfit } from "./snow360Wardrobe";
+import { WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, isWardrobeItemAvailable } from "./snow360WardrobeCatalog";
+import { EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
 
 const MOTIONS = [
   "Idle_Breathe", "Wave_Hello", "Blink_Natural", "HeadTilt_Curious",
@@ -15,22 +15,13 @@ const MOTIONS = [
 const pretty = name => name.replace(/^Snowboard/, "Snowboard · ").replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
-function savedExtras() {
-  if (typeof window === "undefined") return {};
-  try {
-    const saved = readSnow360Outfit(window.localStorage);
-    return { bottom: saved.bottom, shoes: saved.shoes, hat: saved.hat,
-      suit: saved.suit, scarf: saved.scarf, accessory: saved.accessory };
-  } catch { return {}; }
-}
-
 /**
  * SNOW360 Style Studio V5: same Alien Cat, Welcome camera and rear-view mirror.
  * The category orbit and item gallery are DOM controls over the original Canvas.
  * No extra character, Canvas or mirror is created by this component.
  */
 export default function Snow360StyleStudioPanel({
-  top, setTop, clip, setClip, playing, setPlaying, speed, setSpeed,
+  outfit, setOutfit, clip, setClip, playing, setPlaying, speed, setSpeed,
   cameraView, setCameraView, mirror, setMirror, rotate, zoom, onClose, onSave,
 }) {
   const [orbitAngle, setOrbitAngle] = useState(0);
@@ -38,7 +29,6 @@ export default function Snow360StyleStudioPanel({
   const [categoryId, setCategoryId] = useState(null);
   const [slide, setSlide] = useState(0);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [extras, setExtras] = useState(savedExtras);
   const orbitRef = useRef(null);
   const orbitPointer = useRef(null);
   const blockOrbitClick = useRef(false);
@@ -49,7 +39,10 @@ export default function Snow360StyleStudioPanel({
 
   const category = WARDROBE_CATEGORIES.find(c => c.id === categoryId) || null;
   const current = category?.items[slide] || null;
-  const equipped = category ? (category.slot === "top" ? top : extras[category.slot]) : null;
+  const character = outfit?.character || WARDROBE_CHARACTERS[0].id;
+  const characterInfo = WARDROBE_CHARACTERS.find(c => c.id === character) || WARDROBE_CHARACTERS[0];
+  const equipped = category ? outfit?.[category.slot] : null;
+  const currentAvailable = isWardrobeItemAvailable(current, character);
   const selectedId = equipped || "none";
   const twoPi = Math.PI * 2;
 
@@ -181,19 +174,13 @@ export default function Snow360StyleStudioPanel({
   };
 
   const equipCurrent = () => {
-    if (!category || !current?.ready) return;
+    if (!category || !current?.ready || !currentAvailable) return;
     const id = current.id === "none" ? null : current.id;
-    if (category.slot === "top") setTop?.(id);
-    else setExtras(values => ({...values, [category.slot]:id}));
+    setOutfit?.(values => ({...values, [category.slot]: id}));
   };
-  const save = () => {
-    try {
-      writeSnow360Outfit(window.localStorage, {...extras, top});
-    } catch {
-      // The existing Welcome screen reports storage errors if saving is blocked.
-    }
-    onSave?.();
-  };
+  const chooseCharacter = id => setOutfit?.(values => ({...values, character: id}));
+  // Welcome writes the outfit (character + every slot) to localStorage.
+  const save = () => onSave?.();
 
   return <div className={`s360-v5-root ${category ? "is-gallery-open" : ""}`} aria-label="SNOW360 Style Studio">
     <style>{`
@@ -208,7 +195,11 @@ export default function Snow360StyleStudioPanel({
       .s360-v5-heading{max-width:55%;text-shadow:0 2px 8px #fff,0 1px 1px #fff;pointer-events:none}
       .s360-v5-eyebrow{font-size:10px;font-weight:900;letter-spacing:.19em;color:#a485bb}
       .s360-v5-title{font-size:clamp(21px,3vw,37px);letter-spacing:-.025em;line-height:1.12;margin:4px 0;color:#49355d;font-weight:1000}
-      .s360-v5-title .tiny{display:none}
+      .s360-v5-title .tiny,.s360-v5-char .tiny{display:none}
+      .s360-v5-characters{display:inline-flex;gap:4px;margin-top:6px;padding:4px;border-radius:999px;background:#ffffffb8;border:1.5px solid #fff;box-shadow:0 6px 16px #7b5a9222;pointer-events:auto;backdrop-filter:blur(10px)}
+      .s360-v5-char{display:flex;align-items:center;gap:6px;border:0;border-radius:999px;background:transparent;color:#7a6690;font-size:13px;padding:7px 13px;min-height:38px;cursor:pointer;text-shadow:none}
+      .s360-v5-char span{font-size:17px;line-height:1}
+      .s360-v5-char.chosen{background:linear-gradient(120deg,#ffd9ee,#e6d9ff);color:#6d4a7c;box-shadow:0 2px 8px #c58bbd40}
       .s360-v5-head-actions{pointer-events:auto;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px}
       .s360-v5-pill{border:1.6px solid #fff;border-radius:999px;background:linear-gradient(120deg,#fff7ffef,#e4ecffed);color:#705d80;padding:12px 15px;font-weight:900;font-size:12px;white-space:nowrap;box-shadow:0 8px 19px #7b5a9226;cursor:pointer;min-height:43px;backdrop-filter:blur(12px)}
       .s360-v5-pill.primary{background:linear-gradient(125deg,#ffe1f3,#efd7ff,#cfedff);color:#765179}
@@ -275,8 +266,9 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-eyebrow{font-size:8px;letter-spacing:.11em}
         .s360-v5-heading{max-width:38%;padding-top:4px}
         .s360-v5-title{font-size:clamp(15px,4vw,22px)}
-        .s360-v5-title .long{display:none}
-        .s360-v5-title .tiny{display:inline}
+        .s360-v5-title .long,.s360-v5-char .long{display:none}
+        .s360-v5-title .tiny,.s360-v5-char .tiny{display:inline}
+        .s360-v5-char{padding:6px 9px;min-height:34px;font-size:11px;gap:4px}
         .s360-v5-head-actions{gap:5px}
         .s360-v5-pill{min-height:37px;padding:9px 11px;font-size:11px}
         .s360-v5-orbit{height:clamp(157px,24vh,190px);width:96vw;bottom:max(8px,env(safe-area-inset-bottom))}
@@ -314,6 +306,14 @@ export default function Snow360StyleStudioPanel({
       <div className="s360-v5-heading">
         <div className="s360-v5-eyebrow">✦ SNOW360 STYLE STUDIO</div>
         <h1 className="s360-v5-title"><span className="long">Your utopian, your style ♡</span><span className="tiny">Style Studio ♡</span></h1>
+        <div className="s360-v5-characters" role="radiogroup" aria-label="Character">
+          {WARDROBE_CHARACTERS.map(c => <button key={c.id} type="button" role="radio"
+            aria-checked={character === c.id} aria-label={c.label} title={c.label}
+            className={`s360-v5-char ${character === c.id ? "chosen" : ""}`}
+            onClick={() => chooseCharacter(c.id)}>
+            <span aria-hidden="true">{c.icon}</span><b className="long">{c.label}</b><b className="tiny">{c.short}</b>
+          </button>)}
+        </div>
       </div>
       <div className="s360-v5-head-actions">
         <button type="button" className="s360-v5-pill" onClick={onClose}><span className="s360-v5-desktop">← </span>Back</button>
@@ -344,7 +344,7 @@ export default function Snow360StyleStudioPanel({
       </div>
       <div className="s360-v5-row" style={{marginTop:12}}>
         <button type="button" className="s360-v5-chip" aria-pressed={mirror} onClick={() => setMirror?.(!mirror)}>{mirror ? "✧ Mirror on" : "✧ Mirror off"}</button>
-        <button type="button" className="s360-v5-chip" onClick={() => {setTop?.(null);setClip?.("Wave_Hello");setCameraView?.("front");setExtras({});}}>Reset</button>
+        <button type="button" className="s360-v5-chip" onClick={() => {setOutfit?.(values => ({...EMPTY_SNOW360_OUTFIT, character: values.character}));setClip?.("Wave_Hello");setCameraView?.("front");}}>Reset</button>
       </div>
     </aside>}
 
@@ -400,8 +400,8 @@ export default function Snow360StyleStudioPanel({
             className={`s360-v5-card ${slide===index ? "active" : ""}`} aria-label={item.label}>
             <div className="s360-v5-art"><img src={item.image} alt={`${item.label} preview`} draggable={false}/></div>
             <strong>{item.label}</strong>
-            <small>{item.id === selectedId ? "✓ Currently selected" : (item.note || (item.ready ? "Ready to equip" : "Preview concept"))}</small>
-            <span className={`s360-v5-tag ${item.ready ? "" : "concept"}`}>{item.ready ? (item.id === selectedId ? "EQUIPPED" : "READY") : "CONCEPT"}</span>
+            <small>{item.id === selectedId ? "✓ Currently selected" : !item.ready ? "Preview concept" : !isWardrobeItemAvailable(item, character) ? `Not fitted to ${characterInfo.label} yet` : (item.note || "Ready to equip")}</small>
+            <span className={`s360-v5-tag ${item.ready && isWardrobeItemAvailable(item, character) ? "" : "concept"}`}>{!item.ready ? "CONCEPT" : !isWardrobeItemAvailable(item, character) ? "SOON" : item.id === selectedId ? "EQUIPPED" : "READY"}</span>
           </article>)}
         </div>
         <div className="s360-v5-dots" aria-label="Preview position">
@@ -410,13 +410,14 @@ export default function Snow360StyleStudioPanel({
         </div>
         <div className="s360-v5-gallery-controls">
           <button type="button" className="s360-v5-arrow" aria-label="Previous preview" disabled={slide===0} onClick={() => moveGallery(-1)}>‹</button>
-          <button type="button" className="s360-v5-equip" disabled={!current?.ready || current.id === selectedId} onClick={equipCurrent}>
-            {current?.id === selectedId ? "✓ Selected" : !current?.ready ? "3D model needed" : current?.id === "none" ? "Remove item" : "♡ Equip"}
+          <button type="button" className="s360-v5-equip" disabled={!current?.ready || !currentAvailable || current.id === selectedId} onClick={equipCurrent}>
+            {current?.id === selectedId ? "✓ Selected" : (!current?.ready || !currentAvailable) ? "3D model needed" : current?.id === "none" ? "Remove item" : "♡ Equip"}
           </button>
           <button type="button" className="s360-v5-arrow" aria-label="Next preview" disabled={slide===category.items.length-1} onClick={() => moveGallery(1)}>›</button>
         </div>
         <div className="s360-v5-popup-foot">
-          {current?.ready ? "" : "Preview image only. This item needs a fitted 3D clothing model before it can be equipped."}
+          {!current?.ready ? "Preview image only. This item needs a fitted 3D clothing model before it can be equipped."
+            : !currentAvailable ? `This item has not been fitted to ${characterInfo.label} yet.` : ""}
         </div>
       </section>
     </div>}

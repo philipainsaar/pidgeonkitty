@@ -11,10 +11,20 @@ export const SNOW360_GAME_CLIPS = Object.freeze([
 const riders = Object.freeze({
   "alien-cat": Object.freeze({
     id: "alien-cat", name: "Alien Cat",
-    desktop: "/models/alien-cat-snow360.glb",
-    mobile: "/models/alien-cat-snow360-mobile.glb",
+    // SNOW360 wardrobe GLB: body + every fitted outfit piece (meshopt).
+    // drei's useGLTF decodes meshopt itself; one file serves both paths.
+    desktop: "/models/alien-cat-wardrobe.glb",
+    mobile: "/models/alien-cat-wardrobe.glb",
     scale: 1.36, bindingHeight: .169, offsetX: .16,
-    wave: "Wave_Hello", plush: true,
+    wave: "Wave_Hello", plush: true, wardrobe: true,
+  }),
+  "alien-bear": Object.freeze({
+    id: "alien-bear", name: "Alien Bear",
+    // Same skeleton, clips and body as Alien Cat; only the head differs.
+    desktop: "/models/alien-bear-wardrobe.glb",
+    mobile: "/models/alien-bear-wardrobe.glb",
+    scale: 1.36, bindingHeight: .169, offsetX: .16,
+    wave: "Wave_Hello", plush: true, wardrobe: true,
   }),
   pidgeonkitty: Object.freeze({
     id: "pidgeonkitty", name: "PidgeonKitty",
@@ -29,6 +39,15 @@ const riders = Object.freeze({
 // skinned garments attached to that character's existing skeleton.
 export function getSnow360Rider(id) {
   return riders[id] || riders["alien-cat"];
+}
+
+/**
+ * The visible rider: the secret PidgeonKitty stays as is; otherwise the
+ * Style Studio character (Alien Cat or Alien Bear) chosen with the outfit.
+ */
+export function resolveSnow360Rider(riderId, character) {
+  if (riderId === "pidgeonkitty") return riders.pidgeonkitty;
+  return riders[character] || riders["alien-cat"];
 }
 
 export function assertSnow360Clips(animations) {
