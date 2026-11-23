@@ -12,7 +12,7 @@
  *   characters  optional list of character ids that can wear it. Omit = all.
  *   morphs      optional { MorphName: value } applied to every *visible*
  *               wardrobe mesh that has that morph while this item is worn.
- *               Every morph named anywhere in the catalog defaults to 0.
+ *               Values when no item sets them: WARDROBE_MORPH_DEFAULTS, else 0.
  *   wear        how the item is worn, either for every character:
  *                 { nodes: ["Mesh_A", "Mesh_B"] }  meshes already inside the
  *                   character GLB; they are shown, all other wardrobe meshes
@@ -32,6 +32,15 @@ export const WARDROBE_CHARACTERS = Object.freeze([
   Object.freeze({ id: "alien-bear", label: "Alien Bear", short: "Bear", icon: "🐻" }),
 ]);
 export const DEFAULT_WARDROBE_CHARACTER = "alien-cat";
+
+/**
+ * Morph values used when no equipped item sets them.
+ * NoHood_Fit: shape key (to be added in Blender) on the ski glasses that
+ * shrinks the strap onto the bare head. It is 1 by default and every hood
+ * sets it to 0, so the glasses sit on the hood when one is worn. Until the
+ * shape key exists in the GLB this does nothing.
+ */
+export const WARDROBE_MORPH_DEFAULTS = Object.freeze({ BootsOn_Tuck: 0, NoHood_Fit: 1 });
 
 const P = "/style-studio/previews/";
 const none = (label) => ({ id: "none", label, image: `${P}none.svg`, ready: true });
@@ -78,8 +87,9 @@ export const WARDROBE_CATEGORIES = Object.freeze([
     icon: `${P}rainbow-hood.svg`,
     items: [
       none("No hat"),
-      piece("rainbow-hood", "Rainbow Hood", ["Rainbow_Hood"]),
-      piece("panda-hood", "Panda Hood", ["Panda_Hood"]),
+      // Goggles worn over a hood use their original (hood) fit.
+      piece("rainbow-hood", "Rainbow Hood", ["Rainbow_Hood"], { morphs: { NoHood_Fit: 0 } }),
+      piece("panda-hood", "Panda Hood", ["Panda_Hood"], { morphs: { NoHood_Fit: 0 } }),
       concept("star-beanie", "Star Beanie"),
       concept("cloud-earflap", "Cloud Earflaps"),
     ],
@@ -166,9 +176,10 @@ export const WARDROBE_NODE_NAMES = Object.freeze([...new Set(
 )]);
 
 /** Every morph any catalog item drives; reset to 0 when not driven. */
-export const WARDROBE_MORPH_NAMES = Object.freeze([...new Set(
-  WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => Object.keys(item.morphs || {}))),
-)]);
+export const WARDROBE_MORPH_NAMES = Object.freeze([...new Set([
+  ...Object.keys(WARDROBE_MORPH_DEFAULTS),
+  ...WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => Object.keys(item.morphs || {}))),
+])]);
 
 /**
  * Resolve a saved outfit into what to render for one character:
@@ -177,7 +188,7 @@ export const WARDROBE_MORPH_NAMES = Object.freeze([...new Set(
 export function resolveWardrobe(outfit, character) {
   const nodes = new Set();
   const urls = [];
-  const morphs = Object.fromEntries(WARDROBE_MORPH_NAMES.map(name => [name, 0]));
+  const morphs = Object.fromEntries(WARDROBE_MORPH_NAMES.map(name => [name, WARDROBE_MORPH_DEFAULTS[name] ?? 0]));
   for (const slot of WARDROBE_SLOTS) {
     const item = findWardrobeItem(slot, outfit?.[slot]);
     const wear = wardrobeWearFor(item, character);

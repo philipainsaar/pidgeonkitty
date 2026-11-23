@@ -132,7 +132,8 @@ export default function Snow360SkinnedWardrobe({ character, characterId = "alien
   useLayoutEffect(() => {
     if (!character) return;
     for (const node of wardrobeNodes) node.visible = resolved.nodes.has(node.name);
-    applyMorphs(character, resolved.morphs);  },[character, wardrobeNodes, nodeKey, morphKey]);
+    applyMorphs(character, resolved.morphs);
+  }, [character, wardrobeNodes, nodeKey, morphKey]);
 
   if (!character || resolved.urls.length === 0) return null;
   return (

@@ -46,6 +46,11 @@ test("both styles mix freely and boots tuck the pants", () => {
   assert.equal(resolveWardrobe({ ...outfit, shoes: null }, "alien-cat").morphs.BootsOn_Tuck, 0);
 });
 
+test("goggles get the bare-head fit unless a hood is worn", () => {
+  assert.equal(resolveWardrobe({ accessory: "panda-goggles" }, "alien-cat").morphs.NoHood_Fit, 1);
+  assert.equal(resolveWardrobe({ accessory: "panda-goggles", hat: "rainbow-hood" }, "alien-bear").morphs.NoHood_Fit, 0);
+});
+
 test("all 14 in-GLB wardrobe nodes are known to the catalog", () => {
   for (const style of ["Rainbow", "Panda"]) for (const part of ["Jacket", "ZipperTab", "Hood", "Glasses", "Gloves", "Pants", "Boots"]) {
     assert.ok(WARDROBE_NODE_NAMES.includes(`${style}_${part}`), `${style}_${part}`);
