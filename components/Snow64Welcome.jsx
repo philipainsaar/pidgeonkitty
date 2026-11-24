@@ -91,7 +91,7 @@ export default function Snow64Welcome(){
   const [studioOutfit,setStudioOutfit]=useState(EMPTY_SNOW360_OUTFIT);
   const [savedOutfit,setSavedOutfit]=useState(EMPTY_SNOW360_OUTFIT);
   useEffect(()=>{try {setSavedOutfit(readSnow360Outfit(window.localStorage));} catch {}},[]);
-  const [studioAnimation,setStudioAnimation]=useState("Wave_Hello");
+  const [studioAnimation,setStudioAnimation]=useState("Idle_Breathe");
   const [studioPlaying,setStudioPlaying]=useState(true);
   const [studioSpeed,setStudioSpeed]=useState(1);
   const [studioView,setStudioView]=useState("front");
@@ -105,7 +105,7 @@ export default function Snow64Welcome(){
     setStudioOutfit(outfit);
     // Warm both wardrobe characters so Cat/Bear switching is instant.
     for(const c of WARDROBE_CHARACTERS) useGLTF.preload(getSnow360Rider(c.id).desktop);
-    setStudioAnimation("Wave_Hello");setStudioPlaying(true);setStudioView("front");
+    setStudioAnimation("Idle_Breathe");setStudioPlaying(true);setStudioView("front");
     setStudioYaw(0);setStudioZoom(1);setStudioMirror(true);
     setSettingsOpen(false);setStudioOpen(true);
   },[]);

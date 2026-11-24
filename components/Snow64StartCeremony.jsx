@@ -20,6 +20,26 @@ const clamp01 = v => Math.max(0, Math.min(1, v));
 const ease = v => { const p = clamp01(v); return p * p * (3 - 2 * p); };
 const lerp = THREE.MathUtils.lerp;
 
+// Style Studio camera directions (from the character toward the camera).
+// The distance is computed per frame so the whole character always fits.
+const STUDIO_VIEW_DIRS = Object.freeze({
+  front: new THREE.Vector3(1.05, 1.16, -4.0).normalize(),
+  side: new THREE.Vector3(4.75, 1.08, 0).normalize(),
+  back: new THREE.Vector3(.65, 1.13, 4.05).normalize(),
+  mirror: new THREE.Vector3(1.3, 1.05, -4.35).normalize(),
+});
+const STUDIO_HEADROOM = 1.12; // hoods, hats and antenna bounce
+const STUDIO_WIDTH_RATIO = .74; // idle-pose width relative to height
+/** Pixels the Style Studio header and category orbit cover, top and bottom. */
+function studioUiInsets(width, height) {
+  const top = width <= 620 ? 108 : 140;
+  const orbit = width <= 620 ? Math.min(190, Math.max(157, height * .24))
+    : width <= 900 ? Math.min(234, Math.max(164, height * .23))
+      : Math.min(252, Math.max(180, height * .24));
+  const landscapeShort = height <= 650 && width > height;
+  return { top: Math.min(top, height * .2), bottom: (landscapeShort ? 138 : orbit) + 14 };
+}
+
 function findWaveBone(root) {
   let best = null, score = -1;
   root.traverse(o => {
@@ -137,6 +157,11 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
   const previousPhase = useRef(null), elapsed = useRef(0), finished = useRef(false);
   const studioBlend=useRef(0), studioSpin=useRef(0);
   const asset = useSnowModel("snowboard"), { camera } = useThree();
+  // Rest-pose bounds of the character (unscaled), for Style Studio framing.
+  const characterBounds = useMemo(() => new THREE.Box3().setFromObject(character), [character]);
+  const studioCenter = useMemo(() => new THREE.Vector3(), []), studioAim = useMemo(() => new THREE.Vector3(), []);
+  const studioCam = useMemo(() => new THREE.Vector3(), []), studioUp = useMemo(() => new THREE.Vector3(), []);
+  const worldUp = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   const aim = useMemo(() => new THREE.Vector3(), []), goal = useMemo(() => new THREE.Vector3(), []);
   const matchingGameCamera = useMemo(() => new THREE.Vector3(), []), gameAim = useMemo(() => new THREE.Vector3(), []);
 
@@ -149,7 +174,7 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     animator.setSpeed(name,speed);
   };
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, size }, delta) => {
     const dt = Math.min(.05, Math.max(0, delta));
     if (previousPhase.current !== phase) {
       previousPhase.current = phase;
@@ -170,7 +195,8 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     const y = groundY(0, z);
 
     const waveName=clips[profile.wave] ? profile.wave : "SnowboardIdle";
-    if (inStudio && clips[styleStudio.animation]) animate(styleStudio.animation,styleStudio.speed||1);
+    if (inStudio) animate(clips[styleStudio.animation] ? styleStudio.animation
+      : clips.Idle_Breathe ? "Idle_Breathe" : "SnowboardIdle", styleStudio.speed||1);
     else if (!playing || t < .95) animate(waveName, .9);
     else if (t < WALK_END) animate(clips.Walk ? "Walk" : "Run", .9);
     else if(t < MOUNT_END) animate("SnowboardRemount",clips.SnowboardRemount.duration/(MOUNT_END-WALK_END));
@@ -192,6 +218,8 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
         : lerp(.10, profile.bindingHeight, mountP) + (!playing ? .026 * Math.sin(clock.elapsedTime * 2.3) : 0);
     }
     if (board.current) {
+      // Style Studio is a dressing room: the board stays out of the shot.
+      board.current.visible = studioBlend.current < .5;
       board.current.position.set(lerp(.80, 0, mountP), lerp(1.16, .04, mountP), .09 * (1 - mountP));
       board.current.rotation.set(lerp(Math.PI / 2, 0, mountP), 0, lerp(-.14, 0, mountP));
     }
@@ -233,23 +261,38 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     aim.lerp(gameAim, returnP);
 
     // Cinematic welcome-to-wardrobe camera dolly: same scene, same character.
-    const zCenter=1.80;
-    const cameraZoom=Math.max(.7,Math.min(1.7,styleStudio?.zoom||1));
-    const view=styleStudio?.view||"front";
-    const positions={front:[0.40,2.18,-2.20],side:[4.1,2.1,zCenter],
-      back:[0,2.15,5.85],mirror:[0.65,2.07,-2.55]};
-    const p=positions[view]||positions.front;
-    const aimStudio=new THREE.Vector3(mobile?-.35:-.65,groundY(0,zCenter)+1.02,zCenter);
-    const nextStudio=new THREE.Vector3(
-      aimStudio.x+(p[0]-aimStudio.x)*cameraZoom,
-      aimStudio.y+(p[1]-aimStudio.y)*cameraZoom,
-      aimStudio.z+(p[2]-aimStudio.z)*cameraZoom);
-    goal.lerp(nextStudio,studioBlend.current);
-    aim.lerp(aimStudio,studioBlend.current);
+    // Frame the whole character (feet to antenna/hood) centered horizontally,
+    // in the band between the Studio header and the category orbit.
+    const studioFov = mobile ? 43 : 38;
+    if (studioBlend.current > .0001) {
+      const s = profile.scale;
+      const height = Math.max(.5, (characterBounds.max.y - characterBounds.min.y) * s) * STUDIO_HEADROOM;
+      const width = height * STUDIO_WIDTH_RATIO;
+      // Rider group sits at the ground; local Y bounds are scaled by profile.scale.
+      const baseY = y + .12 + (-.12 - .013 * s);
+      studioCenter.set(0, baseY + characterBounds.min.y * s + height / 2, z);
+      const vw = Math.max(1, size.width), vh = Math.max(1, size.height);
+      const ui = studioUiInsets(vw, vh);
+      const bandV = Math.max(.35, (vh - ui.top - ui.bottom) / vh);
+      const tanV = Math.tan(THREE.MathUtils.degToRad(studioFov / 2));
+      const aspect = vw / vh;
+      const distance = Math.max(height / (2 * bandV * tanV), width / (2 * .9 * tanV * aspect))
+        * Math.max(.7, Math.min(1.7, styleStudio?.zoom || 1));
+      const dir = STUDIO_VIEW_DIRS[styleStudio?.view] || STUDIO_VIEW_DIRS.front;
+      studioCam.copy(dir).multiplyScalar(distance).add(studioCenter);
+      // Shift the look target along the camera's up axis so the character's
+      // center lands at the middle of the free band, not the screen middle.
+      const bandCenterPx = ui.top + (vh - ui.top - ui.bottom) / 2;
+      const ndcY = 1 - 2 * bandCenterPx / vh;
+      studioUp.copy(dir).negate().cross(worldUp).normalize().cross(dir).negate().normalize();
+      studioAim.copy(studioCenter).addScaledVector(studioUp, -ndcY * distance * tanV);
+      goal.lerp(studioCam, studioBlend.current);
+      aim.lerp(studioAim, studioBlend.current);
+    }
     camera.position.copy(goal);
     camera.lookAt(aim);
     camera.fov = lerp(lerp(mobile ? 55 : 50, mobile ? 43 : 42, returnP),
-      mobile ? 43 : 38, studioBlend.current);
+      studioFov, studioBlend.current);
     camera.updateProjectionMatrix();
 
     if (playing && t >= INTRO_END && !finished.current) {

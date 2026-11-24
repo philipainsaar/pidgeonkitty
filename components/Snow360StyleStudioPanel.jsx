@@ -344,7 +344,7 @@ export default function Snow360StyleStudioPanel({
       </div>
       <div className="s360-v5-row" style={{marginTop:12}}>
         <button type="button" className="s360-v5-chip" aria-pressed={mirror} onClick={() => setMirror?.(!mirror)}>{mirror ? "✧ Mirror on" : "✧ Mirror off"}</button>
-        <button type="button" className="s360-v5-chip" onClick={() => {setOutfit?.(values => ({...EMPTY_SNOW360_OUTFIT, character: values.character}));setClip?.("Wave_Hello");setCameraView?.("front");}}>Reset</button>
+        <button type="button" className="s360-v5-chip" onClick={() => {setOutfit?.(values => ({...EMPTY_SNOW360_OUTFIT, character: values.character}));setClip?.("Idle_Breathe");setCameraView?.("front");}}>Reset</button>
       </div>
     </aside>}
 
