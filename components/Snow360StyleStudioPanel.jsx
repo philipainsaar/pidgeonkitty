@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, isWardrobeItemAvailable } from "./snow360WardrobeCatalog";
+import {
+  WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, isWardrobeItemAvailable, wardrobeCategorySlots, wardrobeItemSlot,
+} from "./snow360WardrobeCatalog";
 import { EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
 
 const MOTIONS = [
@@ -41,9 +43,15 @@ export default function Snow360StyleStudioPanel({
   const current = category?.items[slide] || null;
   const character = outfit?.character || WARDROBE_CHARACTERS[0].id;
   const characterInfo = WARDROBE_CHARACTERS.find(c => c.id === character) || WARDROBE_CHARACTERS[0];
-  const equipped = category ? outfit?.[category.slot] : null;
+  // Layered categories (Legwear) hold several slots: each item is worn in its own slot,
+  // "none" is selected when all of them are empty.
+  const layered = !!category && wardrobeCategorySlots(category).length > 1;
+  const isSelected = item => !!category && !!item && (item.id === "none"
+    ? wardrobeCategorySlots(category).every(slot => !outfit?.[slot])
+    : outfit?.[wardrobeItemSlot(category, item)] === item.id);
   const currentAvailable = isWardrobeItemAvailable(current, character);
-  const selectedId = equipped || "none";
+  const currentSelected = isSelected(current);
+  const firstSelected = category ? Math.max(0, category.items.findIndex(isSelected)) : 0;
   const twoPi = Math.PI * 2;
 
   useEffect(() => {
@@ -59,7 +67,7 @@ export default function Snow360StyleStudioPanel({
 
   useEffect(() => {
     if (!category) return;
-    const selectedIndex = Math.max(0, category.items.findIndex(item => item.id === selectedId));
+    const selectedIndex = firstSelected;
     setSlide(selectedIndex);
     const id = requestAnimationFrame(() => {
       const gallery = galleryRef.current;
@@ -175,8 +183,13 @@ export default function Snow360StyleStudioPanel({
 
   const equipCurrent = () => {
     if (!category || !current?.ready || !currentAvailable) return;
-    const id = current.id === "none" ? null : current.id;
-    setOutfit?.(values => ({...values, [category.slot]: id}));
+    if (current.id === "none") {
+      setOutfit?.(values => ({...values, ...Object.fromEntries(wardrobeCategorySlots(category).map(slot => [slot, null]))}));
+      return;
+    }
+    const slot = wardrobeItemSlot(category, current);
+    // In a layered category the selected item's button takes just that layer off.
+    setOutfit?.(values => ({...values, [slot]: layered && values[slot] === current.id ? null : current.id}));
   };
   const chooseCharacter = id => setOutfit?.(values => ({...values, character: id}));
   // Welcome writes the outfit (character + every slot) to localStorage.
@@ -400,8 +413,8 @@ export default function Snow360StyleStudioPanel({
             className={`s360-v5-card ${slide===index ? "active" : ""}`} aria-label={item.label}>
             <div className="s360-v5-art"><img src={item.image} alt={`${item.label} preview`} draggable={false}/></div>
             <strong>{item.label}</strong>
-            <small>{item.id === selectedId ? "✓ Currently selected" : !item.ready ? "Preview concept" : !isWardrobeItemAvailable(item, character) ? `Not fitted to ${characterInfo.label} yet` : (item.note || "Ready to equip")}</small>
-            <span className={`s360-v5-tag ${item.ready && isWardrobeItemAvailable(item, character) ? "" : "concept"}`}>{!item.ready ? "CONCEPT" : !isWardrobeItemAvailable(item, character) ? "SOON" : item.id === selectedId ? "EQUIPPED" : "READY"}</span>
+            <small>{isSelected(item) ? "✓ Currently selected" : !item.ready ? "Preview concept" : !isWardrobeItemAvailable(item, character) ? `Not fitted to ${characterInfo.label} yet` : (item.note || "Ready to equip")}</small>
+            <span className={`s360-v5-tag ${item.ready && isWardrobeItemAvailable(item, character) ? "" : "concept"}`}>{!item.ready ? "CONCEPT" : !isWardrobeItemAvailable(item, character) ? "SOON" : isSelected(item) ? "EQUIPPED" : "READY"}</span>
           </article>)}
         </div>
         <div className="s360-v5-dots" aria-label="Preview position">
@@ -410,8 +423,8 @@ export default function Snow360StyleStudioPanel({
         </div>
         <div className="s360-v5-gallery-controls">
           <button type="button" className="s360-v5-arrow" aria-label="Previous preview" disabled={slide===0} onClick={() => moveGallery(-1)}>‹</button>
-          <button type="button" className="s360-v5-equip" disabled={!current?.ready || !currentAvailable || current.id === selectedId} onClick={equipCurrent}>
-            {current?.id === selectedId ? "✓ Selected" : (!current?.ready || !currentAvailable) ? "3D model needed" : current?.id === "none" ? "Remove item" : "♡ Equip"}
+          <button type="button" className="s360-v5-equip" disabled={!current?.ready || !currentAvailable || (currentSelected && !(layered && current.id !== "none"))} onClick={equipCurrent}>
+            {currentSelected ? (layered && current.id !== "none" ? "Take off" : "✓ Selected") : (!current?.ready || !currentAvailable) ? "3D model needed" : current?.id === "none" ? "Remove item" : "♡ Equip"}
           </button>
           <button type="button" className="s360-v5-arrow" aria-label="Next preview" disabled={slide===category.items.length-1} onClick={() => moveGallery(1)}>›</button>
         </div>

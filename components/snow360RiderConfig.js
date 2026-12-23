@@ -26,6 +26,38 @@ const riders = Object.freeze({
     scale: 1.36, bindingHeight: .169, offsetX: .16,
     wave: "Wave_Hello", plush: true, wardrobe: true,
   }),
+  "alien-penguin": Object.freeze({
+    id: "alien-penguin", name: "Alien Penguin",
+    // Same SmartRigArmature, clips and wardrobe node names as Alien Cat (no hoods).
+    desktop: "/models/alien-penguin-wardrobe.glb",
+    mobile: "/models/alien-penguin-wardrobe.glb",
+    scale: 1.36, bindingHeight: .169, offsetX: .16,
+    wave: "Wave_Hello", plush: true, wardrobe: true,
+  }),
+  "alien-koala": Object.freeze({
+    id: "alien-koala", name: "Alien Koala",
+    // Built from the penguin wardrobe GLB: same rig, clips and node names; own ears and nose.
+    desktop: "/models/alien-koala-wardrobe.glb",
+    mobile: "/models/alien-koala-wardrobe.glb",
+    scale: 1.36, bindingHeight: .169, offsetX: .16,
+    wave: "Wave_Hello", plush: true, wardrobe: true,
+  }),
+  "alien-kangaroo": Object.freeze({
+    id: "alien-kangaroo", name: "Alien Kangaroo",
+    // Built from the penguin wardrobe GLB: same rig, clips and node names; own ears, nose and tail.
+    desktop: "/models/alien-kangaroo-wardrobe.glb",
+    mobile: "/models/alien-kangaroo-wardrobe.glb",
+    scale: 1.36, bindingHeight: .169, offsetX: .16,
+    wave: "Wave_Hello", plush: true, wardrobe: true,
+  }),
+  "alien-tiger": Object.freeze({
+    id: "alien-tiger", name: "Alien Tiger",
+    // Built from the penguin wardrobe GLB: same rig, clips and node names; own ears, nose and striped tail.
+    desktop: "/models/alien-tiger-wardrobe.glb",
+    mobile: "/models/alien-tiger-wardrobe.glb",
+    scale: 1.36, bindingHeight: .169, offsetX: .16,
+    wave: "Wave_Hello", plush: true, wardrobe: true,
+  }),
   pidgeonkitty: Object.freeze({
     id: "pidgeonkitty", name: "PidgeonKitty",
     desktop: "/models/pidgeonkitty-snowboard-v2.glb",
@@ -43,7 +75,7 @@ export function getSnow360Rider(id) {
 
 /**
  * The visible rider: the secret PidgeonKitty stays as is; otherwise the
- * Style Studio character (Alien Cat or Alien Bear) chosen with the outfit.
+ * Style Studio character (Alien Cat, Bear, Penguin, Koala, Kangaroo or Tiger) chosen with the outfit.
  */
 export function resolveSnow360Rider(riderId, character) {
   if (riderId === "pidgeonkitty") return riders.pidgeonkitty;

@@ -119,7 +119,8 @@ export default function Snow64Welcome(){
     setStudioOpen(false);
     setOutfitRevision(n=>n+1);
   },[studioOutfit]);
-  const {active:loadingActive,progress:loadingProgress,total:loadTotal}=useProgress();
+  // Only the answer, not a render for every single file that loads.
+  const filesLoaded=useProgress(s=>!s.active&&s.progress>=99.5&&s.total>0);
   const committed=useRef(false);
   const canPlay=assetsReady && riderStatus.ready && !introError;
   useEffect(()=>{setAssetsReady(false);setIntroError(null);},[rider,mobile]);
@@ -132,13 +133,13 @@ export default function Snow64Welcome(){
       const gameCanvas=document.querySelector("main canvas");
       const readyMenu=document.querySelector('[data-snow64-settings="true"]');
       const noLoadingText=!(document.querySelector("main")?.textContent||"").includes("LOADING RIDER");
-      if(gameCanvas&&readyMenu&&!loadingActive&&noLoadingText&&loadingProgress>=99.5&&loadTotal>0)
+      if(gameCanvas&&readyMenu&&noLoadingText&&filesLoaded)
         setAssetsReady(true);
     };
     check();
     const poll=setInterval(check,160);
     return()=>clearInterval(poll);
-  },[stage,assetsReady,loadingActive,loadingProgress,loadTotal,riderStatus.ready,introError]);
+  },[stage,assetsReady,filesLoaded,riderStatus.ready,introError]);
 
   useEffect(()=>{
     if(stage!=="fade")return;

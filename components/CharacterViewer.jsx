@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Html, OrbitControls, useGLTF } from "@react-three/drei";
+import { OrbitControls, useGLTF } from "@react-three/drei";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { getSnow360Rider, SNOW360_GAME_CLIPS } from "./snow360RiderConfig";
 import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
@@ -35,14 +35,11 @@ export function AnimatedCharacter({animation="SnowboardIdle",modelUrl=CHARACTER_
   </group>;
 }
 
-function LoadingModel() {
-  return (
-    <Html center style={{ pointerEvents: "none", whiteSpace: "nowrap" }}>
-      <span style={{ color: "#cddcf3", font: "500 13px system-ui" }}>
-        Loading character…
-      </span>
-    </Html>
-  );
+/** Tells the page that the model is still loading. The label is on the page
+    itself: one inside the 3D scene could be removed twice, which is an error. */
+function LoadingModel({ onChange }) {
+  useEffect(() => { onChange(true); return () => onChange(false); }, [onChange]);
+  return null;
 }
 
 /**
@@ -62,6 +59,7 @@ export default function CharacterViewer({
   const [quality, setQuality] = useState("auto");
   const [isMobile, setIsMobile] = useState(null);
   const [pageVisible, setPageVisible] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 700px), (pointer: coarse)");
@@ -119,7 +117,7 @@ export default function CharacterViewer({
             <directionalLight position={[-3, 5, 4]} intensity={2.1} />
             <directionalLight position={[3, 2.5, 3]} intensity={1.0} color="#b3c9ff" />
             <Snow360RiderBoundary key={modelUrl}>
-            <Suspense fallback={<LoadingModel />}>
+            <Suspense fallback={<LoadingModel onChange={setLoading} />}>
               <AnimatedCharacter
                 animation={animation}
                 modelUrl={modelUrl}
@@ -143,6 +141,11 @@ export default function CharacterViewer({
               dampingFactor={0.08}
             />
           </Canvas>
+        )}
+        {loading && (
+          <div role="status" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#cddcf3", font: "500 13px system-ui", pointerEvents: "none" }}>
+            Loading character…
+          </div>
         )}
         <div style={{ position: "absolute", bottom: 14, left: 16, opacity: 0.7, fontSize: 12, pointerEvents: "none" }}>
           Drag to rotate · Scroll to zoom · Tap character to wave

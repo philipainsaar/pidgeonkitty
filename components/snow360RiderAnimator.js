@@ -91,6 +91,8 @@ export function createSnow360RiderAnimator(character, animations) {
       }
     }
     mixer.update(dt);
+    // Clips write all shape keys of the body, also the ones an outfit sets (boots tuck the penguin's feet in).
+    for (const [mesh, index, value] of character.userData?.snow360OutfitMorphs || []) mesh.morphTargetInfluences[index] = value;
   }
 
   function setSpeed(name, speed) {

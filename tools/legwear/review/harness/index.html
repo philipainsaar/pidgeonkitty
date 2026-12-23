@@ -1,0 +1,123 @@
+<!doctype html><html><body style="margin:0;background:#dfe6ee">
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { clone as skClone } from "three/addons/utils/SkeletonUtils.js";
+import { resolveWardrobe, WARDROBE_NODE_NAMES, WARDROBE_MORPH_NAMES } from "/components/snow360WardrobeCatalog.js";
+const FIT = new Set(WARDROBE_MORPH_NAMES);
+const W = 760, H = 760;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xdfe6ee);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x99a0b0, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0); sun.position.set(2, 4, 3); scene.add(sun);
+const back = new THREE.DirectionalLight(0xffffff, 0.9); back.position.set(-2, 2, -3); scene.add(back);
+const camera = new THREE.PerspectiveCamera(30, W / H, 0.01, 50);
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const cache = new Map();
+const load = url => { if (!cache.has(url)) cache.set(url, loader.loadAsync(url + "?v=" + Date.now())); return cache.get(url); };
+window.clearCache = () => cache.clear();
+let current = null;
+// Same binding as Snow360SkinnedWardrobe.bindGarmentToCharacter.
+function bind(gltfScene, character) {
+  const bones = new Map(); character.traverse(o => { if (o.isBone) bones.set(o.name, o); });
+  const srcRig = gltfScene.getObjectByName("SmartRigArmature") || gltfScene;
+  gltfScene.updateMatrixWorld(true); const inv = srcRig.matrixWorld.clone().invert();
+  const g = new THREE.Group();
+  gltfScene.traverse(src => { if (!src.isSkinnedMesh) return;
+    const sk = new THREE.Skeleton(src.skeleton.bones.map(b => bones.get(b.name)), src.skeleton.boneInverses.map(m => m.clone()));
+    const m = src.clone(false); inv.clone().multiply(src.matrixWorld).decompose(m.position, m.quaternion, m.scale);
+    m.bindMode = src.bindMode; m.bind(sk, src.bindMatrix.clone()); m.frustumCulled = false; g.add(m); });
+  return g;
+}
+function applyMorphs(root, morphs) { root.traverse(o => { if (!o.morphTargetDictionary) return;
+  for (const [k, v] of Object.entries(morphs)) { const i = o.morphTargetDictionary[k]; if (i !== undefined) o.morphTargetInfluences[i] = v; } }); }
+const SHEER = { Pastel_Tutu_Petticoat: 1, Pastel_Tutu_Waistband: 2, Pastel_Tutu_Tulle: 3 };
+const HL = { tights: 0xff00ff, socks: 0x00ffff, warmers: 0xffff00 };
+const layerOf = url => /leggings|fishnet/.test(url) ? "tights" : /socks/.test(url) ? "socks" : /warmers/.test(url) ? "warmers" : null;
+window.setup = async (character, outfit, opts = {}) => {
+  if (current) scene.remove(current.root);
+  const gltf = await load(`/models/${character}-wardrobe.glb`);
+  const root = skClone(gltf.scene); scene.add(root);
+  const res = resolveWardrobe(outfit, character);
+  const known = new Set(WARDROBE_NODE_NAMES);
+  root.traverse(o => { if (o !== root && (known.has(o.name) || o.userData?.wardrobeSlot)) o.visible = res.nodes.has(o.name);
+    const ord = SHEER[o.material?.name]; if (ord !== undefined) o.renderOrder = ord; });
+  applyMorphs(root, res.morphs);
+  const rig = root.getObjectByName("SmartRigArmature") || root;
+  for (const url of res.urls) { const g = bind((await load(url)).scene, root); rig.add(g); applyMorphs(g, res.garmentMorphs?.[url] || res.morphs);
+    const layer = layerOf(url);
+    if (opts.highlight && layer) g.traverse(o => { if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ color: HL[layer], side: THREE.FrontSide }); }); }
+  const mixer = new THREE.AnimationMixer(root);
+  const garments = new Set(); rig.traverse(o => { if (o.isSkinnedMesh && o.parent?.name?.startsWith?.("") && o.parent.parent === rig) garments.add(o); });
+  current = { root, mixer, clips: gltf.animations, res, garments };
+  return { urls: res.urls, nodes: [...res.nodes], morphs: res.morphs };
+};
+window.clipNames = () => current.clips.map(c => c.name + ":" + c.duration.toFixed(2));
+const dirs = { front: [0, 0.12, 1], back: [0, 0.12, -1], side: [1, 0.12, 0], sideL: [-1, 0.12, 0], low: [0.4, -0.5, 1],
+  front34: [0.7, 0.1, 0.7], back34: [-0.7, 0.1, -0.7], lowback: [-0.4, -0.5, -1] };
+// t is 0..1 of the clip. region: legs | feet | full
+window.shot = (clip, t, view, region = "legs") => {
+  const { root, mixer, clips } = current;
+  mixer.stopAllAction();
+  const c = clips.find(c => c.name === clip);
+  if (c) { mixer.clipAction(c).reset().play(); mixer.setTime(Math.min(t * c.duration, c.duration - 1e-3)); }
+  // as Snow360SkinnedWardrobe: garments mirror the body's animated shape keys (not the catalog fit morphs)
+  if (!window.noMirror) { const body = root.getObjectByName("QuadMesh");
+    root.traverse(o => { if (!o.morphTargetDictionary || o === body || !body?.morphTargetDictionary) return;
+      if (!o.parent?.name?.startsWith?.("") || !current.garments?.has(o)) return;
+      for (const [n, i] of Object.entries(o.morphTargetDictionary)) { const j = body.morphTargetDictionary[n];
+        if (j !== undefined && !FIT.has(n)) o.morphTargetInfluences[i] = body.morphTargetInfluences[j]; } }); }
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  root.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith("QuadMesh")) {
+    const p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i += 7) { o.getVertexPosition(i, v); box.expandByPoint(v.applyMatrix4(o.matrixWorld)); } } });
+  if (box.isEmpty()) box.setFromObject(root);
+  const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+  const target = ctr.clone(); let dist;
+  if (region === "legs") { target.y = box.min.y + size.y * 0.15; dist = size.y * 1.1; }
+  else if (region === "waist") { target.y = box.min.y + size.y * 0.27; dist = size.y * 1.15; }
+  else if (region === "feet") { target.y = box.min.y + size.y * 0.1; dist = size.y * 0.85; }
+  else dist = size.y * 2.6;
+  const d = new THREE.Vector3(...dirs[view]).normalize();
+  camera.position.copy(target).addScaledVector(d, dist); camera.lookAt(target);
+  camera.near = dist * 0.05; camera.far = dist * 10; camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+  return renderer.domElement.toDataURL("image/png");
+};
+// count highlight pixels of each layer in the current frame
+const px = new Uint8Array(W * H * 4);
+window.count = () => { const gl = renderer.getContext(); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  let t = 0, s = 0, w = 0; for (let i = 0; i < px.length; i += 4) { const r = px[i], g = px[i + 1], b = px[i + 2];
+    if (r > 250 && g < 5 && b > 250) t++; else if (r < 5 && g > 250 && b > 250) s++; else if (r > 250 && g > 250 && b < 5) w++; }
+  return { tights: t, socks: s, warmers: w }; };
+window.sweep = (clips, frames, views) => { const out = [];
+  for (const clip of clips) for (let k = 0; k < frames; k++) for (const view of views) {
+    const t = k / frames; window.shot(clip, t, view, "legs"); out.push({ clip, t, view, ...window.count() }); }
+  return out; };
+// rest pose: per visible garment mesh, min/max y in armature space; and "waist" = lowest y of its top edge near the body (y where the body-facing band sits)
+window.measure = () => { const { root, mixer } = current; mixer.stopAllAction(); root.updateMatrixWorld(true);
+  const rig = root.getObjectByName("SmartRigArmature"); const inv = rig.matrixWorld.clone().invert(); const v = new THREE.Vector3(); const out = {};
+  root.traverse(o => { if (!o.isSkinnedMesh || !o.visible || o.name.startsWith("QuadMesh")) return; let p = o; while (p) { if (!p.visible) return; p = p.parent; }
+    const pos = o.geometry.attributes.position; let lo = 1e9, hi = -1e9; const ys = [];
+    for (let i = 0; i < pos.count; i++) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld).applyMatrix4(inv); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); ys.push([v.x, v.y, v.z]); }
+    // top edge at the sides/front/back: max y among verts within |x|<0.05 front/back, and at the sides
+    const q = f => Math.max(...ys.filter(f).map(a => a[1]).concat([-1]));
+    out[o.name + "/" + (o.material?.name || "")] = { lo: +lo.toFixed(3), hi: +hi.toFixed(3), front: +q(a => Math.abs(a[0]) < 0.04 && a[2] > 0).toFixed(3), back: +q(a => Math.abs(a[0]) < 0.04 && a[2] < 0).toFixed(3) }; });
+  return out; };
+// rest pose: per mesh, per angle bin (0 = front) around the body axis: min and max y of verts with y in [y0,y1]
+window.profile = (bins = 16, y0 = 0.3, y1 = 0.5) => { const { root, mixer } = current; mixer.stopAllAction(); root.updateMatrixWorld(true);
+  const rig = root.getObjectByName("SmartRigArmature"); const inv = rig.matrixWorld.clone().invert(); const v = new THREE.Vector3(); const out = {};
+  root.traverse(o => { if (!o.isSkinnedMesh || !o.visible) return; let p = o; while (p) { if (!p.visible) return; p = p.parent; }
+    const pos = o.geometry.attributes.position; const lo = Array(bins).fill(9), hi = Array(bins).fill(-9);
+    for (let i = 0; i < pos.count; i++) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld).applyMatrix4(inv);
+      if (v.y < y0 || v.y > y1) continue; const th = Math.atan2(v.x, v.z - 0.063); const b = Math.floor(((th + Math.PI) / (2 * Math.PI)) * bins + bins / 2) % bins;
+      lo[b] = Math.min(lo[b], v.y); hi[b] = Math.max(hi[b], v.y); }
+    out[o.name + "/" + (o.material?.name || "")] = { lo: lo.map(x => +x.toFixed(3)), hi: hi.map(x => +x.toFixed(3)) }; });
+  return out; };
+window.ready = true;
+</script></body></html>

@@ -1,6 +1,7 @@
 // SNOW360 outfit storage. Backward compatible with V4's top-only calls.
 import {
   WARDROBE_SLOTS, isReadyWardrobeItem, normalizeWardrobeCharacter, DEFAULT_WARDROBE_CHARACTER,
+  findWardrobeCategory, wardrobeItemSlot,
 } from "./snow360WardrobeCatalog.js";
 
 export const SNOW360_OUTFIT_KEY = "snow360-outfit-v1";
@@ -22,6 +23,15 @@ export function readSnow360Outfit(storage) {
     if (!saved || saved.version !== 1) return { ...EMPTY_SNOW360_OUTFIT };
     const result = { ...EMPTY_SNOW360_OUTFIT, character: normalizeWardrobeCharacter(saved.character) };
     for (const slot of WARDROBE_SLOTS) result[slot] = normalized(saved[slot], slot);
+    // An item saved in a sibling slot of a layered category (socks saved as "legs" before
+    // Legwear was split into layers) moves to its own slot when that one is empty.
+    for (const slot of WARDROBE_SLOTS) {
+      if (result[slot] || typeof saved[slot] !== "string") continue;
+      const category = findWardrobeCategory(slot);
+      const item = category?.items.find(candidate => candidate.id === saved[slot] && candidate.ready);
+      const own = item && wardrobeItemSlot(category, item);
+      if (own && own !== slot && !result[own]) result[own] = item.id;
+    }
     return result;
   } catch { return { ...EMPTY_SNOW360_OUTFIT }; }
 }
