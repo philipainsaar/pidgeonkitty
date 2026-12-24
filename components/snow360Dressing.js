@@ -1,0 +1,431 @@
+/**
+ * Dresses a character that uses the remade moves (rider setting `wardrobe`).
+ *
+ *   cloneSnow360Character  a copy of the character that remembers where it came from
+ *   fitSnow360Outfit       works out how one outfit sits on it (in a worker; kept, so two canvases share it)
+ *   wearSnow360Outfit      puts the result on: new skin weights, nudges and covered skin, garments, swinging parts
+ *
+ * The cached GLBs are never changed: fitted meshes get their own geometry that shares everything untouched.
+ */
+import {
+  BufferAttribute, BufferGeometry, DoubleSide, Group, Matrix3, Matrix4, Skeleton, Vector3,
+} from "three";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { rememberRestPose } from "./snow360HeldItem.js";
+import { createFurShells } from "./snow360GarmentFur.js";
+import { createSway, createSwayBones, isSwayBone } from "./snow360HairSway.js";
+import { createSnow360Moves, movesInfo } from "./snow360Moves.js";
+import { readIdleArms, setArmEase } from "./snow360PoseLayers.js";
+import { WARDROBE_MORPH_NAMES, WARDROBE_NODE_NAMES, wardrobeFitIds } from "./snow360WardrobeCatalog.js";
+
+const KEEP_OUTFITS = 6;
+const KEEP_GARMENTS = 24;
+const RIG = "SmartRigArmature";
+const origins = new WeakMap(); // character copy -> { base, info, copies, bones, idle, own }
+const outfits = new Map(); // key -> { first, final, done, users }
+const described = new WeakMap(); // source mesh -> Map(shapes -> plain arrays)
+const inside = new WeakMap(); // source material -> the same, drawn from both sides
+
+const isBody = (name) => name.startsWith("QuadMesh");
+const solid = (material) => !material.transparent && !(material.alphaTest > 0);
+
+function bothOrder(source, copy, visit) {
+  visit(source, copy);
+  source.children.forEach((child, i) => bothOrder(child, copy.children[i], visit));
+}
+
+/** A copy of a loaded character GLB. With `moves` (the loaded moves file) it can be dressed by this module. */
+export function cloneSnow360Character(base, moves) {
+  const character = cloneSkinned(base.scene);
+  rememberRestPose(character);
+  if (!moves) return character;
+  const copies = new Map();
+  const bones = new Map();
+  bothOrder(base.scene, character, (source, copy) => {
+    if (source.isSkinnedMesh) copies.set(source, copy);
+    if (copy.isBone) bones.set(copy.name, copy);
+  });
+  const info = movesInfo(moves);
+  const idle = readIdleArms(createSnow360Moves(base, moves), bones, info.bind);
+  origins.set(character, { base, info, copies, bones, idle, own: new Map() });
+  return character;
+}
+
+// ---- how an outfit sits ------------------------------------------------------------------------------------------
+
+let worker = null;
+let lastJob = 0;
+const waiting = new Map();
+
+/** Runs a job in the worker; without workers (or when it breaks down) right here instead. `onPlain` gets a simple version when the real one takes long. */
+function runFit(job, onPlain) {
+  const here = () => import("./snow360OutfitFit.js").then(({ fitOutfit }) => fitOutfit(job));
+  if (worker === null) {
+    try {
+      worker = new Worker(new URL("./snow360FitWorker.js", import.meta.url), { type: "module" });
+      worker.onmessage = ({ data }) => {
+        const task = waiting.get(data.id);
+        if (data.plain) { task?.onPlain(data.plain); return; }
+        waiting.delete(data.id);
+        if (data.error) task?.reject(new Error(data.error));
+        else task?.resolve(data.result);
+      };
+      worker.onerror = () => {
+        worker = false;
+        const tasks = [...waiting.values()];
+        waiting.clear();
+        for (const task of tasks) task.retry();
+      };
+    } catch { worker = false; }
+  }
+  if (!worker) return here();
+  return new Promise((resolve, reject) => {
+    const id = ++lastJob;
+    waiting.set(id, { resolve, reject, onPlain, retry: () => here().then(resolve, reject) });
+    worker.postMessage({ id, job });
+  });
+}
+
+/** Shape keys of a mesh for this outfit. Garments made from the skin start with the body's resting shapes. */
+function shapesOf(mesh, morphs, body) {
+  const shapes = mesh.morphTargetInfluences?.slice() || [];
+  for (const [name, i] of Object.entries(mesh.morphTargetDictionary || {})) {
+    if (morphs[name] !== undefined) shapes[i] = morphs[name];
+    else if (body && !WARDROBE_MORPH_NAMES.includes(name)) {
+      const j = body.morphTargetDictionary?.[name];
+      if (j !== undefined) shapes[i] = body.morphTargetInfluences[j];
+    }
+  }
+  return shapes;
+}
+
+/** From a mesh's own (quantized) space to rest space: metres, feet at the origin. */
+function toRestSpace({ skeleton }, bind) {
+  const known = skeleton.bones.findIndex((bone) => bind[bone.name]);
+  return new Matrix4().fromArray(bind[skeleton.bones[known].name]).multiply(skeleton.boneInverses[known]);
+}
+
+/** One mesh, as plain arrays for snow360OutfitFit.js. The last two looks of a mesh are kept. */
+function describe(mesh, shapes, bind) {
+  const known = described.get(mesh) || described.set(mesh, new Map()).get(mesh);
+  const key = shapes.join();
+  const part = known.get(key) || readMesh(mesh, shapes, bind);
+  known.delete(key);
+  known.set(key, part);
+  if (known.size > 2) known.delete(known.keys().next().value);
+  return part;
+}
+
+function readMesh(mesh, shapes, bind) {
+  const { geometry, skeleton } = mesh;
+  const { position: at, skinIndex: joints, skinWeight: weights } = geometry.attributes;
+  const toRest = toRestSpace(mesh, bind);
+  const position = new Float32Array(3 * at.count);
+  const skinIndex = new Uint16Array(4 * at.count);
+  const skinWeight = new Float32Array(4 * at.count);
+  const active = (geometry.morphAttributes.position || []).map((morph, i) => [morph, shapes[i] || 0]).filter(([, k]) => Math.abs(k) > 1e-6);
+  const v = new Vector3();
+  const d = new Vector3();
+  for (let i = 0; i < at.count; i++) {
+    v.fromBufferAttribute(at, i);
+    for (const [morph, k] of active) v.addScaledVector(d.fromBufferAttribute(morph, i), k);
+    v.applyMatrix4(toRest).toArray(position, 3 * i);
+    for (let c = 0; c < 4; c++) {
+      skinIndex[4 * i + c] = joints.getComponent(i, c);
+      skinWeight[4 * i + c] = weights.getComponent(i, c);
+    }
+  }
+  return {
+    position, skinIndex, skinWeight, solid: solid(mesh.material),
+    index: geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: at.count }, (_, i) => i),
+    names: skeleton.bones.map((bone) => bone.name),
+    toLocal: new Matrix3().setFromMatrix4(toRest.invert()).elements,
+  };
+}
+
+/** Meshes of one glTF node (one per material) belong together. */
+function byNode(meshes) {
+  const nodes = new Map();
+  for (const mesh of meshes) {
+    const { parent } = mesh;
+    const node = parent?.isGroup && parent.parent && parent.name !== RIG ? parent : mesh;
+    if (!nodes.has(node)) nodes.set(node, []);
+    nodes.get(node).push(mesh);
+  }
+  return nodes;
+}
+
+const skinnedIn = (scene) => {
+  const list = [];
+  scene.traverse((object) => { if (object.isSkinnedMesh) list.push(object); });
+  return list;
+};
+
+/** What is fitted: the visible meshes of the character and every garment file, each with its settings. */
+function planOutfit({ base, info }, { characterId, resolved, outfit, garments, fit }) {
+  const ids = wardrobeFitIds(outfit, characterId);
+  const settings = (id) => fit[`${characterId}/${id}`] ?? fit[id];
+  const inFile = new Set(WARDROBE_NODE_NAMES);
+  const shown = (object) => {
+    for (let o = object; o && o !== base.scene; o = o.parent) {
+      if (inFile.has(o.name) || o.userData?.wardrobeSlot ? !resolved.nodes.has(o.name) : !o.visible) return false;
+    }
+    return true;
+  };
+  const body = [];
+  const plain = [];
+  const clothes = new Map(); // id -> { id, nodes: [[mesh]], shapes: Map }
+  const garment = (id) => clothes.get(id) || clothes.set(id, { id, nodes: [] }).get(id);
+  const shapes = new Map();
+  for (const [node, meshes] of byNode(skinnedIn(base.scene).filter(shown))) {
+    for (const mesh of meshes) shapes.set(mesh, shapesOf(mesh, resolved.morphs));
+    if (isBody(node.name)) body.push(...meshes);
+    else if (ids.has(node.name)) garment(ids.get(node.name)).nodes.push(meshes);
+    else plain.push(...meshes);
+  }
+  const main = body.find((mesh) => mesh.morphTargetDictionary);
+  const skinShapes = main && { morphTargetDictionary: main.morphTargetDictionary, morphTargetInfluences: shapes.get(main) };
+  for (const { url, scene } of garments) {
+    const meshes = skinnedIn(scene);
+    const strange = meshes.flatMap((mesh) => mesh.skeleton.bones.map((bone) => bone.name)).filter((name) => !info.bind[name] && !isSwayBone(name));
+    if (!meshes.length || strange.length) {
+      console.error("SNOW360: this garment does not fit the character's skeleton:", url, [...new Set(strange)]);
+      continue;
+    }
+    for (const mesh of meshes) shapes.set(mesh, shapesOf(mesh, resolved.garmentMorphs[url] || resolved.morphs, skinShapes));
+    garment(ids.get(url)).nodes.push(...byNode(meshes).values());
+  }
+  return { body, plain, clothes: [...clothes.values()], shapes, settings, held: resolved.helds.map((url) => settings(ids.get(url))) };
+}
+
+/** Both arms in one outfit: the strictest garment counts. */
+function strictest(settings) {
+  const both = {};
+  for (const one of settings) for (const [move, k] of Object.entries(one?.m || {})) both[move] = Math.max(both[move] || 0, k);
+  return both;
+}
+
+async function computeOutfit(origin, request, onPlain) {
+  const { info } = origin;
+  const { body, plain, clothes, shapes, settings, held } = planOutfit(origin, request);
+  const part = (mesh) => describe(mesh, shapes.get(mesh), info.bind);
+  const shapeKey = (meshes) => meshes.map((mesh) => shapes.get(mesh).join()).join(";");
+  const job = {
+    bones: info.bones,
+    body: { key: `${request.characterId} ${shapeKey(body)}`, parts: body.map(part) },
+    garments: clothes.map(({ id, nodes }) => ({
+      key: `${id} ${shapeKey(nodes.flat())}`, slot: id.split("__")[0], fit: settings(id), nodes: nodes.map((meshes) => meshes.map(part)),
+    })),
+    plain: plain.map(part),
+  };
+  const both = strictest(clothes.map(({ id }) => settings(id)));
+  const holding = Object.assign({}, ...held.map((one) => one?.h || {}));
+  const calm = Object.keys(both).length || Object.keys(holding).length ? { both, holding } : null;
+  const dress = (result) => {
+    const pieces = new Map(); // source mesh -> { skinIndex, skinWeight, shift, index, shapes, inward }
+    const add = (mesh, fitted, fit) => pieces.set(mesh, { ...fitted, shapes: shapes.get(mesh), inward: !!fit?.b });
+    body.forEach((mesh, i) => add(mesh, result.body[i]));
+    plain.forEach((mesh, i) => add(mesh, result.plain[i]));
+    clothes.forEach(({ id, nodes }, g) => nodes.forEach((meshes, n) => meshes.forEach((mesh, i) => add(mesh, result.garments[g][n][i], settings(id)))));
+    return { pieces, calm };
+  };
+  return dress(await runFit(job, (result) => onPlain(dress(result))).catch(async (error) => {
+    console.error("SNOW360: this outfit could not be fitted, it is worn without the fit:", error);
+    const { plainOutfit } = await import("./snow360OutfitFit.js");
+    return plainOutfit(job);
+  }));
+}
+
+/** Lets go of outfits nobody wears, but keeps the last few for quick changes. */
+function sweep() {
+  for (const [key, entry] of outfits) {
+    if (outfits.size <= KEEP_OUTFITS) return;
+    if (entry.users || !entry.done) continue;
+    outfits.delete(key);
+  }
+}
+
+/**
+ * How `outfit` sits on `character`: { first, final }, two promises. `first` is what to put on as soon as possible;
+ * for very detailed clothes that is a simple version, and `final` follows a little later. Kept per outfit.
+ * request: { characterId, outfit, resolved, garments: [{ url, scene }], fit }
+ */
+export function fitSnow360Outfit(character, request) {
+  const origin = origins.get(character);
+  const { characterId, resolved } = request;
+  const key = JSON.stringify([characterId, origin.base.scene.uuid, [...resolved.nodes], request.garments.map(({ scene }) => scene.uuid), resolved.helds, resolved.morphs, resolved.garmentMorphs]);
+  let entry = outfits.get(key);
+  if (!entry) {
+    entry = { users: 0, done: false, first: null, final: null };
+    entry.first = new Promise((resolve, reject) => {
+      entry.final = computeOutfit(origin, request, resolve);
+      entry.final.then((dressed) => { entry.done = true; resolve(dressed); }, (error) => {
+        reject(error);
+        setTimeout(() => outfits.delete(key), 1000); // a later try starts afresh
+      });
+    });
+  }
+  outfits.delete(key);
+  outfits.set(key, entry);
+  return entry;
+}
+
+// ---- wearing it --------------------------------------------------------------------------------------------------
+
+/**
+ * The character's own geometry for one mesh. It shares everything the fit leaves alone with the loaded GLB and is
+ * updated in place for the next outfit, so changing clothes does not build new buffers or shape-key textures.
+ */
+function ownGeometry(origin, source, piece) {
+  const { attributes, morphAttributes, morphTargetsRelative, index } = source.geometry;
+  let own = origin.own.get(source);
+  if (!own) {
+    const geometry = new BufferGeometry();
+    geometry.name = source.geometry.name;
+    for (const [name, attribute] of Object.entries(attributes)) geometry.setAttribute(name, attribute);
+    geometry.morphAttributes = morphAttributes;
+    geometry.morphTargetsRelative = morphTargetsRelative;
+    const { count } = attributes.position;
+    geometry.setAttribute("skinIndex", new BufferAttribute(new Uint16Array(4 * count), 4));
+    geometry.setAttribute("skinWeight", new BufferAttribute(new Float32Array(4 * count), 4));
+    own = { geometry, position: null, index: null, piece: null };
+  }
+  origin.own.delete(source); // most recently used last
+  origin.own.set(source, own);
+  const { geometry } = own;
+  if (own.piece === piece) return geometry;
+  own.piece = piece;
+  for (const name of ["skinIndex", "skinWeight"]) {
+    geometry.attributes[name].array.set(piece[name]);
+    geometry.attributes[name].needsUpdate = true;
+  }
+  if (piece.shift) {
+    const { position } = attributes;
+    own.position ??= new BufferAttribute(new Float32Array(3 * position.count), 3);
+    const { array } = own.position;
+    for (let i = 0; i < position.count; i++) {
+      array[3 * i] = position.getX(i) + piece.shift[3 * i];
+      array[3 * i + 1] = position.getY(i) + piece.shift[3 * i + 1];
+      array[3 * i + 2] = position.getZ(i) + piece.shift[3 * i + 2];
+    }
+    own.position.needsUpdate = true;
+  }
+  geometry.setAttribute("position", piece.shift ? own.position : attributes.position);
+  if (piece.index) {
+    own.index ??= new BufferAttribute(new Uint32Array(index?.count ?? attributes.position.count), 1);
+    own.index.array.set(piece.index);
+    own.index.needsUpdate = true;
+  }
+  geometry.setIndex(piece.index ? own.index : index);
+  geometry.setDrawRange(0, piece.index ? piece.index.length : Infinity);
+  return geometry;
+}
+
+/** Lets go of the buffers of garments that were taken off long ago. */
+function tidyGarments({ own, copies }, pieces) {
+  const garments = [...own.keys()].filter((source) => !copies.has(source));
+  for (const source of garments.slice(0, Math.max(0, garments.length - KEEP_GARMENTS))) {
+    if (pieces.has(source)) continue;
+    own.get(source).geometry.dispose();
+    own.delete(source);
+  }
+}
+
+/** The character's whole skeleton for one mesh, plus the garment's own swinging bones. */
+function wholeSkeleton(source, { info, bones }, swaying) {
+  const toRest = toRestSpace(source, info.bind);
+  const list = info.bones.map((name) => bones.get(name));
+  const inverses = info.bones.map((name) => new Matrix4().fromArray(info.bind[name]).invert().multiply(toRest));
+  const names = new Set(info.bones);
+  source.skeleton.bones.forEach((bone, i) => {
+    if (names.has(bone.name)) return;
+    names.add(bone.name);
+    list.push(swaying?.get(bone.name) || bones.get(info.bones[0]));
+    inverses.push(source.skeleton.boneInverses[i].clone());
+  });
+  return new Skeleton(list, inverses);
+}
+
+function facing(material, inward) {
+  if (!inward) return material;
+  if (!inside.has(material)) {
+    const copy = material.clone();
+    copy.side = DoubleSide;
+    inside.set(material, copy);
+  }
+  return inside.get(material);
+}
+
+/** Puts a fitted outfit on. Returns { sways, takeOff }. */
+export function wearSnow360Outfit(character, entry, dressed, garments) {
+  const origin = origins.get(character);
+  let worn = true;
+  entry.users++;
+  entry.final.then((final) => {
+    // The fine fit of what is already on: only the shape changes.
+    if (worn && final !== dressed) for (const [source, piece] of final.pieces) ownGeometry(origin, source, piece);
+  }, () => {});
+  for (const [source, copy] of origin.copies) {
+    const piece = dressed.pieces.get(source);
+    if (!piece) continue;
+    copy.geometry = ownGeometry(origin, source, piece);
+    copy.material = facing(source.material, piece.inward);
+    if (!copy.userData.wholeSkeleton) {
+      copy.userData.wholeSkeleton = true;
+      copy.bind(wholeSkeleton(source, origin), copy.bindMatrix);
+    }
+  }
+
+  const rig = character.getObjectByName(RIG) || character;
+  const groups = [];
+  const skeletons = [];
+  const sways = [];
+  for (const { url, scene } of garments) {
+    const meshes = skinnedIn(scene).filter((mesh) => dressed.pieces.has(mesh));
+    if (!meshes.length) continue;
+    scene.updateMatrixWorld(true);
+    const from = (scene.getObjectByName(RIG) || scene).matrixWorld.clone().invert();
+    const swaying = createSwayBones(meshes.map((mesh) => mesh.skeleton), origin.bones);
+    const group = new Group();
+    group.name = `SNOW360_Garment_${url}`;
+    for (const source of meshes) {
+      const piece = dressed.pieces.get(source);
+      const { shapes, inward } = piece;
+      const skinned = source.clone(false);
+      from.clone().multiply(source.matrixWorld).decompose(skinned.position, skinned.quaternion, skinned.scale);
+      skinned.geometry = ownGeometry(origin, source, piece);
+      skinned.material = facing(source.material, inward);
+      if (skinned.morphTargetInfluences) skinned.morphTargetInfluences = shapes.slice();
+      const skeleton = wholeSkeleton(source, origin, swaying?.bones);
+      skeletons.push(skeleton);
+      skinned.bindMode = source.bindMode;
+      skinned.bind(skeleton, source.bindMatrix.clone());
+      skinned.frustumCulled = false;
+      skinned.castShadow = false;
+      skinned.receiveShadow = false;
+      group.add(skinned);
+      for (const shell of createFurShells(skinned, skeleton)) group.add(shell);
+    }
+    if (swaying) {
+      const sway = createSway(character, swaying);
+      sway.attach();
+      sways.push(sway);
+    }
+    rig.add(group);
+    groups.push(group);
+  }
+  tidyGarments(origin, dressed.pieces);
+  setArmEase(character, dressed.calm && { ...dressed.calm, idle: origin.idle });
+
+  return {
+    sways,
+    takeOff() {
+      worn = false;
+      for (const group of groups) group.removeFromParent();
+      for (const sway of sways) sway.dispose();
+      for (const skeleton of skeletons) skeleton.dispose();
+      entry.users--;
+      sweep();
+    },
+  };
+}

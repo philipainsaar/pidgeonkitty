@@ -16,6 +16,7 @@ const riders = Object.freeze({
     desktop: "/models/alien-cat-wardrobe.glb",
     mobile: "/models/alien-cat-wardrobe.glb",
     scale: 1.36, bindingHeight: .169, offsetX: .16,
+    // `wardrobe`: wears Style Studio outfits and plays the remade moves (snow360-moves.glb), not the GLB's own clips.
     wave: "Wave_Hello", plush: true, wardrobe: true,
   }),
   "alien-bear": Object.freeze({

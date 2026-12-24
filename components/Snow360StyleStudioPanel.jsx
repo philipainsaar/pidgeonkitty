@@ -8,7 +8,9 @@ import { EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
 
 const MOTIONS = [
   "Idle_Breathe", "Wave_Hello", "Blink_Natural", "HeadTilt_Curious",
-  "Antenna_Wiggle", "Tail_Swish", "Hop_Soft", "Dance_Happy", "Run",
+  "Antenna_Wiggle", "Tail_Swish", "Hop_Soft", "Dance_Happy",
+  "Happy_Jump", "Happy_Twirl", "Victory_Cheer", "Big_Hug", "Giggle",
+  "Shy_Wiggle", "Look_Around", "Sleepy_Yawn", "Run",
   "SnowboardIdle", "SnowboardCruise", "SnowboardTuck", "SnowboardCarveLeft",
   "SnowboardCarveRight", "SnowboardOllie", "SnowboardLanding", "SnowboardIndy",
   "SnowboardMethod", "SnowboardTailgrab", "SnowboardNosegrab",

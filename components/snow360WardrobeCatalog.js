@@ -541,6 +541,20 @@ export function isWardrobeItemAvailable(item, character) {
   return !!wardrobeWearFor(item, character);
 }
 
+/**
+ * Whose piece is it? Map of every node name, garment url and held url an outfit uses -> `slot__item-id`,
+ * the name its settings have in snow360-clothes-fit.json.
+ */
+export function wardrobeFitIds(outfit, character) {
+  const ids = new Map();
+  for (const slot of WARDROBE_SLOTS) {
+    const item = findWardrobeItem(slot, outfit?.[slot]);
+    const wear = wardrobeWearFor(item, character);
+    for (const name of [...(wear?.nodes || []), wear?.url, wear?.held]) if (name) ids.set(name, `${slot}__${item.id}`);
+  }
+  return ids;
+}
+
 /** Every node name any catalog item can show (for any character). */
 export const WARDROBE_NODE_NAMES = Object.freeze([...new Set(
   WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => {

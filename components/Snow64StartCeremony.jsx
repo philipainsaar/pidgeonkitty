@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useGLTF } from "@react-three/drei";
-import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
 import { useSnowModel, SnowGLBInstances, SnowGLBVisual } from "./snow64VisualModels";
 import { useSnow64Texture } from "./snow64VisualMaterials";
-import { resolveSnow360Rider, assertSnow360Clips } from "./snow360RiderConfig";
-import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
+import { resolveSnow360Rider } from "./snow360RiderConfig";
+import useSnow360Character from "./useSnow360Character";
+import { STUDIO_MOMENTS, WELCOME_MOMENTS, createFriendMoments } from "./snow360FriendMoments";
+import { WARDROBE_SLOTS } from "./snow360WardrobeCatalog";
 import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
 import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 
@@ -143,14 +143,13 @@ function IntroSundaeTrees({ groundY, mobile }) {
   </group>;
 }
 
-export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase, onComplete, groundY, styleStudio=null }) {
+export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase, onComplete, groundY, styleStudio=null, visible=true }) {
   // Style Studio passes the live (or last saved) outfit; otherwise read it.
-  const outfit = styleStudio?.outfit || readSnow360BrowserOutfit();
+  // A new outfit or character is prepared in the background: the current one stays on until it is ready.
+  const wanted = useDeferredValue(JSON.stringify(styleStudio?.outfit || readSnow360BrowserOutfit()));
+  const outfit = useMemo(() => JSON.parse(wanted), [wanted]);
   const profile=resolveSnow360Rider(riderId, outfit.character);
-  const { scene, animations } = useGLTF(mobile ? profile.mobile : profile.desktop);
-  useMemo(()=>assertSnow360Clips(animations),[animations]);
-  const character = useMemo(() => cloneSkinned(scene), [scene]);
-  const animator=useMemo(()=>createSnow360RiderAnimator(character,animations),[character,animations]);
+  const { character, animations, animator } = useSnow360Character(profile, mobile);
   const clips=useMemo(()=>Object.fromEntries(animations.map(c=>[c.name,c])),[animations]);
   const waveBone = useMemo(() => findWaveBone(character), [character]);
   const root = useRef(), rider = useRef(), board = useRef(), dust = useRef();
@@ -169,10 +168,35 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     animator.reset();
     return () => {animator.dispose();previousPhase.current = null;};
   }, [animator]);
-  const animate = (name, speed = 1) => {
-    animator.setPose(name,name,{oneShot:name==="SnowboardRemount",timeScale:speed,fadeSeconds:.18});
+  const animate = (name, speed = 1, id = 0, fade = .18) => {
+    animator.setPose(name,id?`${name}:${id}`:name,{oneShot:name==="SnowboardRemount",timeScale:speed,fadeSeconds:fade});
     animator.setSpeed(name,speed);
   };
+
+  // What the friend does by itself on the welcome screen and in Style Studio.
+  const moments = useMemo(() => {
+    const seconds = name => clips[name]?.duration;
+    return profile.wardrobe ? {
+      welcome: createFriendMoments(seconds, WELCOME_MOMENTS), studio: createFriendMoments(seconds, STUDIO_MOMENTS),
+    } : null;
+  }, [clips, profile]);
+  useEffect(() => {
+    if (!moments) return undefined;
+    const wake = () => { moments.welcome.wake(); moments.studio.wake(); };
+    const names = ["pointermove", "pointerdown", "keydown", "wheel"];
+    for (const name of names) window.addEventListener(name, wake, { passive: true });
+    return () => { for (const name of names) window.removeEventListener(name, wake); };
+  }, [moments]);
+  // A twirl for every new piece, a wave from a new friend.
+  const shownOutfit = useRef(outfit);
+  useEffect(() => {
+    const before = shownOutfit.current;
+    shownOutfit.current = outfit;
+    if (!styleStudio?.open || !moments) return;
+    if (before.character !== outfit.character) moments.studio.play("Wave_Hello");
+    else if (WARDROBE_SLOTS.some(slot => outfit[slot] && outfit[slot] !== before[slot])) moments.studio.play("Happy_Twirl");
+  }, [outfit]); // only when the clothes on the friend change
+  useEffect(() => { if (styleStudio?.saves) moments?.welcome.play("Giggle"); }, [styleStudio?.saves]);
 
   useFrame(({ clock, size }, delta) => {
     const dt = Math.min(.05, Math.max(0, delta));
@@ -195,7 +219,14 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     const y = groundY(0, z);
 
     const waveName=clips[profile.wave] ? profile.wave : "SnowboardIdle";
-    if (inStudio) animate(clips[styleStudio.animation] ? styleStudio.animation
+    const own = moments && !playing && visible
+      && (!inStudio ? moments.welcome : styleStudio.animation === "Idle_Breathe" && styleStudio.playing ? moments.studio : null);
+    if (own) {
+      const speed = inStudio ? styleStudio.speed || 1 : 1;
+      const { move, id, fade } = own.update(dt * speed);
+      animate(move, speed, id, fade);
+    }
+    else if (inStudio) animate(clips[styleStudio.animation] ? styleStudio.animation
       : clips.Idle_Breathe ? "Idle_Breathe" : "SnowboardIdle", styleStudio.speed||1);
     else if (!playing || t < .95) animate(waveName, .9);
     else if (t < WALK_END) animate(clips.Walk ? "Walk" : "Run", .9);
@@ -217,6 +248,7 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
         ? lerp(-.12-.013*profile.scale,profile.bindingHeight,mountP)
         : lerp(.10, profile.bindingHeight, mountP) + (!playing ? .026 * Math.sin(clock.elapsedTime * 2.3) : 0);
     }
+    animator.swing(inStudio && !styleStudio.playing ? 0 : dt);
     if (board.current) {
       // Style Studio is a dressing room: the board stays out of the shot.
       board.current.visible = studioBlend.current < .5;

@@ -1,0 +1,28 @@
+/* Game over: the friend cheers (or says goodbye) next to the results. The numbers here match
+   finishFrame() in components/snow360FinishCamera.js. */
+.snow360-finish-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(150deg, rgba(60, 66, 91, .28), rgba(26, 41, 66, .48) 68%, rgba(41, 34, 76, .37));
+  backdrop-filter: blur(8px) saturate(1.13);
+  -webkit-backdrop-filter: blur(8px) saturate(1.13);
+}
+.snow360-finish-card { position: relative; }
+
+@media (min-aspect-ratio: 5/4) {
+  .snow360-finish-friend .snow360-finish-veil {
+    -webkit-mask-image: linear-gradient(to right, transparent 34%, #000 52%);
+    mask-image: linear-gradient(to right, transparent 34%, #000 52%);
+  }
+  .snow360-finish-friend .snow360-finish-card { width: min(48vw, 560px) !important; margin: auto 3vw auto auto !important; }
+}
+@media (max-aspect-ratio: 5/4) and (min-height: 700px) {
+  .snow360-finish-friend .snow360-finish-veil {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 31%, #000 44%);
+    mask-image: linear-gradient(to bottom, transparent 31%, #000 44%);
+  }
+  .snow360-finish-friend .snow360-finish-card { margin: auto auto 0 !important; }
+}
+@media (min-aspect-ratio: 5/4), (min-height: 700px) {
+  .snow360-finish-friend .snow360-finish-logo { display: none; }
+}

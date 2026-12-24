@@ -32,7 +32,7 @@ function WelcomeHDRSky({ mobile }) {
   </Suspense>;
 }
 
-function WelcomeScene({rider,onError,mobile,stage,onComplete,studio}) {
+function WelcomeScene({rider,onError,mobile,stage,onComplete,studio,visible}) {
   return <Snow64ModelProvider><Snow64TextureProvider mobile={mobile}>
     <color attach="background" args={["#bfd9e6"]}/>
     <fog attach="fog" args={["#bfd9e6",30,138]}/>
@@ -47,7 +47,7 @@ function WelcomeScene({rider,onError,mobile,stage,onComplete,studio}) {
         <Suspense fallback={null}>
           <Snow64StartCeremony riderId={rider} mobile={mobile}
             phase={stage === "ready" ? "ready" : "intro"}
-            onComplete={onComplete} groundY={introGroundY} styleStudio={studio}/>
+            onComplete={onComplete} groundY={introGroundY} styleStudio={studio} visible={visible}/>
         </Suspense>
         <Snow360WelcomeStudioMirror active={!!studio?.open}
           enabled={studio?.mirror!==false} mobile={mobile}/>
@@ -233,10 +233,10 @@ export default function Snow64Welcome(){
         style={{position:"absolute",inset:0,pointerEvents:"none",
           opacity:assetsReady?1:0,transition:"opacity .72s ease-out"}}>
         <WelcomeScene rider={rider} onError={setIntroError} mobile={mobile}
-          stage={stage} onComplete={onComplete}
+          stage={stage} onComplete={onComplete} visible={assetsReady}
           studio={{open:studioOpen,outfit:studioOpen?studioOutfit:savedOutfit,animation:studioAnimation,
             playing:studioPlaying,speed:studioSpeed,view:studioView,yaw:studioYaw,
-            zoom:studioZoom,mirror:studioMirror}}/>
+            zoom:studioZoom,mirror:studioMirror,saves:outfitRevision}}/>
       </Canvas>}
       <style>{`
         @keyframes snow360LogoHover {0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-5px)}}

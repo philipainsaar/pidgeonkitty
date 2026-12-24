@@ -1,6 +1,6 @@
-# Alien control rig (test)
+# Alien control rig
 
-A test: the new moves and clothes fit are not wired into the game. Only some faulty files were repaired there, see the end of this page.
+The rig, moves and clothes fit of the six aliens. The game uses them since 2026-12-24, see **In the game** below.
 All six alien characters share the same bones, rest pose and body below the neck, so one rig and one set of moves fits everyone. PidgeonKitty is a separate model and is not covered.
 
 ## A new piece of clothing, accessory or thing to hold
@@ -35,6 +35,26 @@ What the file needs:
 
 It cannot redesign a shape: a hat modelled too small stays too small, and the report says where it shows.
 New items stay in `try/` and in the preview. They are not added to the game or its catalog.
+For an item that is in the catalog, put its new fit into the game afterwards:
+
+    node tools/character/control_rig/publish.mjs
+
+## In the game
+
+`publish.mjs` writes two files into `public/models/`: `snow360-moves.glb` (the 31 moves, one file for all six) and `snow360-clothes-fit.json` (how each item follows the skin). The item files themselves are not changed by it. A test fails when the published fit is older than `clothes_fit.json`.
+
+| File in `components/` | What it does |
+| --- | --- |
+| `useSnow360Character.js` | a friend with its moves, the same for the ride, the welcome screen, Style Studio and `/character` |
+| `snow360Moves.js` | the moves, plus each friend's own eyelids |
+| `snow360Dressing.js` | puts an outfit on. The fit is worked out in the background (`snow360FitWorker.js`, `snow360OutfitFit.js`); the old outfit stays on until then. Very detailed clothes appear in a simple version first |
+| `snow360LegField.js`, `snow360ClothesFit.js`, `snow360PoseShapes.js` | the rules themselves. The preview and the checks use the same files |
+| `snow360PoseLayers.js` | arms join in less where clothes or a held item need it |
+| `snow360AntennaSpring.js` | bouncy antennae: they nod on a landing, lag in a turn and stay quiet on bumpy snow. Settings at the top of the file |
+| `snow360FriendMoments.js` | which move comes when: waves on the welcome screen, a twirl for a new piece, a giggle after saving, a yawn after 40 quiet seconds, a cheer after a great run. Also what counts as a great run |
+| `snow360FinishCamera.js`, `app/snow360-finish.css` | the friend beside the results |
+
+PidgeonKitty keeps its own moves and results screen.
 
 ## Files
 
@@ -50,8 +70,8 @@ New items stay in `try/` and in the preview. They are not added to the game or i
 ## How it works
 
 - **Moves** are written in `tools/character/control_rig/moves.py`: one function per move, for hips, chest, head, arms, feet, tail, antennae and eyes. Feet are locked, so lowering the hips bends the knees. Antennae and tail are a baked spring simulation.
-- **Leg weights** (`leg_field.mjs`): one rule based on rest position, used for the body and every garment.
-- **Clothes** (`wear.mjs`), worked out while the preview loads:
+- **Leg weights** (`components/snow360LegField.js`): one rule based on rest position, used for the body and every garment.
+- **Clothes** (`components/snow360ClothesFit.js`), worked out while the preview or an outfit loads:
   - Cloth follows the skin right under it at the neck, shoulders and arms. How loosely is tried out per item, and only kept when it clearly helps without pulling the cloth out of shape.
   - Skirts, coat hems and capes blend widely across both legs. Trouser legs, socks and boots follow their own leg.
   - Skin safely under solid cloth is not drawn, and near the edge of that area it steps back by up to 8 mm (inner clothes 4 mm). Where cloth slides away in some move, and under see-through cloth, the skin stays.
@@ -61,13 +81,14 @@ New items stay in `try/` and in the preview. They are not added to the game or i
 - **Held items** (`check_held.mjs`): in moves where the item would dip into the body, the holding arm joins in less, or holds it a little further out or forward (the flag, clear of the koala's ears). The other arm does the full move.
 - Arm shape keys (`Shoulder_Lift_*`, `Wave_Round`, `Corrective_*`) were made for the old weights, so they stay at their resting value.
 
-In the preview, left is the game now, right is the new version.
+In the preview, left is the game as it was before, right is the new version. Tables below say "game now" for the old one.
 
 ## Rebuild the rig and moves (run in the repo root)
 
     node tools/character/control_rig/dump_rig_data.mjs <temp>/all/cat alien-cat              # once per character
     blender -b --factory-startup -P tools/character/control_rig/build_control_rig.py -- <temp>/all art/character/control_rig
     node tools/character/control_rig/fit.mjs --all                                           # clothes again, for the new moves
+    node tools/character/control_rig/publish.mjs                                             # into the game
 
 Rebuilding overwrites `Aliens_ControlRig.blend` and `aliens_motion.json`, so save hand edits under another name. Hand edits in Blender are not baked to JSON on their own.
 
@@ -98,12 +119,12 @@ Swinging hair and capes (`check_sway.mjs`, with the game's own spring), share of
 | Part | Cat, bear, penguin, koala | Kangaroo, today's moves / new moves | Tiger, today's moves / new moves |
 | --- | --- | --- | --- |
 | Rose Ribbon twin tails | 0% | 0% / 0% | 1.6% / 2.6% (was 16.8% / 19.7%) |
-| Demonette long hair | up to 1.7% | 3.3% / 3.0% (was 3.6% / 4.5%) | 5.2% / 6.3% (was 5.8% / 8.4%) |
+| Demonette long hair | up to 1.7% | 3.3% / 3.0% (was 3.6% / 4.5%) | 4.0% / 5.0% (was 5.8% / 8.4%) |
 | Crusader cape | up to 2.8% (was 5.4%) | 2.9% / 4.2% (was 4.7% / 14.8%) | 2.9% / 5.2% (was 4.2% / 12.4%) |
 
 The kangaroo and the tiger have big tails. The game's spring (`components/snow360HairSway.js`) now knows where the tail is: hair and cloth keep a little room from it, and a cape that is modelled with the tail through it moves along with the tail there. `tails.png` shows both. Its settings `tailRoom`, `tailRide` and `tailIn` are at the top of that file, and any item with `Sway_` bones gets this by itself.
 
-What the check does not cover: the balloon on its string, long play in the game itself, PidgeonKitty, and every possible outfit. Layers that rest on each other, such as hair on wings, are counted as touching even when it looks right.
+What the check does not cover: the balloon on its string, the live antenna swing, PidgeonKitty, and every possible outfit. Layers that rest on each other, such as hair on wings, are counted as touching even when it looks right.
 
 ## Repairs made in the game itself
 
@@ -118,6 +139,7 @@ What the check does not cover: the balloon on its string, long play in the game 
 
 - `ugg-mocha-boots-*.glb` (not in the menu yet): the sheepskin was inside-out.
 - `components/snow360HairSway.js`: hair and capes make room for the tail, see the swing table above. Two tests in `tests/snow360HairSway.test.mjs` guard this.
+- `demonette-princess-hair-tiger.glb`: only its swing settings: the strand beside the tail keeps more room. The tail still comes out through the long hair, as modelled.
 - `public/textures/snow64-*.png`: the game asked for three snow pictures that did not exist, so snowflakes were little squares. `tools/textures/make_snow_pictures.mjs` draws them. The third one (the flash) is only used if the obstacle models cannot load.
 - `components/snow64ModelConfig.js`: four models that do not exist yet (rock, course marker, explosion shard and burst) are set to `null`, so the game no longer asks for them. To add one, put its path back.
 - `components/Snow360StartupLoader.jsx` and `Snow64Welcome.jsx`: the loading screen drew itself again for every file that loaded, which sometimes gave the error "Maximum update depth exceeded".

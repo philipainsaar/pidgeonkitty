@@ -1,4 +1,6 @@
 import { AnimationMixer, LoopOnce, LoopRepeat } from "three";
+import { applyPoseLayers, undoPoseLayers } from "./snow360PoseLayers.js";
+import { createAntennaSpring } from "./snow360AntennaSpring.js";
 
 const DEFAULT_FADE_SECONDS = 0.13;
 
@@ -12,6 +14,7 @@ export function createSnow360RiderAnimator(character, animations) {
   const clips = new Map(animations.map((clip) => [clip.name, clip]));
   const cache = new Map();
   const live = new Set();
+  const antennae = createAntennaSpring(character);
   let active = null;
   let transition = null;
   let disposed = false;
@@ -34,7 +37,7 @@ export function createSnow360RiderAnimator(character, animations) {
     // instance fades out. Reuse that extra instance once its weight is zero.
     const source = clips.get(name);
     const clip = entries.length ? source.clone() : source;
-    const record = { action: mixer.clipAction(clip) };
+    const record = { action: mixer.clipAction(clip), name };
     entries.push(record);
     return record;
   }
@@ -90,9 +93,17 @@ export function createSnow360RiderAnimator(character, animations) {
         transition = null;
       }
     }
+    undoPoseLayers(character);
+    antennae?.undo();
     mixer.update(dt);
     // Clips write all shape keys of the body, also the ones an outfit sets (boots tuck the penguin's feet in).
     for (const [mesh, index, value] of character.userData?.snow360OutfitMorphs || []) mesh.morphTargetInfluences[index] = value;
+    applyPoseLayers(character, Array.from(live, (record) => [record.name, record.action.getEffectiveWeight()]));
+  }
+
+  /** The antennae swing along. Call it at the end of the frame, when the character stands where it will be drawn. */
+  function swing(dt) {
+    if (!disposed) antennae?.follow(dt);
   }
 
   function setSpeed(name, speed) {
@@ -107,6 +118,8 @@ export function createSnow360RiderAnimator(character, animations) {
     // React development effects may mount again after cleanup. Explicit reset
     // safely rebuilds cached actions after dispose without restoring stale time.
     disposed = false;
+    undoPoseLayers(character);
+    antennae?.reset();
     mixer.stopAllAction();
     mixer.time = 0;
     live.clear();
@@ -122,5 +135,5 @@ export function createSnow360RiderAnimator(character, animations) {
     disposed = true;
   }
 
-  return { setPose, update, setSpeed, reset, dispose };
+  return { setPose, update, swing, setSpeed, reset, dispose };
 }
