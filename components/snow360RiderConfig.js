@@ -1,4 +1,5 @@
 // One contract for the welcome scene, game and character inspection page.
+import { friendFile } from "./snow360FriendFiles.js";
 
 export const SNOW360_GAME_CLIPS = Object.freeze([
   "SnowboardIdle", "SnowboardCruise", "SnowboardTuck",
@@ -11,10 +12,9 @@ export const SNOW360_GAME_CLIPS = Object.freeze([
 const riders = Object.freeze({
   "alien-cat": Object.freeze({
     id: "alien-cat", name: "Alien Cat",
-    // SNOW360 wardrobe GLB: body + every fitted outfit piece (meshopt).
-    // drei's useGLTF decodes meshopt itself; one file serves both paths.
-    desktop: "/models/alien-cat-wardrobe.glb",
-    mobile: "/models/alien-cat-wardrobe.glb",
+    // The friend alone (meshopt; drei's useGLTF decodes it); clothes are files of their own. One file serves both paths.
+    desktop: friendFile("alien-cat"),
+    mobile: friendFile("alien-cat"),
     scale: 1.36, bindingHeight: .169, offsetX: .16,
     // `wardrobe`: wears Style Studio outfits and plays the remade moves (snow360-moves.glb), not the GLB's own clips.
     wave: "Wave_Hello", plush: true, wardrobe: true,
@@ -22,40 +22,40 @@ const riders = Object.freeze({
   "alien-bear": Object.freeze({
     id: "alien-bear", name: "Alien Bear",
     // Same skeleton, clips and body as Alien Cat; only the head differs.
-    desktop: "/models/alien-bear-wardrobe.glb",
-    mobile: "/models/alien-bear-wardrobe.glb",
+    desktop: friendFile("alien-bear"),
+    mobile: friendFile("alien-bear"),
     scale: 1.36, bindingHeight: .169, offsetX: .16,
     wave: "Wave_Hello", plush: true, wardrobe: true,
   }),
   "alien-penguin": Object.freeze({
     id: "alien-penguin", name: "Alien Penguin",
     // Same SmartRigArmature, clips and wardrobe node names as Alien Cat (no hoods).
-    desktop: "/models/alien-penguin-wardrobe.glb",
-    mobile: "/models/alien-penguin-wardrobe.glb",
+    desktop: friendFile("alien-penguin"),
+    mobile: friendFile("alien-penguin"),
     scale: 1.36, bindingHeight: .169, offsetX: .16,
     wave: "Wave_Hello", plush: true, wardrobe: true,
   }),
   "alien-koala": Object.freeze({
     id: "alien-koala", name: "Alien Koala",
     // Built from the penguin wardrobe GLB: same rig, clips and node names; own ears and nose.
-    desktop: "/models/alien-koala-wardrobe.glb",
-    mobile: "/models/alien-koala-wardrobe.glb",
+    desktop: friendFile("alien-koala"),
+    mobile: friendFile("alien-koala"),
     scale: 1.36, bindingHeight: .169, offsetX: .16,
     wave: "Wave_Hello", plush: true, wardrobe: true,
   }),
   "alien-kangaroo": Object.freeze({
     id: "alien-kangaroo", name: "Alien Kangaroo",
     // Built from the penguin wardrobe GLB: same rig, clips and node names; own ears, nose and tail.
-    desktop: "/models/alien-kangaroo-wardrobe.glb",
-    mobile: "/models/alien-kangaroo-wardrobe.glb",
+    desktop: friendFile("alien-kangaroo"),
+    mobile: friendFile("alien-kangaroo"),
     scale: 1.36, bindingHeight: .169, offsetX: .16,
     wave: "Wave_Hello", plush: true, wardrobe: true,
   }),
   "alien-tiger": Object.freeze({
     id: "alien-tiger", name: "Alien Tiger",
     // Built from the penguin wardrobe GLB: same rig, clips and node names; own ears, nose and striped tail.
-    desktop: "/models/alien-tiger-wardrobe.glb",
-    mobile: "/models/alien-tiger-wardrobe.glb",
+    desktop: friendFile("alien-tiger"),
+    mobile: friendFile("alien-tiger"),
     scale: 1.36, bindingHeight: .169, offsetX: .16,
     wave: "Wave_Hello", plush: true, wardrobe: true,
   }),

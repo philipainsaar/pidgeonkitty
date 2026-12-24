@@ -2,7 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useGLTF, useProgress } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
+import useSnow360Loading from "./useSnow360Loading";
 import SnowboardGame from "./SnowboardGame";
 import Snow64StartCeremony from "./Snow64StartCeremony";
 import Snow360RiderSecret from "./Snow360RiderSecret";
@@ -119,8 +120,7 @@ export default function Snow64Welcome(){
     setStudioOpen(false);
     setOutfitRevision(n=>n+1);
   },[studioOutfit]);
-  // Only the answer, not a render for every single file that loads.
-  const filesLoaded=useProgress(s=>!s.active&&s.progress>=99.5&&s.total>0);
+  const {done:filesLoaded}=useSnow360Loading();
   const committed=useRef(false);
   const canPlay=assetsReady && riderStatus.ready && !introError;
   useEffect(()=>{setAssetsReady(false);setIntroError(null);},[rider,mobile]);

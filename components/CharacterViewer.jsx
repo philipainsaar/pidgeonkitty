@@ -30,7 +30,7 @@ export function AnimatedCharacter({animation="SnowboardIdle",mobile=false,playin
     animator.update(Math.min(dt,.05)*speed);
     animator.swing(Math.min(dt,.05)*speed);
   });
-  // Wardrobe GLBs contain every outfit piece: show only the saved outfit.
+  // Wears the saved outfit.
   const outfit=useMemo(()=>readSnow360BrowserOutfit(),[]);
   return <group {...props}>
     <primitive object={character} dispose={null}/>

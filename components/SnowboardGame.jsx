@@ -28,7 +28,7 @@ import { resolveSnow360Rider, snow360CarvePose } from "./snow360RiderConfig";
 import useSnow360Character, { SNOW360_MOVES_URL } from "./useSnow360Character";
 import { GREAT_RUN_MOMENTS, RUN_OVER_MOMENTS, createFriendMoments, isGreatRun } from "./snow360FriendMoments";
 import { finishFrame, placeFinishCamera, planFinish } from "./snow360FinishCamera";
-import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
+import Snow360SkinnedWardrobe, { preloadSnow360Outfit } from "./Snow360SkinnedWardrobe";
 import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 import { Snow64ExplosionVFX } from "./snow64ExplosionVFX";
 import { useSnow64Obstacles, Snow64ObstacleField, Snow64ObstacleShatterVFX, getSnow64ObstacleParams, getSnow64ObstacleBaseY, snow64ObstacleHit } from "./snow64Obstacles";
@@ -1368,6 +1368,7 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
   // The saved Style Studio character and outfit (Welcome remounts the game on save).
   const outfit=useMemo(()=>readSnow360BrowserOutfit(),[]);
   const profile=resolveSnow360Rider(rider,outfit.character);
+  if(profile.wardrobe)preloadSnow360Outfit(outfit);
   const {character,animations,animator}=useSnow360Character(profile,mobile);
   const riderBones=useMemo(()=>{
     const bones=[];
@@ -2258,7 +2259,7 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
       const rec=s.recovery;
       root.current.updateMatrixWorld(true);
       recoveryBounds.makeEmpty();
-      for(const mesh of recoverySkinned){
+      for(const mesh of [...recoverySkinned,...(character.userData.snow360Pieces||[])]){
         if(!mesh.visible)continue;
         // AnimationMixer already updated the bones earlier this frame.
         mesh.skeleton?.update();

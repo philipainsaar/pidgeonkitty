@@ -9,7 +9,7 @@ import { resolveSnow360Rider } from "./snow360RiderConfig";
 import useSnow360Character from "./useSnow360Character";
 import { STUDIO_MOMENTS, WELCOME_MOMENTS, createFriendMoments } from "./snow360FriendMoments";
 import { WARDROBE_SLOTS } from "./snow360WardrobeCatalog";
-import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
+import Snow360SkinnedWardrobe, { preloadSnow360Outfit } from "./Snow360SkinnedWardrobe";
 import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 
 const FRONT_REVEAL = 1.15;
@@ -149,6 +149,7 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
   const wanted = useDeferredValue(JSON.stringify(styleStudio?.outfit || readSnow360BrowserOutfit()));
   const outfit = useMemo(() => JSON.parse(wanted), [wanted]);
   const profile=resolveSnow360Rider(riderId, outfit.character);
+  if (profile.wardrobe) preloadSnow360Outfit(outfit);
   const { character, animations, animator } = useSnow360Character(profile, mobile);
   const clips=useMemo(()=>Object.fromEntries(animations.map(c=>[c.name,c])),[animations]);
   const waveBone = useMemo(() => findWaveBone(character), [character]);
@@ -156,8 +157,11 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
   const previousPhase = useRef(null), elapsed = useRef(0), finished = useRef(false);
   const studioBlend=useRef(0), studioSpin=useRef(0);
   const asset = useSnowModel("snowboard"), { camera } = useThree();
-  // Rest-pose bounds of the character (unscaled), for Style Studio framing.
-  const characterBounds = useMemo(() => new THREE.Box3().setFromObject(character), [character]);
+  // Rest-pose bounds of the character with room for clothes (unscaled), for Style Studio framing.
+  const characterBounds = useMemo(() => {
+    const frame = character.userData.snow360Frame; // from tools/character/split_friends.mjs
+    return frame ? new THREE.Box3(new THREE.Vector3(...frame.min), new THREE.Vector3(...frame.max)) : new THREE.Box3().setFromObject(character);
+  }, [character]);
   const studioCenter = useMemo(() => new THREE.Vector3(), []), studioAim = useMemo(() => new THREE.Vector3(), []);
   const studioCam = useMemo(() => new THREE.Vector3(), []), studioUp = useMemo(() => new THREE.Vector3(), []);
   const worldUp = useMemo(() => new THREE.Vector3(0, 1, 0), []);

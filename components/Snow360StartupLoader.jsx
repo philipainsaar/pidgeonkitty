@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useProgress } from "@react-three/drei";
+import useSnow360Loading from "./useSnow360Loading";
 import { createPortal } from "react-dom";
 
 /**
@@ -229,9 +229,7 @@ function Snow360WelcomeModeButtons() {
 
 export default function Snow360StartupLoader() {
   const [ready, setReady] = useState(false);
-  // Whole percents, and nothing once the screen is done: not a render for every single file.
-  const progress = useProgress(state => (ready ? 100 : Math.floor(state.progress || 0)));
-  const total = useProgress(state => (state.total > 0 ? 1 : 0));
+  const { percent: progress, started } = useSnow360Loading();
   const [displayProgress, setDisplayProgress] = useState(0);
   const [fading, setFading] = useState(false);
   const [visible, setVisible] = useState(true);
@@ -314,7 +312,7 @@ export default function Snow360StartupLoader() {
       </div>
       <div style={{marginTop:7,font:"900 11px Fredoka,system-ui,sans-serif",letterSpacing:".10em",
         color:"#6085a2",textShadow:"0 1px 3px #fff",fontVariantNumeric:"tabular-nums"}}>
-        {total>0||ready?`${percent}%`:""}
+        {started||ready?`${percent}%`:""}
       </div>
     </div>
   </div>}
