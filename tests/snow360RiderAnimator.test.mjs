@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AnimationClip, NumberKeyframeTrack, Object3D } from "three";
+import { AnimationClip, Mesh, NumberKeyframeTrack, Object3D } from "three";
 import { createSnow360RiderAnimator } from "../components/snow360RiderAnimator.js";
 
 const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 0.00001, `${message || "pose"}: ${actual} != ${expected}`);
@@ -131,4 +131,27 @@ test("missing clips fall back to the snowboard idle when available", () => {
   missing.animator.update(0.1);
   close(missing.character.position.x, 10);
   missing.animator.dispose();
+});
+
+test("an outfit's body shapes stay set while clips write every shape key (boots keep the penguin's feet tucked)", () => {
+  const character = new Object3D();
+  const body = new Mesh();
+  body.name = "QuadMesh";
+  body.morphTargetInfluences = [0, 0];
+  body.morphTargetDictionary = { Wave_Round: 0, Feet_Tuck: 1 };
+  character.add(body);
+  const animator = createSnow360RiderAnimator(character, [new AnimationClip("A", 1, [
+    new NumberKeyframeTrack("QuadMesh.morphTargetInfluences", [0, 1], [.5, 0, .5, 0]),
+  ])]);
+  character.userData.snow360OutfitMorphs = [[body, 1, 1]];
+  animator.setPose("A");
+  for (const dt of [0, .1, .2]) {
+    animator.update(dt);
+    close(body.morphTargetInfluences[0], .5, "the clip still drives its own shape");
+    close(body.morphTargetInfluences[1], 1, "the outfit's shape is kept");
+  }
+  character.userData.snow360OutfitMorphs = [[body, 1, 0]];
+  animator.update(.1);
+  close(body.morphTargetInfluences[1], 0, "bare feet again without the boots");
+  animator.dispose();
 });

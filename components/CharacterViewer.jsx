@@ -2,40 +2,47 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Html, OrbitControls, useGLTF } from "@react-three/drei";
-import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { OrbitControls } from "@react-three/drei";
 import { getSnow360Rider, SNOW360_GAME_CLIPS } from "./snow360RiderConfig";
-import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
+import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
+import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
+import useSnow360Character from "./useSnow360Character";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
 
 export const CHARACTER_MODEL_WEB = getSnow360Rider("alien-cat").desktop;
 export const CHARACTER_MODEL_MOBILE = getSnow360Rider("alien-cat").mobile;
 export const CHARACTER_ANIMATIONS = [...SNOW360_GAME_CLIPS,
   "Idle_Breathe", "Wave_Hello", "Hop_Soft", "HeadTilt_Curious", "Dance_Happy",
-  "Antenna_Wiggle", "Tail_Swish", "Blink_Natural"];
+  "Antenna_Wiggle", "Tail_Swish", "Blink_Natural",
+  "Happy_Jump", "Happy_Twirl", "Victory_Cheer", "Big_Hug", "Giggle",
+  "Shy_Wiggle", "Look_Around", "Sleepy_Yawn"];
 
 /** The same exported model and animation controller used in the game. */
-export function AnimatedCharacter({animation="SnowboardIdle",modelUrl=CHARACTER_MODEL_WEB,playing=true,speed=1,...props}){
-  const {scene,animations}=useGLTF(modelUrl);
-  const character=useMemo(()=>cloneSkeleton(scene),[scene]);
-  const animator=useMemo(()=>createSnow360RiderAnimator(character,animations),[character,animations]);
+export function AnimatedCharacter({animation="SnowboardIdle",mobile=false,playing=true,speed=1,...props}){
+  const {character,animator}=useSnow360Character(getSnow360Rider("alien-cat"),mobile);
   useEffect(()=>{animator.reset();return ()=>animator.dispose();},[animator]);
   useEffect(()=>{
     animator.setPose(animation,animation,{fadeSeconds:playing?.18:0});
     animator.update(0);
   },[animator,animation,playing]);
-  useFrame((_,dt)=>{if(playing)animator.update(Math.min(dt,.05)*speed);});
-  return <primitive object={character} dispose={null} {...props}/>;
+  useFrame((_,dt)=>{
+    if(!playing)return;
+    animator.update(Math.min(dt,.05)*speed);
+    animator.swing(Math.min(dt,.05)*speed);
+  });
+  // Wardrobe GLBs contain every outfit piece: show only the saved outfit.
+  const outfit=useMemo(()=>readSnow360BrowserOutfit(),[]);
+  return <group {...props}>
+    <primitive object={character} dispose={null}/>
+    <Snow360SkinnedWardrobe character={character} characterId="alien-cat" outfit={outfit}/>
+  </group>;
 }
 
-function LoadingModel() {
-  return (
-    <Html center style={{ pointerEvents: "none", whiteSpace: "nowrap" }}>
-      <span style={{ color: "#cddcf3", font: "500 13px system-ui" }}>
-        Loading character…
-      </span>
-    </Html>
-  );
+/** Tells the page that the model is still loading. The label is on the page
+    itself: one inside the 3D scene could be removed twice, which is an error. */
+function LoadingModel({ onChange }) {
+  useEffect(() => { onChange(true); return () => onChange(false); }, [onChange]);
+  return null;
 }
 
 /**
@@ -55,6 +62,7 @@ export default function CharacterViewer({
   const [quality, setQuality] = useState("auto");
   const [isMobile, setIsMobile] = useState(null);
   const [pageVisible, setPageVisible] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 700px), (pointer: coarse)");
@@ -112,10 +120,10 @@ export default function CharacterViewer({
             <directionalLight position={[-3, 5, 4]} intensity={2.1} />
             <directionalLight position={[3, 2.5, 3]} intensity={1.0} color="#b3c9ff" />
             <Snow360RiderBoundary key={modelUrl}>
-            <Suspense fallback={<LoadingModel />}>
+            <Suspense fallback={<LoadingModel onChange={setLoading} />}>
               <AnimatedCharacter
                 animation={animation}
-                modelUrl={modelUrl}
+                mobile={mobileModel}
                 playing={playing && pageVisible}
                 speed={speed}
                 onClick={(e) => {
@@ -137,6 +145,11 @@ export default function CharacterViewer({
             />
           </Canvas>
         )}
+        {loading && (
+          <div role="status" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#cddcf3", font: "500 13px system-ui", pointerEvents: "none" }}>
+            Loading character…
+          </div>
+        )}
         <div style={{ position: "absolute", bottom: 14, left: 16, opacity: 0.7, fontSize: 12, pointerEvents: "none" }}>
           Drag to rotate · Scroll to zoom · Tap character to wave
         </div>
@@ -147,7 +160,7 @@ export default function CharacterViewer({
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
             <div>
               <strong style={{ fontSize: 16 }}>Alien Cat</strong>
-              <div style={{ fontSize: 12, color: "#9eafc9", marginTop: 4 }}>15 riding motions · 8 character animations</div>
+              <div style={{ fontSize: 12, color: "#9eafc9", marginTop: 4 }}>15 riding motions · 16 character animations</div>
             </div>
             <select
               aria-label="Model quality"

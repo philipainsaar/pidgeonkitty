@@ -13,12 +13,6 @@ import * as THREE from "three";
 export default function Snow360WelcomeStudioMirror({ active, enabled = true, mobile = false }) {
   const root = useRef(null);
   const captureTime = useRef(0);
-  // Follow the existing Welcome camera: only correct its look target in Studio.
-  // No duplicate character, no additional scene or renderer.
-  const studioCenterBlend = useRef(0);
-  const centerMatrix = useMemo(() => new THREE.Matrix4(), []);
-  const centerQuaternion = useMemo(() => new THREE.Quaternion(), []);
-  const centerTarget = useMemo(() => new THREE.Vector3(0, 1.20, 1.80), []);
   const camera = useMemo(() => new THREE.PerspectiveCamera(34, 0.76, 0.08, 170), []);
   const target = useMemo(() => {
     const rt = new THREE.WebGLRenderTarget(mobile ? 320 : 576, mobile ? 448 : 768, {
@@ -35,17 +29,8 @@ export default function Snow360WelcomeStudioMirror({ active, enabled = true, mob
 
   // This useFrame is mounted AFTER Snow64StartCeremony: it captures the posed
   // character after the current animation update and camera tween.
-  useFrame(({ gl, scene, camera: welcomeCamera }, delta) => {
-    // V5.1: center the existing Alien Cat when entering the Studio.
-    // The ceremony still owns the animated camera dolly, easing, and intro.
-    studioCenterBlend.current = THREE.MathUtils.damp(
-      studioCenterBlend.current, active ? 1 : 0, 5, Math.min(delta, .05)
-    );
-    if (active && studioCenterBlend.current > .001) {
-      centerMatrix.lookAt(welcomeCamera.position, centerTarget, welcomeCamera.up);
-      centerQuaternion.setFromRotationMatrix(centerMatrix);
-      welcomeCamera.quaternion.slerp(centerQuaternion, studioCenterBlend.current);
-    }
+  useFrame(({ gl, scene }, delta) => {
+    // Studio framing (centering) is owned by Snow64StartCeremony.
     if (!active || !enabled || !root.current) {captureTime.current=0;return;}
     // Avoid an extra full-resolution draw on every frame on weaker phones.
     if (mobile) {

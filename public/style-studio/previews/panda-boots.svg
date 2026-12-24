@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="panda boots placeholder thumbnail">
+  <defs><linearGradient id="fabric" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef0f6"/></linearGradient><linearGradient id="trim" x1="0" x2="1"><stop offset="0" stop-color="#2b2830"/><stop offset="1" stop-color="#47424f"/></linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#ffffff" stop-opacity=".75"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+  <circle cx="128" cy="129" r="115" fill="url(#glow)"/>
+  <path d="M44 62 H106 L106 168 Q128 178 132 198 Q134 216 116 216 H30 Q22 190 40 174Z" fill="url(#fabric)" stroke="#b9a6cc" stroke-width="5" stroke-linejoin="round"/><path d="M150 62 H212 L212 168 Q234 178 238 198 Q240 216 222 216 H136 Q128 190 146 174Z" fill="url(#fabric)" stroke="#b9a6cc" stroke-width="5" stroke-linejoin="round"/><path d="M44 74 H106 M150 74 H212" stroke="url(#trim)" stroke-width="14"/><path d="M30 208 H124 M136 208 H230" stroke="url(#trim)" stroke-width="9" stroke-linecap="round"/>
+  <g fill="#fffaf4" opacity=".9"><path d="M30 36 l3 9 9 3 -9 3 -3 9 -3 -9 -9 -3 9 -3Z"/><path d="M222 30 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2Z"/></g>
+</svg>

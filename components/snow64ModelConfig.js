@@ -11,17 +11,17 @@ export const SNOW64_MODEL_PATHS = Object.freeze({
   treeMint: "/models/snow64-sundae-tree-mint.glb",
   treePeach: "/models/snow64-sundae-tree-peach.glb",
   treePink: "/models/snow64-sundae-tree-pink.glb",
-  rock: "/models/snow64-rock.glb",
+  rock: null, // no model yet: "/models/snow64-rock.glb"
   ramp: null,
   ramp2: null,
   superRamp: null,
   token: null,
   icecreamPower: "/models/IcecreamPower.glb",
   snowboard: "/models/snow64-snowboard.glb",
-  courseMarker: "/models/snow64-course-marker.glb",
+  courseMarker: null, // no model yet: "/models/snow64-course-marker.glb"
   mountain: "/models/snow64-mountain.glb",
-  explosionShard: "/models/snow64-explosion-shard.glb",
-  explosionBurst: "/models/snow64-explosion-burst.glb",
+  explosionShard: null, // no model yet: "/models/snow64-explosion-shard.glb"
+  explosionBurst: null, // no model yet: "/models/snow64-explosion-burst.glb"
 });
 export const SNOW64_MODEL_SCALE = Object.freeze({
   tree: [1,1,1], rock: [1,1,1], ramp: [1,1,1], ramp2: [1,1,1], superRamp: [1,1,1],

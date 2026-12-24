@@ -4,7 +4,6 @@ import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import Snow360PerformanceRecorder from "./Snow360PerformanceRecorder";
-import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
 import { classifySnowGesture } from "./snow64Gestures";
 import { judgeSnowLanding, recoveryStage, recoveryDuration } from "./snow64Landing";
@@ -25,10 +24,12 @@ import { applySnowbankSkylineGroups } from "./snow64SkylineFade";
 import Snow64HDRSky from "./Snow64HDRSky";
 import Snow360RiderSecret from "./Snow360RiderSecret";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
-import { getSnow360Rider, assertSnow360Clips, snow360CarvePose } from "./snow360RiderConfig";
-import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
+import { resolveSnow360Rider, snow360CarvePose } from "./snow360RiderConfig";
+import useSnow360Character, { SNOW360_MOVES_URL } from "./useSnow360Character";
+import { GREAT_RUN_MOMENTS, RUN_OVER_MOMENTS, createFriendMoments, isGreatRun } from "./snow360FriendMoments";
+import { finishFrame, placeFinishCamera, planFinish } from "./snow360FinishCamera";
 import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
-import { readSnow360BrowserTop } from "./snow360Wardrobe";
+import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 import { Snow64ExplosionVFX } from "./snow64ExplosionVFX";
 import { useSnow64Obstacles, Snow64ObstacleField, Snow64ObstacleShatterVFX, getSnow64ObstacleParams, getSnow64ObstacleBaseY, snow64ObstacleHit } from "./snow64Obstacles";
 import Snow360CloudRamp from "./Snow360CloudRamps";
@@ -1364,12 +1365,10 @@ function activateArmedTrick(s) {
 }
 
 function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueRef, stateRef, collectedRef, cameraOrbitRef, onHud, onFinish, onSound }) {
-  const profile=getSnow360Rider(rider);
-  const equippedTop = rider === "alien-cat" ? readSnow360BrowserTop() : null;
-  const {scene, animations}=useGLTF(mobile?profile.mobile:profile.desktop);
-  useMemo(()=>assertSnow360Clips(animations),[animations]);
-  const character=useMemo(()=>cloneSkinned(scene),[scene]);
-  const animator=useMemo(()=>createSnow360RiderAnimator(character,animations),[character,animations]);
+  // The saved Style Studio character and outfit (Welcome remounts the game on save).
+  const outfit=useMemo(()=>readSnow360BrowserOutfit(),[]);
+  const profile=resolveSnow360Rider(rider,outfit.character);
+  const {character,animations,animator}=useSnow360Character(profile,mobile);
   const riderBones=useMemo(()=>{
     const bones=[];
     character.traverse(o=>{if(o.isBone)bones.push(o);});
@@ -1393,8 +1392,9 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
     const springs=[];
     for(const bone of riderBones){
       const name=bone.name.toLowerCase();
-      if(/ear|antenna|tail|whisker|cheek|bang|tuft|hair|head/.test(name)){
-        springs.push({bone,kind:/ear|antenna|tail|whisker|bang|tuft|hair/.test(name)?"loose":"head",oldZ:0,oldX:0});
+      // The antennae have a spring of their own (animator.swing).
+      if(/ear|tail|whisker|cheek|bang|tuft|hair|head/.test(name)){
+        springs.push({bone,kind:/ear|tail|whisker|bang|tuft|hair/.test(name)?"loose":"head",oldZ:0,oldX:0});
       }
     }
     return springs;
@@ -1404,11 +1404,19 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
   const icecreamCamera=useRef({active:false,index:-1,nextAt:0,startAt:0,yaw:0,elevation:0,radius:0,lookHeight:.55,shot:null,exitYaw:null,exitTarget:null,lastBoard:null,lastShatterCount:0,lastCutAt:-99,speedShots:0,focusRock:null,actionFocus:null});
   const icecreamBoardAnchor=useMemo(()=>new THREE.Vector3(),[]);
   const nearby=useRef({index:-1,chunks:[]});
-  const {camera}=useThree();
+  // Game over: the friend cheers or says goodbye beside the results (not the secret PidgeonKitty, which has other moves).
+  const finale=useRef(null);
+  const {camera,size}=useThree();
   useEffect(()=>{phaseRef.current=phase;},[phase]);
   useEffect(()=>{
+    if(phase!=="finished")return;
+    const wake=()=>finale.current?.moments.wake();
+    for(const name of ["pointermove","pointerdown","keydown"])window.addEventListener(name,wake,{passive:true});
+    return()=>{for(const name of ["pointermove","pointerdown","keydown"])window.removeEventListener(name,wake);};
+  },[phase]);
+  useEffect(()=>{
     stateRef.current=initialState(1,gameMode); collectedRef.current.clear(); queueRef.current.length=0;
-    frame.current=0;cameraReady.current=false;crashCameraBlend.current=0;
+    frame.current=0;cameraReady.current=false;crashCameraBlend.current=0;finale.current=null;
     icecreamCamera.current={active:false,index:-1,nextAt:0,startAt:0,yaw:0,elevation:0,radius:0,lookHeight:.55,shot:null,exitYaw:null,exitTarget:null,lastBoard:null,lastShatterCount:0,lastCutAt:-99,speedShots:0,focusRock:null,actionFocus:null};
     nearby.current={index:-1,chunks:[]};
     delete camera.userData._look;
@@ -2063,21 +2071,34 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
         if(s.gameMode!=="token")s.score=0;
         phaseRef.current="finished";
         onSound("finish");
-        onFinish(safeHud(s));
+        const great=onFinish(safeHud(s));
+        if(profile.wardrobe){
+          // Back on the board and on the snow, whatever the last moment looked like.
+          const view=finishFrame(size.width,size.height);
+          const things=[...localChunks.flatMap(chunk=>[...chunk.rocks,...chunk.ramps.map(ramp=>({x:ramp.x,z:ramp.z,size:2.2}))])];
+          finale.current={
+            moments:createFriendMoments(name=>animations.find(clip=>clip.name===name)?.duration,great?GREAT_RUN_MOMENTS:RUN_OVER_MOMENTS),
+            plan:view&&planFinish({x:s.x,z:s.z},view,things,ICECREAM_CAMERA_SAFE_X),
+          };
+          s.recovery=null;s.inAir=false;s.trick=null;s.impact=0;s.speed=0;s.velX=0;s.steer=0;
+          s.airPitch=0;s.airYaw=0;s.icecreamHover=false;s.icecreamExitLift=0;s.worldY=groundY(s.x,s.z);
+          s.fakie=finale.current.plan?.side===-1;
+        }
       }
     }
 
     const recoveryMode = recoveryStage(s.recovery);
     const remountP=s.recovery && recoveryMode==="remounting"
       ? clamp((s.recovery.t-(s.recovery.kind==="wipeout"?2.57:1.97))/Math.max(.35,s.recovery.duration-(s.recovery.kind==="wipeout"?2.57:1.97)),0,1) : 0;
-    const desired = phaseRef.current==="paused" ? s.currentPose : recoveryMode === "falling" ? "SnowboardWipeout" :
+    const moment = phaseRef.current==="finished" ? finale.current?.moments.update(dt) : null;
+    const desired = moment ? moment.move : phaseRef.current==="paused" ? s.currentPose : recoveryMode === "falling" ? "SnowboardWipeout" :
       recoveryMode === "chasing" ? "Run" :
       recoveryMode === "remounting" ? (remountP < .49 ? "SnowboardRemount" : remountP < .71 ? "SnowboardLanding" : remountP < .90 ? "Run" : "SnowboardCruise") :
       s.inAir ? (s.trick?.pose || (s.flightTime < .3 ? "SnowboardOllie" : "SnowboardCruise")) :
       s.impact > 0 ? "SnowboardLanding" : tuck ? "SnowboardTuck" :
       playing ? snow360CarvePose(s.steer,s.currentPose) : "SnowboardIdle";
     s.currentPose=desired;
-    const poseIdentity=`${desired}:${s.inAir && s.trick ? s.trick.id : "base"}`;
+    const poseIdentity=`${desired}:${moment ? moment.id : s.inAir && s.trick ? s.trick.id : "base"}`;
     if(phaseRef.current!=="paused"){
       const oneShot=!!s.trick && s.inAir || desired==="SnowboardOllie" || desired==="SnowboardLanding" ||
         recoveryMode==="falling" || (recoveryMode==="remounting" && desired!=="SnowboardCruise");
@@ -2086,7 +2107,7 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
         desired==="SnowboardLanding" ? .45 :
         recoveryMode==="remounting" && desired==="SnowboardRemount" ? .78 :
         recoveryMode==="remounting" && desired==="Run" ? .36 : null;
-      animator.setPose(desired,poseIdentity,{oneShot,timeScale:duration?clip.duration/duration:1,fadeSeconds:recoveryMode==="falling"?.06:.13});
+      animator.setPose(desired,poseIdentity,{oneShot,timeScale:duration?clip.duration/duration:1,fadeSeconds:moment?moment.fade:recoveryMode==="falling"?.06:.13});
       if(recoveryMode==="chasing" && s.recovery){
         const end=s.recovery.kind==="wipeout"?2.57:1.97;
         const approach=smoothstep((s.recovery.t-(end-.40))/.40);
@@ -2268,6 +2289,8 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
         riderCarrier.current.position.y+=groundAdjust;
       }
     }
+    // The friend is in its place for this frame: the antennae follow.
+    if (phaseRef.current !== "paused") animator.swing(dt);
     if (crashBoard.current) {
       const rec=s.recovery;
       const loose=rec?.board;
@@ -2588,6 +2611,8 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
       camera.fov=lerp(camera.fov,desiredFov,Math.min(1,dt*(icecreamMix>.01?8:2)));
     }
     camera.updateProjectionMatrix();
+    if(phaseRef.current==="finished" && finale.current?.plan && root.current)
+      placeFinishCamera(camera,finale.current.plan,root.current.position,groundY);
     updateSnow64AudioFrame({playing, speed:s.speed,steer:s.steer,tuck,
       inAir:s.inAir,recovery:!!s.recovery,powered:s.icecreamHover&&s.powerTime>0,airHeight:s.air});
     frame.current+=dt;
@@ -2610,7 +2635,8 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
         <group ref={riderModel} position-x={profile.offsetX}>
           <group ref={plushVisual}>
             <primitive object={character} dispose={null} scale={profile.scale} />
-            <Snow360SkinnedWardrobe character={character} top={equippedTop}/>
+            {profile.wardrobe && <Snow360SkinnedWardrobe character={character}
+              characterId={profile.id} outfit={outfit}/>}
           </group>
         </group>
       </group>
@@ -3169,8 +3195,9 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
   useEffect(()=>{setRiderError(null);},[rider,mobile]);
   useEffect(()=>{onRiderStatus?.({ready:riderReady,error:riderError});},[riderReady,riderError,onRiderStatus]);
   const retryRider=()=>{
-    const profile=getSnow360Rider(rider);
+    const profile=resolveSnow360Rider(rider,readSnow360BrowserOutfit().character);
     useGLTF.clear(mobile?profile.mobile:profile.desktop);
+    useGLTF.clear(SNOW360_MOVES_URL);
     setRiderError(null);setLoadedRider(null);setAssetAttempt(n=>n+1);
   };
   // Optional pastel rainbow Colorama: a full-scene false-color gradient map, without lowering 3D resolution.
@@ -3242,9 +3269,16 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
     if(soundRef.current)unlockSnow64Audio();
     setHud(safeHud(state.current));setRunKey(k=>k+1);setPhase("playing");sound("start");
   },[sound,mobile,riderReady,gameMode]);
+  const [newBest,setNewBest]=useState(false);
+  const bestRef=useRef(0);
+  bestRef.current=best;
+  /** Tells whether it was a run to cheer about. */
   const onFinish=useCallback(h=>{
     setHud(h);setPhase("finished");
+    const great=isGreatRun(h,bestRef.current);
+    setNewBest(great&&h.peakScore>bestRef.current);
     setBest(b=>{const v=Math.max(b,h.peakScore);try{localStorage.setItem(h.gameMode==="token"?"snow360-token-rush-best":"pidgeonkitty-snow-64-best",String(v));}catch{}return v;});
+    return great;
   },[]);
   const pause=useCallback(()=>setPhase(p=>p==="playing"?"paused":p==="paused"?"playing":p),[]);
   const act=useCallback((command)=>{queue.current.push(command);},[]);
@@ -3288,6 +3322,7 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
     return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener("blur",blur);};
   },[act,start,pause,gameMode]);
   const currentBest=Math.max(best,hud.peakScore);
+  const friendFinish=phase==="finished" && rider!=="pidgeonkitty"; // the friend stands beside the results
   return <main data-rider={rider} data-game-mode={gameMode} data-rider-ready={riderReady} data-game-phase={phase} data-colorama={retro?"on":"off"}
     onClickCapture={e=>{
       // Desktop pointer clicks leave native buttons focused, which causes the
@@ -3501,10 +3536,10 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
       <div style={{display:"flex",flexDirection:"column",gap:SNOW360_LOGO_HUD_GAP,
         minWidth:0,maxWidth:mobile?"calc(100vw - 118px)":undefined,
         filter:"drop-shadow(2px 3px #103348)"}}>
-        <div style={{fontSize:mobile?8:10,fontWeight:900,letterSpacing:mobile?".12em":".24em",color:"#eefffc",whiteSpace:"nowrap"}}>PIDGEONKITTY PRESENTS</div>
+        <div style={{fontSize:mobile?8:10,fontWeight:900,letterSpacing:mobile?".12em":".24em",visibility:friendFinish?"hidden":undefined,color:"#eefffc",whiteSpace:"nowrap"}}>PIDGEONKITTY PRESENTS</div>
         <Snow360Logo mobile={mobile===true} />
-        <div style={{fontSize:mobile?8:10,fontWeight:900,letterSpacing:mobile?".095em":".16em",color:"#cdfaff",whiteSpace:"nowrap"}}>{gameMode==="token"?"TOKEN RUSH · OLLIE & CARVE":"DOWNHILL FREESTYLE"}</div>
-        {gameMode==="token" && <div style={{font:"900 10px Fredoka,system-ui,sans-serif",color:"#ffe4b0",textShadow:"1px 2px #456587"}}>
+        <div style={{fontSize:mobile?8:10,fontWeight:900,letterSpacing:mobile?".095em":".16em",visibility:friendFinish?"hidden":undefined,color:"#cdfaff",whiteSpace:"nowrap"}}>{gameMode==="token"?"TOKEN RUSH · OLLIE & CARVE":"DOWNHILL FREESTYLE"}</div>
+        {gameMode==="token" && <div style={{font:"900 10px Fredoka,system-ui,sans-serif",visibility:friendFinish?"hidden":undefined,color:"#ffe4b0",textShadow:"1px 2px #456587"}}>
           {`♥ ${hud.livesRemaining??TOKEN_RUSH_MAX_HITS} LIVES  ·  ${hud.tokenStreak??0} STREAK  ·  ×${hud.tokenMultiplier??1} POINTS  ·  PACE ×${(hud.tokenScoreSpeed||1).toFixed(2)}`}
         </div>}
       </div>
@@ -3513,6 +3548,8 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
         alignItems:"stretch",alignSelf:"flex-start",justifyContent:"flex-start",
         flexShrink:0,width:mobile?SNOW360_MOBILE_STATS_WIDTH:undefined,
         height:mobile?SNOW360_MOBILE_STATS_HEIGHT:undefined,
+        // Game over: the friend stands there, and the results show the same numbers.
+        visibility:friendFinish?"hidden":undefined,
         marginTop:mobile?12:0}}>
         {[{label:"SPEED",value:hud.speed,unit:"KM/H"},{label:"TIME",value:formatTime(hud.time)},{label:"SCORE",value:hud.score.toLocaleString()}].map(v=><div
           key={v.label} data-snow360-stat={v.label.toLowerCase()} className="snow64-panel" style={{minWidth:mobile?0:100,width:mobile?"100%":undefined,
@@ -3546,24 +3583,23 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
       <div
         role="dialog"
         aria-label={phase==="paused" ? "Game paused" : "Game over"}
+        className={friendFinish ? "snow360-finish-friend" : undefined}
         onClick={()=>{ if(phase==="paused")pause(); else start(); }}
         style={{
           position:"absolute",inset:0,zIndex:8,
           display:"flex",alignItems:"center",justifyContent:"center",
           padding:"max(20px, env(safe-area-inset-top)) 18px max(20px, env(safe-area-inset-bottom))",
           boxSizing:"border-box",overflowY:"auto",
-          background:"linear-gradient(150deg,rgba(60,66,91,.28),rgba(26,41,66,.48) 68%,rgba(41,34,76,.37))",
-          backdropFilter:"blur(8px) saturate(1.13)",
-          WebkitBackdropFilter:"blur(8px) saturate(1.13)",
           cursor:"pointer",touchAction:"manipulation",textAlign:"center",
         }}>
-        <div style={{
+        <div className="snow360-finish-veil" aria-hidden="true" />
+        <div className="snow360-finish-card" style={{
           width:"min(100%, 560px)",margin:"auto",display:"flex",flexDirection:"column",
           alignItems:"center",gap:mobile?12:17,color:"#fffafa",
           fontFamily:"Fredoka, 'Fredoka', system-ui, sans-serif",
           filter:"drop-shadow(0 2px 9px rgba(23,29,66,.20))",
         }}>
-          <div style={{width:mobile?128:185,maxWidth:"43vw",flexShrink:0}}>
+          <div className="snow360-finish-logo" style={{width:mobile?128:185,maxWidth:"43vw",flexShrink:0}}>
             <Snow360Logo startScreen mobile={mobile===true}/>
           </div>
           <div style={{fontSize:mobile?10:11,fontWeight:900,letterSpacing:".22em",
@@ -3600,7 +3636,7 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
             </div>
             <div style={{fontSize:mobile?11:13,fontWeight:900,letterSpacing:".08em",
               color:"#ffebad",textShadow:"0 2px 9px rgba(26,36,69,.55)"}}>
-              PERSONAL BEST  {currentBest.toLocaleString()} PTS
+              {newBest?"★ NEW PERSONAL BEST ★ ":"PERSONAL BEST  "}{currentBest.toLocaleString()} PTS
             </div>
           </> : null}
           <button type="button"

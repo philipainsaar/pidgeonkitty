@@ -1,0 +1,220 @@
+/**
+ * SNOW360 swinging garment parts (e.g. the Rose Ribbon twin tails).
+ *
+ * A garment GLB may carry extra bones the character doesn't have, named `Sway_<Chain>_<n>`
+ * (n counts from the root, one unbranched chain per part). Their chain root hangs off a normal character bone (the
+ * head). The clips never touch these bones: a small damped spring moves them every frame.
+ *
+ *   - at rest the chain keeps exactly its modelled shape
+ *   - when the head moves, tilts or flips, the chain lags behind, swings and settles
+ *   - swinging in towards the body is held back more than swinging out, so hair stays off the arms
+ *
+ * A chain can tune its own spring with glTF extras `snow360Sway` on its root bone (see SETTINGS).
+ *
+ * Framework-free: createSwayBones() while binding, attach() / update(dt) / dispose() after that.
+ */
+import * as THREE from "three";
+
+export const SWAY_BONE_PREFIX = "Sway_";
+export const isSwayBone = (name) => name.startsWith(SWAY_BONE_PREFIX);
+
+const SETTINGS = Object.freeze({
+  stiffness: 48,      // pull back to the modelled shape, 1/s^2 (at the root; softer towards the tip)
+  tipSoftness: 0.5,   // share of that pull left at the tip
+  damping: 3,         // 1/s
+  boost: 2.2,         // extra kick from the head's own starts and stops (the clips move it only a little)
+  gravity: 5,         // how much a tilted head lets the hair hang towards the ground
+  travelDrag: 0.05,   // share of the rider's own travel the hair lags behind
+  travelMax: 0.6,     // ... at most this fast (character units per second)
+  maxAngle: 0.6,      // radians away from the modelled direction, per bone
+  inward: 0.3,        // share of a swing towards the body that is let through
+});
+
+const STEP = 1 / 120;
+const DOWN = new THREE.Vector3(0, -1, 0);
+const ONE = new THREE.Vector3(1, 1, 1);
+
+const _inv = new THREE.Matrix4();
+const _head = new THREE.Matrix4();
+const _moved = new THREE.Matrix4();
+const _v = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _hang = new THREE.Vector3();
+const _outward = new THREE.Vector3();
+const _front = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _qi = new THREE.Quaternion();
+const _qRest = new THREE.Quaternion();
+const _qWorld = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+
+/**
+ * Make fresh copies of a garment skeleton's sway bones for one character.
+ * Rest transforms come from the inverse bind matrices, so quantized GLBs work too.
+ * Returns null when the garment has none; `bones` maps name -> new Bone.
+ */
+export function createSwayBones(sourceSkeletons, characterBones) {
+  const bones = new Map();
+  const chains = [];
+  for (const { bones: source, boneInverses } of sourceSkeletons) {
+    const indexOf = new Map(source.map((bone, index) => [bone.name, index]));
+    for (const root of source) {
+      if (!isSwayBone(root.name) || bones.has(root.name) || isSwayBone(root.parent?.name || "")) continue;
+      const anchor = characterBones.get(root.parent?.name);
+      if (!anchor || !indexOf.has(root.parent.name)) return null;
+      const links = [];
+      let parentCopy = null;
+      for (let bone = root; bone; bone = bone.children.find((child) => isSwayBone(child.name) && indexOf.has(child.name))) {
+        const copy = new THREE.Bone();
+        copy.name = bone.name;
+        copy.userData = { ...bone.userData };
+        copy.matrix.copy(boneInverses[indexOf.get(bone.parent.name)])
+          .multiply(_inv.copy(boneInverses[indexOf.get(bone.name)]).invert());
+        copy.matrix.decompose(copy.position, copy.quaternion, copy.scale);
+        copy.scale.copy(ONE);
+        parentCopy?.add(copy);
+        parentCopy = copy;
+        bones.set(copy.name, copy);
+        links.push(copy);
+      }
+      // The character's own directions at rest, seen from the anchor bone.
+      const seen = (x, y, z) => new THREE.Vector3(x, y, z).transformDirection(boneInverses[indexOf.get(anchor.name)]);
+      chains.push({ anchor, links, down: seen(0, -1, 0), side: seen(1, 0, 0), front: seen(0, 0, 1) });
+    }
+  }
+  return chains.length ? { bones, chains } : null;
+}
+
+/** Per-chain overrides of SETTINGS: glTF extras `snow360Sway` (object or JSON) on the chain's root bone. */
+function readSettings(root) {
+  const raw = root.userData.snow360Sway;
+  return typeof raw === "string" ? JSON.parse(raw) : raw;
+}
+
+/** Spring for the chains from createSwayBones. */
+export function createSway(character, { chains }, options = {}) {
+  const sims = chains.map(({ anchor, links, down, side, front }) => {
+    // Everything below is in the anchor bone's own space.
+    const rest = [];
+    const matrix = new THREE.Matrix4();
+    const restQ = links.map((bone) => bone.quaternion.clone());
+    for (const bone of links) {
+      matrix.multiply(_moved.compose(bone.position, bone.quaternion, ONE));
+      rest.push(new THREE.Vector3().setFromMatrixPosition(matrix));
+    }
+    const tip = rest[rest.length - 1];
+    return {
+      anchor, links, rest, restQ, down, front, scale: 1,
+      // Which way is "away from the body" for this chain: level, from the head towards its tip.
+      outward: side.clone().multiplyScalar(side.dot(tip)).addScaledVector(front, front.dot(tip)).normalize(),
+      behind: front.dot(tip) < 0,
+      settings: { ...SETTINGS, ...options, ...readSettings(links[0]) },
+      length: rest.map((point, i) => (i ? point.distanceTo(rest[i - 1]) : 0)),
+      target: rest.map(() => new THREE.Vector3()),
+      previous: rest.map(() => new THREE.Vector3()),
+      speed: rest.map(() => new THREE.Vector3()),
+      goal: rest.map(() => new THREE.Vector3()),
+      pos: rest.map(() => new THREE.Vector3()),
+      vel: rest.map(() => new THREE.Vector3()),
+    };
+  });
+  const lastWorld = new THREE.Matrix4();
+  let started = false;
+
+  function step(sim, h, mix, hang, outward, front) {
+    const { pos, vel, goal, length, scale, settings } = sim;
+    const n = pos.length;
+    for (let i = 0; i < n; i++) goal[i].lerpVectors(sim.previous[i], sim.target[i], mix);
+    pos[0].copy(goal[0]);
+    const damp = Math.exp(-settings.damping * h);
+    for (let i = 1; i < n; i++) {
+      const t = (i - 1) / Math.max(1, n - 2);
+      const pull = settings.stiffness * (1 - (1 - settings.tipSoftness) * t);
+      _a.copy(pos[i]);
+      vel[i].addScaledVector(_v.copy(goal[i]).sub(pos[i]), pull * h).addScaledVector(hang, h).multiplyScalar(damp);
+      pos[i].addScaledVector(vel[i], h);
+
+      // Hold back the part of the swing that heads for the body (sideways in, or forwards).
+      _v.copy(pos[i]).sub(goal[i]);
+      const held = (1 - settings.inward) * Math.min(1, h * 60);
+      const into = _v.dot(outward);
+      const ahead = _v.dot(front);
+      if (into < 0) pos[i].addScaledVector(outward, -into * held);
+      if (sim.behind && ahead > 0) pos[i].addScaledVector(front, -ahead * held);
+
+      // Keep the bone's length and stay within reach of the modelled direction.
+      _v.copy(pos[i]).sub(pos[i - 1]).normalize();
+      _b.copy(goal[i]).sub(goal[i - 1]).normalize();
+      const angle = _b.angleTo(_v);
+      if (angle > settings.maxAngle) {
+        _q.setFromUnitVectors(_b, _v);
+        _v.copy(_b).applyQuaternion(_qi.identity().slerp(_q, settings.maxAngle / angle));
+      }
+      pos[i].copy(pos[i - 1]).addScaledVector(_v, length[i] * scale);
+      vel[i].copy(pos[i]).sub(_a).divideScalar(h);
+    }
+  }
+
+  return {
+    attach() { for (const { anchor, links } of sims) anchor.add(links[0]); },
+    /** Snap back to the modelled shape (after a teleport). */
+    reset() { started = false; },
+    update(dt = 1 / 60) {
+      const time = Math.min(Math.max(dt, 0), 0.1);
+      const steps = Math.max(1, Math.ceil(time / STEP - 1e-6));
+      const h = time / steps;
+      character.updateWorldMatrix(true, false);
+      _inv.copy(character.matrixWorld).invert();
+      // What standing still in the world looks like from the character: the hair is dragged along a little less.
+      _moved.copy(_inv).multiply(lastWorld);
+      const wasStarted = started;
+      for (const sim of sims) {
+        sim.anchor.updateWorldMatrix(true, false);
+        _head.copy(_inv).multiply(sim.anchor.matrixWorld);
+        _head.decompose(_a, _q, _s);
+        sim.scale = _s.x;
+        for (let i = 0; i < sim.rest.length; i++) {
+          sim.previous[i].copy(sim.target[i]);
+          sim.target[i].copy(sim.rest[i]).applyMatrix4(_head);
+          if (!wasStarted) {
+            sim.previous[i].copy(sim.target[i]);
+            sim.pos[i].copy(sim.target[i]);
+            sim.vel[i].set(0, 0, 0);
+            sim.speed[i].set(0, 0, 0);
+          } else if (time > 0) {
+            _b.copy(sim.target[i]).sub(sim.previous[i]).divideScalar(time);
+            sim.vel[i].addScaledVector(_v.copy(sim.speed[i]).sub(_b).clampLength(0, 8 * time), sim.settings.boost);
+            sim.speed[i].copy(_b);
+          }
+        }
+        if (h > 0) {
+          // The modelled shape already hangs straight down for an upright head: only the difference pulls.
+          _hang.copy(DOWN).transformDirection(_inv)
+            .sub(_v.copy(sim.down).applyQuaternion(_q)).multiplyScalar(sim.settings.gravity);
+          _outward.copy(sim.outward).applyQuaternion(_q);
+          _front.copy(sim.front).applyQuaternion(_q);
+          for (let i = 1; i < sim.pos.length && wasStarted; i++) {
+            _v.copy(sim.pos[i]).applyMatrix4(_moved).sub(sim.pos[i]);
+            if (_v.length() < 1) sim.pos[i].add(_v.multiplyScalar(sim.settings.travelDrag).clampLength(0, sim.settings.travelMax * time));
+          }
+          for (let k = 1; k <= steps; k++) step(sim, h, k / steps, _hang, _outward, _front);
+        }
+        // Turn each bone so it points at the next joint.
+        _head.decompose(_a, _qWorld, _s);
+        for (let i = 0; i < sim.links.length - 1; i++) {
+          _qRest.copy(_qWorld).multiply(sim.restQ[i]);
+          _qi.copy(_qRest).invert();
+          _a.copy(sim.links[i + 1].position).normalize();
+          _b.copy(sim.pos[i + 1]).sub(sim.pos[i]).applyQuaternion(_qi).normalize();
+          _q.setFromUnitVectors(_a, _b);
+          sim.links[i].quaternion.copy(sim.restQ[i]).multiply(_q);
+          _qWorld.copy(_qRest).multiply(_q);
+        }
+      }
+      lastWorld.copy(character.matrixWorld);
+      started = true;
+    },
+    dispose() { for (const { links } of sims) links[0].removeFromParent(); },
+  };
+}

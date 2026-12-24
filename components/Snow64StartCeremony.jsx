@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useGLTF } from "@react-three/drei";
-import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
 import { useSnowModel, SnowGLBInstances, SnowGLBVisual } from "./snow64VisualModels";
 import { useSnow64Texture } from "./snow64VisualMaterials";
-import { getSnow360Rider, assertSnow360Clips } from "./snow360RiderConfig";
-import { createSnow360RiderAnimator } from "./snow360RiderAnimator";
+import { resolveSnow360Rider } from "./snow360RiderConfig";
+import useSnow360Character from "./useSnow360Character";
+import { STUDIO_MOMENTS, WELCOME_MOMENTS, createFriendMoments } from "./snow360FriendMoments";
+import { WARDROBE_SLOTS } from "./snow360WardrobeCatalog";
 import Snow360SkinnedWardrobe from "./Snow360SkinnedWardrobe";
-import { readSnow360BrowserTop } from "./snow360Wardrobe";
+import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 
 const FRONT_REVEAL = 1.15;
 const WALK_END = 2.18;
@@ -19,6 +19,26 @@ const INTRO_END = 3.86;
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const ease = v => { const p = clamp01(v); return p * p * (3 - 2 * p); };
 const lerp = THREE.MathUtils.lerp;
+
+// Style Studio camera directions (from the character toward the camera).
+// The distance is computed per frame so the whole character always fits.
+const STUDIO_VIEW_DIRS = Object.freeze({
+  front: new THREE.Vector3(1.05, 1.16, -4.0).normalize(),
+  side: new THREE.Vector3(4.75, 1.08, 0).normalize(),
+  back: new THREE.Vector3(.65, 1.13, 4.05).normalize(),
+  mirror: new THREE.Vector3(1.3, 1.05, -4.35).normalize(),
+});
+const STUDIO_HEADROOM = 1.12; // hoods, hats and antenna bounce
+const STUDIO_WIDTH_RATIO = .74; // idle-pose width relative to height
+/** Pixels the Style Studio header and category orbit cover, top and bottom. */
+function studioUiInsets(width, height) {
+  const top = width <= 620 ? 108 : 140;
+  const orbit = width <= 620 ? Math.min(190, Math.max(157, height * .24))
+    : width <= 900 ? Math.min(234, Math.max(164, height * .23))
+      : Math.min(252, Math.max(180, height * .24));
+  const landscapeShort = height <= 650 && width > height;
+  return { top: Math.min(top, height * .2), bottom: (landscapeShort ? 138 : orbit) + 14 };
+}
 
 function findWaveBone(root) {
   let best = null, score = -1;
@@ -123,19 +143,24 @@ function IntroSundaeTrees({ groundY, mobile }) {
   </group>;
 }
 
-export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase, onComplete, groundY, styleStudio=null }) {
-  const profile=getSnow360Rider(riderId);
-  const top = riderId === "alien-cat" ? (styleStudio?.open ? styleStudio.top : readSnow360BrowserTop()) : null;
-  const { scene, animations } = useGLTF(mobile ? profile.mobile : profile.desktop);
-  useMemo(()=>assertSnow360Clips(animations),[animations]);
-  const character = useMemo(() => cloneSkinned(scene), [scene]);
-  const animator=useMemo(()=>createSnow360RiderAnimator(character,animations),[character,animations]);
+export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase, onComplete, groundY, styleStudio=null, visible=true }) {
+  // Style Studio passes the live (or last saved) outfit; otherwise read it.
+  // A new outfit or character is prepared in the background: the current one stays on until it is ready.
+  const wanted = useDeferredValue(JSON.stringify(styleStudio?.outfit || readSnow360BrowserOutfit()));
+  const outfit = useMemo(() => JSON.parse(wanted), [wanted]);
+  const profile=resolveSnow360Rider(riderId, outfit.character);
+  const { character, animations, animator } = useSnow360Character(profile, mobile);
   const clips=useMemo(()=>Object.fromEntries(animations.map(c=>[c.name,c])),[animations]);
   const waveBone = useMemo(() => findWaveBone(character), [character]);
   const root = useRef(), rider = useRef(), board = useRef(), dust = useRef();
   const previousPhase = useRef(null), elapsed = useRef(0), finished = useRef(false);
   const studioBlend=useRef(0), studioSpin=useRef(0);
   const asset = useSnowModel("snowboard"), { camera } = useThree();
+  // Rest-pose bounds of the character (unscaled), for Style Studio framing.
+  const characterBounds = useMemo(() => new THREE.Box3().setFromObject(character), [character]);
+  const studioCenter = useMemo(() => new THREE.Vector3(), []), studioAim = useMemo(() => new THREE.Vector3(), []);
+  const studioCam = useMemo(() => new THREE.Vector3(), []), studioUp = useMemo(() => new THREE.Vector3(), []);
+  const worldUp = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   const aim = useMemo(() => new THREE.Vector3(), []), goal = useMemo(() => new THREE.Vector3(), []);
   const matchingGameCamera = useMemo(() => new THREE.Vector3(), []), gameAim = useMemo(() => new THREE.Vector3(), []);
 
@@ -143,12 +168,37 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     animator.reset();
     return () => {animator.dispose();previousPhase.current = null;};
   }, [animator]);
-  const animate = (name, speed = 1) => {
-    animator.setPose(name,name,{oneShot:name==="SnowboardRemount",timeScale:speed,fadeSeconds:.18});
+  const animate = (name, speed = 1, id = 0, fade = .18) => {
+    animator.setPose(name,id?`${name}:${id}`:name,{oneShot:name==="SnowboardRemount",timeScale:speed,fadeSeconds:fade});
     animator.setSpeed(name,speed);
   };
 
-  useFrame(({ clock }, delta) => {
+  // What the friend does by itself on the welcome screen and in Style Studio.
+  const moments = useMemo(() => {
+    const seconds = name => clips[name]?.duration;
+    return profile.wardrobe ? {
+      welcome: createFriendMoments(seconds, WELCOME_MOMENTS), studio: createFriendMoments(seconds, STUDIO_MOMENTS),
+    } : null;
+  }, [clips, profile]);
+  useEffect(() => {
+    if (!moments) return undefined;
+    const wake = () => { moments.welcome.wake(); moments.studio.wake(); };
+    const names = ["pointermove", "pointerdown", "keydown", "wheel"];
+    for (const name of names) window.addEventListener(name, wake, { passive: true });
+    return () => { for (const name of names) window.removeEventListener(name, wake); };
+  }, [moments]);
+  // A twirl for every new piece, a wave from a new friend.
+  const shownOutfit = useRef(outfit);
+  useEffect(() => {
+    const before = shownOutfit.current;
+    shownOutfit.current = outfit;
+    if (!styleStudio?.open || !moments) return;
+    if (before.character !== outfit.character) moments.studio.play("Wave_Hello");
+    else if (WARDROBE_SLOTS.some(slot => outfit[slot] && outfit[slot] !== before[slot])) moments.studio.play("Happy_Twirl");
+  }, [outfit]); // only when the clothes on the friend change
+  useEffect(() => { if (styleStudio?.saves) moments?.welcome.play("Giggle"); }, [styleStudio?.saves]);
+
+  useFrame(({ clock, size }, delta) => {
     const dt = Math.min(.05, Math.max(0, delta));
     if (previousPhase.current !== phase) {
       previousPhase.current = phase;
@@ -169,7 +219,15 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     const y = groundY(0, z);
 
     const waveName=clips[profile.wave] ? profile.wave : "SnowboardIdle";
-    if (inStudio && clips[styleStudio.animation]) animate(styleStudio.animation,styleStudio.speed||1);
+    const own = moments && !playing && visible
+      && (!inStudio ? moments.welcome : styleStudio.animation === "Idle_Breathe" && styleStudio.playing ? moments.studio : null);
+    if (own) {
+      const speed = inStudio ? styleStudio.speed || 1 : 1;
+      const { move, id, fade } = own.update(dt * speed);
+      animate(move, speed, id, fade);
+    }
+    else if (inStudio) animate(clips[styleStudio.animation] ? styleStudio.animation
+      : clips.Idle_Breathe ? "Idle_Breathe" : "SnowboardIdle", styleStudio.speed||1);
     else if (!playing || t < .95) animate(waveName, .9);
     else if (t < WALK_END) animate(clips.Walk ? "Walk" : "Run", .9);
     else if(t < MOUNT_END) animate("SnowboardRemount",clips.SnowboardRemount.duration/(MOUNT_END-WALK_END));
@@ -190,7 +248,10 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
         ? lerp(-.12-.013*profile.scale,profile.bindingHeight,mountP)
         : lerp(.10, profile.bindingHeight, mountP) + (!playing ? .026 * Math.sin(clock.elapsedTime * 2.3) : 0);
     }
+    animator.swing(inStudio && !styleStudio.playing ? 0 : dt);
     if (board.current) {
+      // Style Studio is a dressing room: the board stays out of the shot.
+      board.current.visible = studioBlend.current < .5;
       board.current.position.set(lerp(.80, 0, mountP), lerp(1.16, .04, mountP), .09 * (1 - mountP));
       board.current.rotation.set(lerp(Math.PI / 2, 0, mountP), 0, lerp(-.14, 0, mountP));
     }
@@ -232,23 +293,38 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     aim.lerp(gameAim, returnP);
 
     // Cinematic welcome-to-wardrobe camera dolly: same scene, same character.
-    const zCenter=1.80;
-    const cameraZoom=Math.max(.7,Math.min(1.7,styleStudio?.zoom||1));
-    const view=styleStudio?.view||"front";
-    const positions={front:[0.40,2.18,-2.20],side:[4.1,2.1,zCenter],
-      back:[0,2.15,5.85],mirror:[0.65,2.07,-2.55]};
-    const p=positions[view]||positions.front;
-    const aimStudio=new THREE.Vector3(mobile?-.35:-.65,groundY(0,zCenter)+1.02,zCenter);
-    const nextStudio=new THREE.Vector3(
-      aimStudio.x+(p[0]-aimStudio.x)*cameraZoom,
-      aimStudio.y+(p[1]-aimStudio.y)*cameraZoom,
-      aimStudio.z+(p[2]-aimStudio.z)*cameraZoom);
-    goal.lerp(nextStudio,studioBlend.current);
-    aim.lerp(aimStudio,studioBlend.current);
+    // Frame the whole character (feet to antenna/hood) centered horizontally,
+    // in the band between the Studio header and the category orbit.
+    const studioFov = mobile ? 43 : 38;
+    if (studioBlend.current > .0001) {
+      const s = profile.scale;
+      const height = Math.max(.5, (characterBounds.max.y - characterBounds.min.y) * s) * STUDIO_HEADROOM;
+      const width = height * STUDIO_WIDTH_RATIO;
+      // Rider group sits at the ground; local Y bounds are scaled by profile.scale.
+      const baseY = y + .12 + (-.12 - .013 * s);
+      studioCenter.set(0, baseY + characterBounds.min.y * s + height / 2, z);
+      const vw = Math.max(1, size.width), vh = Math.max(1, size.height);
+      const ui = studioUiInsets(vw, vh);
+      const bandV = Math.max(.35, (vh - ui.top - ui.bottom) / vh);
+      const tanV = Math.tan(THREE.MathUtils.degToRad(studioFov / 2));
+      const aspect = vw / vh;
+      const distance = Math.max(height / (2 * bandV * tanV), width / (2 * .9 * tanV * aspect))
+        * Math.max(.7, Math.min(1.7, styleStudio?.zoom || 1));
+      const dir = STUDIO_VIEW_DIRS[styleStudio?.view] || STUDIO_VIEW_DIRS.front;
+      studioCam.copy(dir).multiplyScalar(distance).add(studioCenter);
+      // Shift the look target along the camera's up axis so the character's
+      // center lands at the middle of the free band, not the screen middle.
+      const bandCenterPx = ui.top + (vh - ui.top - ui.bottom) / 2;
+      const ndcY = 1 - 2 * bandCenterPx / vh;
+      studioUp.copy(dir).negate().cross(worldUp).normalize().cross(dir).negate().normalize();
+      studioAim.copy(studioCenter).addScaledVector(studioUp, -ndcY * distance * tanV);
+      goal.lerp(studioCam, studioBlend.current);
+      aim.lerp(studioAim, studioBlend.current);
+    }
     camera.position.copy(goal);
     camera.lookAt(aim);
     camera.fov = lerp(lerp(mobile ? 55 : 50, mobile ? 43 : 42, returnP),
-      mobile ? 43 : 38, studioBlend.current);
+      studioFov, studioBlend.current);
     camera.updateProjectionMatrix();
 
     if (playing && t >= INTRO_END && !finished.current) {
@@ -262,7 +338,8 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     <group ref={root}>
       <group ref={rider}>
         <primitive object={character} dispose={null} scale={profile.scale} />
-        <Snow360SkinnedWardrobe character={character} top={top}/>
+        {profile.wardrobe && <Snow360SkinnedWardrobe character={character}
+          characterId={profile.id} outfit={outfit}/>}
       </group>
       <group ref={board}>
         {asset ? <SnowGLBVisual asset={asset} type="snowboard" dimensions={[.74, .25, 2.43]} />

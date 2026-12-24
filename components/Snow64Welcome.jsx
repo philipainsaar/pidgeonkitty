@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useProgress } from "@react-three/drei";
+import { useGLTF, useProgress } from "@react-three/drei";
 import SnowboardGame from "./SnowboardGame";
 import Snow64StartCeremony from "./Snow64StartCeremony";
 import Snow360RiderSecret from "./Snow360RiderSecret";
@@ -16,7 +16,9 @@ import Snow64IntroCourse, { introGroundY } from "./Snow64IntroCourse";
 import Snow64HDRSky from "./Snow64HDRSky";
 import Snow360StyleStudioPanel from "./Snow360StyleStudioPanel";
 import Snow360WelcomeStudioMirror from "./Snow360WelcomeStudioMirror";
-import { readSnow360Outfit, writeSnow360Outfit } from "./snow360Wardrobe";
+import { readSnow360Outfit, writeSnow360Outfit, EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
+import { getSnow360Rider } from "./snow360RiderConfig";
+import { WARDROBE_CHARACTERS } from "./snow360WardrobeCatalog";
 
 // The original gameplay scene loads behind the welcome. The intro camera and
 // rider animations stay exactly as before; the visual changes are CSS only.
@@ -30,7 +32,7 @@ function WelcomeHDRSky({ mobile }) {
   </Suspense>;
 }
 
-function WelcomeScene({rider,onError,mobile,stage,onComplete,studio}) {
+function WelcomeScene({rider,onError,mobile,stage,onComplete,studio,visible}) {
   return <Snow64ModelProvider><Snow64TextureProvider mobile={mobile}>
     <color attach="background" args={["#bfd9e6"]}/>
     <fog attach="fog" args={["#bfd9e6",30,138]}/>
@@ -41,9 +43,12 @@ function WelcomeScene({rider,onError,mobile,stage,onComplete,studio}) {
     <Suspense fallback={null}>
       <Snow64IntroCourse mobile={mobile}/>
       <Snow360RiderBoundary key={`${rider}:${mobile}`} onError={onError}>
-        <Snow64StartCeremony riderId={rider} mobile={mobile}
-          phase={stage === "ready" ? "ready" : "intro"}
-          onComplete={onComplete} groundY={introGroundY} styleStudio={studio}/>
+        {/* Own boundary: switching Cat/Bear must not blank the whole course. */}
+        <Suspense fallback={null}>
+          <Snow64StartCeremony riderId={rider} mobile={mobile}
+            phase={stage === "ready" ? "ready" : "intro"}
+            onComplete={onComplete} groundY={introGroundY} styleStudio={studio} visible={visible}/>
+        </Suspense>
         <Snow360WelcomeStudioMirror active={!!studio?.open}
           enabled={studio?.mirror!==false} mobile={mobile}/>
       </Snow360RiderBoundary>
@@ -82,8 +87,11 @@ export default function Snow64Welcome(){
   const [assetsReady,setAssetsReady]=useState(false);
   // Reuse the Welcome canvas, character and rig in Style Studio.
   const [studioOpen,setStudioOpen]=useState(false);
-  const [studioTop,setStudioTop]=useState(null);
-  const [studioAnimation,setStudioAnimation]=useState("Wave_Hello");
+  // Live Style Studio outfit (character + slots) and the last saved one.
+  const [studioOutfit,setStudioOutfit]=useState(EMPTY_SNOW360_OUTFIT);
+  const [savedOutfit,setSavedOutfit]=useState(EMPTY_SNOW360_OUTFIT);
+  useEffect(()=>{try {setSavedOutfit(readSnow360Outfit(window.localStorage));} catch {}},[]);
+  const [studioAnimation,setStudioAnimation]=useState("Idle_Breathe");
   const [studioPlaying,setStudioPlaying]=useState(true);
   const [studioSpeed,setStudioSpeed]=useState(1);
   const [studioView,setStudioView]=useState("front");
@@ -92,22 +100,27 @@ export default function Snow64Welcome(){
   const [studioMirror,setStudioMirror]=useState(true);
   const [outfitRevision,setOutfitRevision]=useState(0);
   const startStudio=useCallback(()=>{
-    let top=null;
-    try {top=readSnow360Outfit(window.localStorage).top;} catch {}
-    setStudioTop(top);
-    setStudioAnimation("Wave_Hello");setStudioPlaying(true);setStudioView("front");
+    let outfit=EMPTY_SNOW360_OUTFIT;
+    try {outfit=readSnow360Outfit(window.localStorage);} catch {}
+    setStudioOutfit(outfit);
+    // Warm both wardrobe characters so Cat/Bear switching is instant.
+    for(const c of WARDROBE_CHARACTERS) useGLTF.preload(getSnow360Rider(c.id).desktop);
+    setStudioAnimation("Idle_Breathe");setStudioPlaying(true);setStudioView("front");
     setStudioYaw(0);setStudioZoom(1);setStudioMirror(true);
     setSettingsOpen(false);setStudioOpen(true);
   },[]);
   const closeStudio=useCallback(()=>setStudioOpen(false),[]);
   const saveStudio=useCallback(()=>{
-    try {writeSnow360Outfit(window.localStorage,studioTop);} catch(e) {
+    let saved;
+    try {saved=writeSnow360Outfit(window.localStorage,studioOutfit);} catch(e) {
       window.alert("Outfit could not be saved: storage is blocked.");return;
     }
+    setSavedOutfit(saved);
     setStudioOpen(false);
     setOutfitRevision(n=>n+1);
-  },[studioTop]);
-  const {active:loadingActive,progress:loadingProgress,total:loadTotal}=useProgress();
+  },[studioOutfit]);
+  // Only the answer, not a render for every single file that loads.
+  const filesLoaded=useProgress(s=>!s.active&&s.progress>=99.5&&s.total>0);
   const committed=useRef(false);
   const canPlay=assetsReady && riderStatus.ready && !introError;
   useEffect(()=>{setAssetsReady(false);setIntroError(null);},[rider,mobile]);
@@ -120,13 +133,13 @@ export default function Snow64Welcome(){
       const gameCanvas=document.querySelector("main canvas");
       const readyMenu=document.querySelector('[data-snow64-settings="true"]');
       const noLoadingText=!(document.querySelector("main")?.textContent||"").includes("LOADING RIDER");
-      if(gameCanvas&&readyMenu&&!loadingActive&&noLoadingText&&loadingProgress>=99.5&&loadTotal>0)
+      if(gameCanvas&&readyMenu&&noLoadingText&&filesLoaded)
         setAssetsReady(true);
     };
     check();
     const poll=setInterval(check,160);
     return()=>clearInterval(poll);
-  },[stage,assetsReady,loadingActive,loadingProgress,loadTotal,riderStatus.ready,introError]);
+  },[stage,assetsReady,filesLoaded,riderStatus.ready,introError]);
 
   useEffect(()=>{
     if(stage!=="fade")return;
@@ -220,10 +233,10 @@ export default function Snow64Welcome(){
         style={{position:"absolute",inset:0,pointerEvents:"none",
           opacity:assetsReady?1:0,transition:"opacity .72s ease-out"}}>
         <WelcomeScene rider={rider} onError={setIntroError} mobile={mobile}
-          stage={stage} onComplete={onComplete}
-          studio={{open:studioOpen,top:studioTop,animation:studioAnimation,
+          stage={stage} onComplete={onComplete} visible={assetsReady}
+          studio={{open:studioOpen,outfit:studioOpen?studioOutfit:savedOutfit,animation:studioAnimation,
             playing:studioPlaying,speed:studioSpeed,view:studioView,yaw:studioYaw,
-            zoom:studioZoom,mirror:studioMirror}}/>
+            zoom:studioZoom,mirror:studioMirror,saves:outfitRevision}}/>
       </Canvas>}
       <style>{`
         @keyframes snow360LogoHover {0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-5px)}}
@@ -336,7 +349,7 @@ export default function Snow64Welcome(){
           color:"#6b4c80",font:"900 13px Fredoka,system-ui,sans-serif",
           cursor:"pointer",boxShadow:"0 8px 22px #2c436d35"}}>♡ STYLE STUDIO</button>}
       {stage==="ready"&&studioOpen&&<Snow360StyleStudioPanel
-        top={studioTop} setTop={setStudioTop}
+        outfit={studioOutfit} setOutfit={setStudioOutfit}
         clip={studioAnimation} setClip={setStudioAnimation}
         playing={studioPlaying} setPlaying={setStudioPlaying}
         speed={studioSpeed} setSpeed={setStudioSpeed}

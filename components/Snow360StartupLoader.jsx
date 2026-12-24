@@ -228,8 +228,10 @@ function Snow360WelcomeModeButtons() {
 }
 
 export default function Snow360StartupLoader() {
-  const { progress, total } = useProgress();
   const [ready, setReady] = useState(false);
+  // Whole percents, and nothing once the screen is done: not a render for every single file.
+  const progress = useProgress(state => (ready ? 100 : Math.floor(state.progress || 0)));
+  const total = useProgress(state => (state.total > 0 ? 1 : 0));
   const [displayProgress, setDisplayProgress] = useState(0);
   const [fading, setFading] = useState(false);
   const [visible, setVisible] = useState(true);
