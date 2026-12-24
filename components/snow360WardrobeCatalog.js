@@ -21,9 +21,10 @@
  *               wardrobe mesh that has that morph while this item is worn.
  *               Values when no item sets them: WARDROBE_MORPH_DEFAULTS, else 0.
  *   wear        how the item is worn, either for every character:
- *                 { nodes: ["Mesh_A", "Mesh_B"] }  meshes already inside the
- *                   character GLB; they are shown, all other wardrobe meshes
- *                   are hidden.
+ *                 { nodes: ["Mesh_A", "Mesh_B"] }  meshes inside the character's
+ *                   wardrobe GLB (the source file). The game loads them as a
+ *                   garment of their own, /models/friends/<id>-<character>.glb;
+ *                   run tools/character/split_friends.mjs after a change.
  *                 { url: "/models/x.glb" }  a separate skinned garment GLB,
  *                   bound to the character's own skeleton (same bone names).
  *                 { held: "/models/held/x.glb" }  a held item: follows the right
@@ -31,11 +32,13 @@
  *               or per character: { "alien-cat": {nodes|url}, "alien-bear": {...} }
  *               (e.g. a hood fitted to each head).
  *
- * Every wardrobe GLB contains both outfits, each fitted to that character
+ * Every wardrobe GLB (alien-<character>-wardrobe.glb) contains both outfits, each fitted to that character
  * (the hood is per head), under the same node names, so the shared
  * `nodes` form works for every character (the penguin's hoods are closed,
  * with no ear holes).
  */
+
+import { pieceFile } from "./snow360FriendFiles.js";
 
 export const WARDROBE_CHARACTERS = Object.freeze([
   Object.freeze({ id: "alien-cat", label: "Alien Cat", short: "Cat", icon: "🐱" }),
@@ -542,7 +545,7 @@ export function isWardrobeItemAvailable(item, character) {
 }
 
 /**
- * Whose piece is it? Map of every node name, garment url and held url an outfit uses -> `slot__item-id`,
+ * Whose piece is it? Map of every node name, piece url, garment url and held url an outfit uses -> `slot__item-id`,
  * the name its settings have in snow360-clothes-fit.json.
  */
 export function wardrobeFitIds(outfit, character) {
@@ -550,7 +553,8 @@ export function wardrobeFitIds(outfit, character) {
   for (const slot of WARDROBE_SLOTS) {
     const item = findWardrobeItem(slot, outfit?.[slot]);
     const wear = wardrobeWearFor(item, character);
-    for (const name of [...(wear?.nodes || []), wear?.url, wear?.held]) if (name) ids.set(name, `${slot}__${item.id}`);
+    const piece = wear?.nodes && pieceFile(item.id, character);
+    for (const name of [...(wear?.nodes || []), piece, wear?.url, wear?.held]) if (name) ids.set(name, `${slot}__${item.id}`);
   }
   return ids;
 }
@@ -587,14 +591,16 @@ function fitMorphs(worn) {
 
 /**
  * Resolve a saved outfit into what to render for one character:
- * { nodes: Set<string>, urls: string[], helds: string[], morphs: {name: value},
+ * { nodes: Set<string>, pieces: string[], urls: string[], helds: string[], morphs: {name: value},
  *   garmentMorphs: {url: morphs} }.
+ * `pieces` are the files that hold the meshes named in `nodes` (one per item).
  * `garmentMorphs` replaces `morphs` for the garment GLBs of `waist` items (the belt): a
  * `cropped` top ends above the waist, so its fit morphs (ShirtOn_Fit) count for everything
  * at the neck and chest but not for what sits on the waist.
  */
 export function resolveWardrobe(outfit, character) {
   const nodes = new Set();
+  const pieces = [];
   const urls = [];
   const helds = [];
   const worn = [];
@@ -606,6 +612,7 @@ export function resolveWardrobe(outfit, character) {
     const wear = wardrobeWearFor(item, character);
     if (!wear) continue;
     wear.nodes?.forEach(name => nodes.add(name));
+    if (wear.nodes) pieces.push(pieceFile(item.id, character));
     if (wear.url) urls.push(wear.url);
     if (wear.url && item.waist) waistUrls.push(wear.url);
     if (wear.held) helds.push(wear.held);
@@ -618,5 +625,5 @@ export function resolveWardrobe(outfit, character) {
     const waist = fitMorphs(worn.filter(({ item }) => !item.cropped));
     for (const url of waistUrls) garmentMorphs[url] = waist;
   }
-  return { nodes, urls, helds, morphs, garmentMorphs, lift };
+  return { nodes, pieces, urls, helds, morphs, garmentMorphs, lift };
 }

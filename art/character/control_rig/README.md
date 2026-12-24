@@ -54,6 +54,12 @@ For an item that is in the catalog, put its new fit into the game afterwards:
 | `snow360FriendMoments.js` | which move comes when: waves on the welcome screen, a twirl for a new piece, a giggle after saving, a yawn after 40 quiet seconds, a cheer after a great run. Also what counts as a great run |
 | `snow360FinishCamera.js`, `app/snow360-finish.css` | the friend beside the results |
 
+**Small files.** The game does not load the big `public/models/alien-<friend>-wardrobe.glb` files. It loads `public/models/friends/`: each friend alone, and each built-in piece (Rainbow, Panda, tee, shorts, scarf, tutu, snow skirt) only when it is worn. The big files stay as the source, also for the tools here. After changing one of them, or a built-in piece in the catalog, run:
+
+    node tools/character/split_friends.mjs
+
+A test fails when the small files do not match the big ones. Shapes, weights and clothes pictures are exact copies; only the skin pictures of the cat and bear are smaller (2048 instead of 4096 pixels).
+
 PidgeonKitty keeps its own moves and results screen.
 
 ## Files

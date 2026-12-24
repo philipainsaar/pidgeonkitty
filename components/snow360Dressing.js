@@ -16,7 +16,9 @@ import { createFurShells } from "./snow360GarmentFur.js";
 import { createSway, createSwayBones, isSwayBone } from "./snow360HairSway.js";
 import { createSnow360Moves, movesInfo } from "./snow360Moves.js";
 import { readIdleArms, setArmEase } from "./snow360PoseLayers.js";
-import { WARDROBE_MORPH_NAMES, WARDROBE_NODE_NAMES, wardrobeFitIds } from "./snow360WardrobeCatalog.js";
+import { poseShape } from "./snow360PoseShapes.js";
+import { isPieceFile } from "./snow360FriendFiles.js";
+import { WARDROBE_MORPH_NAMES, wardrobeFitIds } from "./snow360WardrobeCatalog.js";
 
 const KEEP_OUTFITS = 6;
 const KEEP_GARMENTS = 24;
@@ -28,6 +30,16 @@ const inside = new WeakMap(); // source material -> the same, drawn from both si
 
 const isBody = (name) => name.startsWith("QuadMesh");
 const solid = (material) => !material.transparent && !(material.alphaTest > 0);
+
+/**
+ * Sheer layers in one garment (e.g. the tutu's nylon petticoat under its tulle) share a
+ * position, so three.js can't depth-sort them reliably: draw inner layers first.
+ */
+const SHEER_LAYER_ORDER = Object.freeze({
+  Pastel_Tutu_Petticoat: 1,
+  Pastel_Tutu_Waistband: 2,
+  Pastel_Tutu_Tulle: 3,
+});
 
 function bothOrder(source, copy, visit) {
   visit(source, copy);
@@ -162,14 +174,11 @@ const skinnedIn = (scene) => {
 };
 
 /** What is fitted: the visible meshes of the character and every garment file, each with its settings. */
-function planOutfit({ base, info }, { characterId, resolved, outfit, garments, fit }) {
+function planOutfit({ base, info, bones }, { characterId, resolved, outfit, garments, fit }) {
   const ids = wardrobeFitIds(outfit, characterId);
   const settings = (id) => fit[`${characterId}/${id}`] ?? fit[id];
-  const inFile = new Set(WARDROBE_NODE_NAMES);
   const shown = (object) => {
-    for (let o = object; o && o !== base.scene; o = o.parent) {
-      if (inFile.has(o.name) || o.userData?.wardrobeSlot ? !resolved.nodes.has(o.name) : !o.visible) return false;
-    }
+    for (let o = object; o && o !== base.scene; o = o.parent) if (!o.visible) return false;
     return true;
   };
   const body = [];
@@ -179,15 +188,13 @@ function planOutfit({ base, info }, { characterId, resolved, outfit, garments, f
   const shapes = new Map();
   for (const [node, meshes] of byNode(skinnedIn(base.scene).filter(shown))) {
     for (const mesh of meshes) shapes.set(mesh, shapesOf(mesh, resolved.morphs));
-    if (isBody(node.name)) body.push(...meshes);
-    else if (ids.has(node.name)) garment(ids.get(node.name)).nodes.push(meshes);
-    else plain.push(...meshes);
+    (isBody(node.name) ? body : plain).push(...meshes);
   }
   const main = body.find((mesh) => mesh.morphTargetDictionary);
   const skinShapes = main && { morphTargetDictionary: main.morphTargetDictionary, morphTargetInfluences: shapes.get(main) };
   for (const { url, scene } of garments) {
     const meshes = skinnedIn(scene);
-    const strange = meshes.flatMap((mesh) => mesh.skeleton.bones.map((bone) => bone.name)).filter((name) => !info.bind[name] && !isSwayBone(name));
+    const strange = meshes.flatMap((mesh) => mesh.skeleton.bones.map((bone) => bone.name)).filter((name) => !info.bind[name] && !bones.has(name) && !isSwayBone(name));
     if (!meshes.length || strange.length) {
       console.error("SNOW360: this garment does not fit the character's skeleton:", url, [...new Set(strange)]);
       continue;
@@ -253,7 +260,7 @@ function sweep() {
 export function fitSnow360Outfit(character, request) {
   const origin = origins.get(character);
   const { characterId, resolved } = request;
-  const key = JSON.stringify([characterId, origin.base.scene.uuid, [...resolved.nodes], request.garments.map(({ scene }) => scene.uuid), resolved.helds, resolved.morphs, resolved.garmentMorphs]);
+  const key = JSON.stringify([characterId, origin.base.scene.uuid, request.garments.map(({ scene }) => scene.uuid), resolved.helds, resolved.morphs, resolved.garmentMorphs]);
   let entry = outfits.get(key);
   if (!entry) {
     entry = { users: 0, done: false, first: null, final: null };
@@ -378,6 +385,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
 
   const rig = character.getObjectByName(RIG) || character;
   const groups = [];
+  const pieces = [];
   const skeletons = [];
   const sways = [];
   for (const { url, scene } of garments) {
@@ -395,7 +403,12 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
       from.clone().multiply(source.matrixWorld).decompose(skinned.position, skinned.quaternion, skinned.scale);
       skinned.geometry = ownGeometry(origin, source, piece);
       skinned.material = facing(source.material, inward);
-      if (skinned.morphTargetInfluences) skinned.morphTargetInfluences = shapes.slice();
+      skinned.renderOrder = SHEER_LAYER_ORDER[source.material.name] ?? source.renderOrder;
+      if (skinned.morphTargetInfluences) {
+        // Like the body's own shapes in snow360Moves.js: those made for the old weights keep their standing share.
+        skinned.morphTargetInfluences = shapes.slice();
+        for (const [name, i] of Object.entries(source.morphTargetDictionary || {})) skinned.morphTargetInfluences[i] = poseShape(name, 0, 0, shapes[i]) ?? shapes[i];
+      }
       const skeleton = wholeSkeleton(source, origin, swaying?.bones);
       skeletons.push(skeleton);
       skinned.bindMode = source.bindMode;
@@ -404,6 +417,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
       skinned.castShadow = false;
       skinned.receiveShadow = false;
       group.add(skinned);
+      if (isPieceFile(url)) pieces.push(skinned);
       for (const shell of createFurShells(skinned, skeleton)) group.add(shell);
     }
     if (swaying) {
@@ -414,6 +428,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     rig.add(group);
     groups.push(group);
   }
+  character.userData.snow360Pieces = pieces; // the game measures them when the friend lies in the snow
   tidyGarments(origin, dressed.pieces);
   setArmEase(character, dressed.calm && { ...dressed.calm, idle: origin.idle });
 
@@ -421,6 +436,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     sways,
     takeOff() {
       worn = false;
+      if (character.userData.snow360Pieces === pieces) character.userData.snow360Pieces = null;
       for (const group of groups) group.removeFromParent();
       for (const sway of sways) sway.dispose();
       for (const skeleton of skeletons) skeleton.dispose();
