@@ -3,6 +3,7 @@ import {
   WARDROBE_SLOTS, isReadyWardrobeItem, normalizeWardrobeCharacter, DEFAULT_WARDROBE_CHARACTER,
   findWardrobeCategory, wardrobeItemSlot,
 } from "./snow360WardrobeCatalog.js";
+import { canColour, cleanHue } from "./snow360Colours.js";
 
 export const SNOW360_OUTFIT_KEY = "snow360-outfit-v1";
 
@@ -10,7 +11,16 @@ export const EMPTY_SNOW360_OUTFIT = Object.freeze({
   version: 1,
   character: DEFAULT_WARDROBE_CHARACTER,
   ...Object.fromEntries(WARDROBE_SLOTS.map(slot => [slot, null])),
+  colours: Object.freeze({}), // item id -> chosen hue; an item that is not in here is "Standard"
 });
+
+/** Keeps the chosen colours of items that exist; an item keeps its colour while something else is worn. */
+function normalizedColours(value) {
+  if (!value || typeof value !== "object") return {};
+  return Object.fromEntries(Object.entries(value)
+    .map(([itemId, hue]) => [itemId, cleanHue(hue)])
+    .filter(([itemId, hue]) => hue !== null && canColour(itemId)));
+}
 
 function normalized(value, slot) {
   return typeof value === "string" && isReadyWardrobeItem(slot, value) && value !== "none"
@@ -23,6 +33,7 @@ export function readSnow360Outfit(storage) {
     if (!saved || saved.version !== 1) return { ...EMPTY_SNOW360_OUTFIT };
     const result = { ...EMPTY_SNOW360_OUTFIT, character: normalizeWardrobeCharacter(saved.character) };
     for (const slot of WARDROBE_SLOTS) result[slot] = normalized(saved[slot], slot);
+    result.colours = normalizedColours(saved.colours);
     // An item saved in a sibling slot of a layered category (socks saved as "legs" before
     // Legwear was split into layers) moves to its own slot when that one is empty.
     for (const slot of WARDROBE_SLOTS) {
@@ -38,7 +49,7 @@ export function readSnow360Outfit(storage) {
 
 /**
  * Accepts the original V4 top string OR a partial record of outfit slots
- * (and optionally `character`). Keeps every other saved value intact.
+ * (and optionally `character` and `colours`). Keeps every other saved value intact.
  */
 export function writeSnow360Outfit(storage, change) {
   const existing = readSnow360Outfit(storage);
@@ -52,6 +63,7 @@ export function writeSnow360Outfit(storage, change) {
       outfit[slot] = normalized(updates[slot], slot);
     }
   }
+  if (Object.prototype.hasOwnProperty.call(updates, "colours")) outfit.colours = normalizedColours(updates.colours);
   storage?.setItem(SNOW360_OUTFIT_KEY, JSON.stringify(outfit));
   return outfit;
 }

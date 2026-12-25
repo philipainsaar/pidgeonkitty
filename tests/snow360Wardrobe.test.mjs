@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, WARDROBE_NODE_NAMES, resolveWardrobe,
-  wardrobeWearFor, isWardrobeItemAvailable, findWardrobeItem, WARDROBE_SLOTS, findWardrobeCategory,
+  wardrobeWearFor, isWardrobeItemAvailable, findWardrobeItem, WARDROBE_SLOTS, findWardrobeCategory, WARDROBE_THICK_CLOTHES,
 } from "../components/snow360WardrobeCatalog.js";
 import {
   readSnow360Outfit, writeSnow360Outfit, SNOW360_OUTFIT_KEY, EMPTY_SNOW360_OUTFIT,
@@ -70,12 +70,12 @@ test("per-character and url wear forms resolve", () => {
 
 test("character and outfit persist; invalid values are dropped; V4 top-only writes still work", () => {
   const storage = memory();
-  writeSnow360Outfit(storage, { character: "alien-bear", top: "rainbow-jacket", shoes: "nope", hat: "star-beanie" });
+  writeSnow360Outfit(storage, { character: "alien-bear", top: "rainbow-jacket", shoes: "nope", hat: "hat-of-long-ago" });
   let saved = readSnow360Outfit(storage);
   assert.equal(saved.character, "alien-bear");
   assert.equal(saved.top, "rainbow-jacket");
   assert.equal(saved.shoes, null, "unknown item");
-  assert.equal(saved.hat, null, "concept item is not wearable");
+  assert.equal(saved.hat, null, "an item the catalog no longer has");
   writeSnow360Outfit(storage, "panda-jacket");
   saved = readSnow360Outfit(storage);
   assert.equal(saved.top, "panda-jacket");
@@ -113,7 +113,7 @@ test("Cherry Chalet: suit covers top/bottom/skirt, boots tuck it, per-head balac
   assert.equal(resolveWardrobe({ suit: "cherry-chalet-suit" }, "alien-cat").morphs.BootsOn_Tuck, 0);
 });
 
-const LEGWEAR = { legs: ["pastel-leggings", "fishnet-tights"], socks: ["knit-socks"], legwarmers: ["leg-warmers"] };
+const LEGWEAR = { legs: ["pastel-leggings", "strawberry-leggings", "fishnet-tights"], socks: ["knit-socks"], legwarmers: ["leg-warmers"] };
 const legwearUrls = (urls) => urls.filter(url => /leggings|fishnet|socks|warmers/.test(url)).sort();
 
 /** targetNames of the one mesh in a GLB written by tools/legwear/build_legwear.py */
@@ -156,14 +156,14 @@ test("the Starry Plush Shorts sink tights and socks under them and lift the warm
     assert.equal(morphs.OverShorts_Fit, 0, JSON.stringify(outfit));
   }
   for (const c of ["cat", "bear", "penguin"]) {
-    for (const id of ["pastel-leggings", "fishnet-tights", "knit-socks"]) {
+    for (const id of ["pastel-leggings", "strawberry-leggings", "fishnet-tights", "knit-socks"]) {
       assert.ok(glbTargetNames(`/models/${id}-${c}.glb`).includes("UnderShorts_Fit"), `${id}-${c}`);
     }
     assert.ok(glbTargetNames(`/models/leg-warmers-${c}.glb`).includes("OverShorts_Fit"), `leg-warmers-${c}`);
   }
   // Socks on the penguin's feet follow its Feet_Tuck into boots; leggings, net and warmers leave the feet bare.
   assert.ok(glbTargetNames("/models/knit-socks-penguin.glb").includes("Feet_Tuck"));
-  for (const id of ["pastel-leggings", "fishnet-tights", "leg-warmers"]) {
+  for (const id of ["pastel-leggings", "strawberry-leggings", "fishnet-tights", "leg-warmers"]) {
     assert.ok(!glbTargetNames(`/models/${id}-penguin.glb`).includes("Feet_Tuck"), id);
   }
 });
@@ -189,7 +189,7 @@ test("tights reach the skirts' waistband; the snow pants tuck their top in, tops
   }
   assert.equal(resolveWardrobe({ bottom: "rainbow-pants", suit: "candy-onesie" }, "alien-cat").morphs.UnderSnowPants_Fit, 0);
   assert.equal(resolveWardrobe({ skirt: "pastel-tutu" }, "alien-cat").morphs.UnderSnowPants_Fit, 0);
-  for (const c of ["cat", "bear", "penguin"]) for (const id of ["pastel-leggings", "fishnet-tights"]) {
+  for (const c of ["cat", "bear", "penguin"]) for (const id of ["pastel-leggings", "strawberry-leggings", "fishnet-tights"]) {
     const names = glbTargetNames(`/models/${id}-${c}.glb`);
     assert.ok(names.includes("UnderSnowPants_Fit") && names.includes("UnderShorts_Fit"), `${id}-${c}`);
   }
@@ -486,4 +486,41 @@ test("crusader: cape, belt, skirt, arm guards, leg guards and boots are one GLB 
     assert.ok(fs.existsSync(new URL(`../public/models/${id}.glb`, import.meta.url)), id);
     assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
   }
+});
+
+const NEW_LOOKS = { top: "star-fleece", shoes: "snow-sneakers", hat: "star-beanie", suit: "snow-suit", scarf: "frost-scarf", bag: "heart-backpack", belt: "star-bow" };
+
+test("Starlight and Cloud sets: one GLB each for all characters, small files, soft fluff", () => {
+  for (const { id: character } of WARDROBE_CHARACTERS) {
+    const starlight = resolveWardrobe({ top: "star-fleece", hat: "star-beanie", shoes: "snow-sneakers", belt: "star-bow", scarf: "frost-scarf" }, character);
+    assert.deepEqual([...starlight.urls].sort(), ["frost-scarf", "snow-sneakers", "star-beanie", "star-bow", "star-fleece"].map((id) => `/models/${id}.glb`), character);
+    assert.equal(starlight.morphs.Feet_Tuck, 1, character);
+    const cloud = resolveWardrobe({ suit: "snow-suit", top: "base-tee", hat: "cloud-earflap", bag: "heart-backpack" }, character);
+    assert.deepEqual([...cloud.urls].sort(), ["cloud-earflap", "heart-backpack", "snow-suit"].map((id) => `/models/${id}.glb`), character);
+    assert.equal(cloud.nodes.size, 0, "the suit covers the tee");
+  }
+  for (const id of [...Object.values(NEW_LOOKS), "cloud-earflap"]) {
+    const file = new URL(`../public/models/${id}.glb`, import.meta.url), bytes = fs.readFileSync(file);
+    assert.ok(bytes.length < 1.2e6, `${id} is ${bytes.length} bytes`);
+    const { materials } = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
+    for (const { name, extras } of materials) if (extras?.fur) {
+      assert.ok(extras.fur.shells <= 16 && extras.fur.length < 0.06 && extras.fur.density > 0, `${id} ${name}`);
+    }
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+  }
+});
+
+test("backpack, bow and knit scarf lie on thick clothes, wings and each other instead of sinking in", () => {
+  for (const [slot, id] of Object.keys(WARDROBE_THICK_CLOTHES).map((key) => key.split(":"))) assert.ok(findWardrobeItem(slot, id), `${slot}:${id}`);
+  const room = (outfit) => { const { BulkyOn_Fit, CollarOn_Fit, BackOn_Fit, BackpackOn_Fit } = resolveWardrobe(outfit, "alien-cat").morphs; return [BulkyOn_Fit, CollarOn_Fit, BackOn_Fit, BackpackOn_Fit]; };
+  assert.deepEqual(room({}), [0, 0, 0, 0]);
+  assert.deepEqual(room({ top: "base-tee" }), [0, 0, 0, 0]);
+  assert.deepEqual(room({ top: "rainbow-jacket", bag: "heart-backpack" }), [1.2, 1, 0, 1]);
+  assert.deepEqual(room({ wings: "festive-demon-wings", belt: "star-bow" }), [0, 0, 1, 0]);
+  assert.equal(room({ suit: "candy-onesie", top: "rainbow-jacket" })[0], 1.3, "a jacket hidden by a suit does not count");
+  assert.deepEqual(glbTargetNames("/models/heart-backpack.glb"), ["ShirtOn_Fit", "BulkyOn_Fit"]);
+  assert.deepEqual(glbTargetNames("/models/star-bow.glb"), ["ShirtOn_Fit", "SnowPantsOn_Fit", "ShortsOn_Fit", "BulkyOn_Fit", "BackOn_Fit", "BackpackOn_Fit"]);
+  assert.deepEqual(glbTargetNames("/models/frost-scarf.glb"), ["CollarOn_Fit"]);
+  assert.deepEqual(glbTargetNames("/models/star-fleece.glb"), ["PantsOn_Fit"]);
+  assert.deepEqual(glbTargetNames("/models/snow-suit.glb"), ["BootsOn_Tuck"]);
 });

@@ -4,13 +4,14 @@ import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import { attachHeldItem } from "./snow360HeldItem.js";
+import { paintItem } from "./snow360Colours.js";
 
 /**
  * Puts one held item (catalog wear { held: url }) in the character's right paw.
  * Mount it after the component that runs the character's AnimationMixer (e.g. inside
  * Snow360SkinnedWardrobe), so useFrame here runs after the pose for this frame is set.
  */
-export default function Snow360HeldItem({ character, url }) {
+export default function Snow360HeldItem({ character, url, itemId, hue = null }) {
   const { scene } = useGLTF(url);
   const heldRef = useRef(null);
 
@@ -25,6 +26,13 @@ export default function Snow360HeldItem({ character, url }) {
       if (heldRef.current === held) heldRef.current = null;
     };
   }, [character, scene]);
+
+  // The chosen colour; `null` is how the item always looked.
+  useEffect(() => {
+    const meshes = [];
+    heldRef.current?.object.traverse((object) => { if (object.isMesh) meshes.push(object); });
+    paintItem(meshes, itemId, hue);
+  }, [character, scene, itemId, hue]);
 
   useFrame((_, delta) => {
     heldRef.current?.update(delta);

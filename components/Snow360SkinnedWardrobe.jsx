@@ -3,7 +3,7 @@
 import { Suspense, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { resolveWardrobe } from "./snow360WardrobeCatalog";
+import { resolveWardrobe, wardrobeFitIds } from "./snow360WardrobeCatalog";
 import Snow360HeldItem from "./Snow360HeldItem.jsx";
 import { fitSnow360Outfit, wearSnow360Outfit } from "./snow360Dressing.js";
 
@@ -86,7 +86,9 @@ export default function Snow360SkinnedWardrobe({ character, characterId = "alien
   const files = filesOf(resolved);
   for (const url of files) useGLTF.preload(url); // all at once, not one after the other
   const scenes = files.map((url) => useGLTF(url).scene);
-  const garments = useMemo(() => files.map((url, i) => ({ url, scene: scenes[i] })), [resolved, scenes.map((scene) => scene.uuid).join()]);
+  const ids = useMemo(() => wardrobeFitIds(outfit, characterId), [outfit, characterId]);
+  const itemOf = (url) => ids.get(url)?.split("__")[1];
+  const garments = useMemo(() => files.map((url, i) => ({ url, scene: scenes[i], item: itemOf(url) })), [resolved, scenes.map((scene) => scene.uuid).join()]);
   const fit = use(table);
   const fitted = fitSnow360Outfit(character, { characterId, outfit, resolved, garments, fit });
   const dressed = use(fitted.first);
@@ -99,12 +101,14 @@ export default function Snow360SkinnedWardrobe({ character, characterId = "alien
     worn.current = wearing;
     return () => { worn.current = null; wearing.takeOff(); };
   }, [character, dressed]); // `resolved` and `garments` change together with `dressed`
+  // A new colour changes nothing else: no new fit, nothing is put on again.
+  useLayoutEffect(() => { worn.current?.paint(outfit.colours); }, [character, dressed, outfit.colours]);
   useEffect(() => setLate(true), []);
 
   return (
     <Suspense fallback={null}>
       {late && <SwingingParts worn={worn} />}
-      {late && resolved.helds.map((url) => <Snow360HeldItem key={url} character={character} url={url} />)}
+      {late && resolved.helds.map((url) => <Snow360HeldItem key={url} character={character} url={url} itemId={itemOf(url)} hue={outfit.colours?.[itemOf(url)]} />)}
     </Suspense>
   );
 }

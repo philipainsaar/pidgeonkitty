@@ -6,7 +6,8 @@
 //     -> public/models/friends/<picture>-<hash>.webp  pictures, shared by all files that use them
 //
 // Shapes, weights and pictures are copied byte for byte. Only the skin pictures of a body are made smaller
-// when they are larger than BODY_PICTURE. Left out: pieces and moves nobody uses, notes from Blender.
+// when they are larger than BODY_PICTURE. Left out: pieces and moves nobody uses, notes from Blender, and the
+// baked shadows of the pieces in WRONG_SHADOWS, which do not match their shape and made dark smudges on white fur.
 // Run it again after changing a wardrobe file; tests/snow360FriendFiles.test.mjs fails when they do not match.
 //
 //   --out <folder>   write somewhere else, to compare first
@@ -16,6 +17,7 @@ import { createHash } from "node:crypto";
 import * as THREE from "three";
 import sharp from "sharp"; // comes with Next.js
 import { CHARACTERS, REPO, fromRepo, local, openGlb } from "./control_rig/glb.mjs";
+import { WRONG_SHADOWS } from "./control_rig/shapes.mjs";
 
 const { WARDROBE_CATEGORIES } = await fromRepo("components/snow360WardrobeCatalog.js");
 const { friendFile, pieceFile } = await fromRepo("components/snow360FriendFiles.js");
@@ -96,6 +98,11 @@ function keepOnly(g, wanted) {
   for (const use of uses) use.index = texture(use.index);
   const image = shorten("images", new Set((g.textures || []).map((one) => imageOf(one).source)));
   for (const one of g.textures || []) imageOf(one).source = image(imageOf(one).source);
+}
+
+/** Leaves out baked shadows that do not match the shape. */
+function dropWrongShadows(g) {
+  for (const material of g.materials) if (WRONG_SHADOWS.test(material.name)) delete material.occlusionTexture;
 }
 
 /** Drops what the game never reads: unused picture coordinates and colours, and notes from Blender. */
@@ -198,6 +205,7 @@ for (const friend of CHARACTERS) {
   async function write(url, wanted, { largest = Infinity, extras } = {}) {
     const f = open();
     keepOnly(f.g, wanted);
+    dropWrongShadows(f.g);
     tidy(f.g);
     await takeOutPictures(f, largest);
     f.g.asset.extras = { snow360Source: stamp };
