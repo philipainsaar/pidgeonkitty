@@ -50,6 +50,7 @@ For an item that is in the catalog, put its new fit into the game afterwards:
 | `snow360Dressing.js` | puts an outfit on. The fit is worked out in the background (`snow360FitWorker.js`, `snow360OutfitFit.js`); the old outfit stays on until then. Very detailed clothes appear in a simple version first |
 | `snow360LegField.js`, `snow360ClothesFit.js`, `snow360PoseShapes.js` | the rules themselves. The preview and the checks use the same files |
 | `snow360PoseLayers.js` | arms join in less where clothes or a held item need it |
+| `snow360MetalShine.js` | silver and gold on clothes and held items reflect a small painted sky, so they shine |
 | `snow360AntennaSpring.js` | bouncy antennae: they nod on a landing, lag in a turn and stay quiet on bumpy snow. Settings at the top of the file |
 | `snow360FriendMoments.js` | which move comes when: waves on the welcome screen, a twirl for a new piece, a giggle after saving, a yawn after 40 quiet seconds, a cheer after a great run. Also what counts as a great run |
 | `snow360FinishCamera.js`, `app/snow360-finish.css` | the friend beside the results |
@@ -58,7 +59,7 @@ For an item that is in the catalog, put its new fit into the game afterwards:
 
     node tools/character/split_friends.mjs
 
-A test fails when the small files do not match the big ones. Shapes, weights and clothes pictures are exact copies; only the skin pictures of the cat and bear are smaller (2048 instead of 4096 pixels).
+A test fails when the small files do not match the big ones. Shapes, weights and clothes pictures are exact copies; only the skin pictures of the cat and bear are smaller (2048 instead of 4096 pixels), and the snow pants and boots leave out their baked shadows.
 
 PidgeonKitty keeps its own moves and results screen.
 
@@ -150,6 +151,15 @@ What the check does not cover: the balloon on its string, the live antenna swing
 - `components/snow64ModelConfig.js`: four models that do not exist yet (rock, course marker, explosion shard and burst) are set to `null`, so the game no longer asks for them. To add one, put its path back.
 - `components/Snow360StartupLoader.jsx` and `Snow64Welcome.jsx`: the loading screen drew itself again for every file that loaded, which sometimes gave the error "Maximum update depth exceeded".
 - `components/CharacterViewer.jsx`: the "Loading character" label sat inside the 3D scene and could be removed twice, which gave an error on `/character`.
+
+**From picture sheet 19** (`art/wardrobe_sheets/`), made with `node tools/wardrobe/repair_close_ups.mjs`. It starts from the files in `originals/close_ups/`; to undo one, copy it back to `public/models/`, then fit and publish it again.
+
+- `icecream-hoodie-*.glb`: the picture held only the chocolate spots, so the fleece was black. It is cream now, like the hood.
+- `rose-ribbon-leggings.glb`: one leg was folded over and lower. Both legs and the waist are new: the shape of the Pastel Leggings with this item's own pattern, lace and pearl roses.
+- `scarlet-rose-boots.glb`: the boot's torn upper edge stuck out of the pink cuffs. It now ends inside the cuff.
+- `demonette-princess-hair-*.glb`: a hidden inner layer went through the chest and came out in front. It is cut out.
+- `cherry-chalet-boots.glb`, and the Rainbow and Panda snow pants and boots: baked shadows that do not match the shape made dark smudges on the white fur, so they are left out. For the snow pants and boots `split_friends.mjs` does this (`WRONG_SHADOWS` in `shapes.mjs`); the big wardrobe files still have them.
+- Silver and gold on all clothes and held items were black, because the game has nothing for metal to reflect. `components/snow360MetalShine.js` gives them a small painted sky. Its colours are at the top of that file. Cloth is not changed by it.
 
 Shape, pictures and movement of the items are otherwise unchanged. To look for such faults again:
 

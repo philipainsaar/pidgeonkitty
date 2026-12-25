@@ -18,6 +18,7 @@
  * every frame AFTER the AnimationMixer update, and held.dispose() when unequipped.
  */
 import * as THREE from "three";
+import { withMetalShine } from "./snow360MetalShine.js";
 
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
@@ -194,7 +195,7 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
 
   const item = found.root.clone(true);
   item.traverse((o) => {
-    if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; }
+    if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; o.material = withMetalShine(o.material); }
   });
   // Item bounds around the grip (item space), for the arm lift.
   item.position.set(0, 0, 0); item.quaternion.identity(); item.scale.set(1, 1, 1);

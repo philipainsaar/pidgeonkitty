@@ -86,6 +86,22 @@ export const WARDROBE_MORPH_DEFAULTS = Object.freeze({ BootsOn_Tuck: 0, Feet_Tuc
  */
 export const WARDROBE_LEGWEAR_FIT_MORPHS = Object.freeze({});
 
+/**
+ * How much more room thick clothes need (slot:id -> [over chest and waist, round the neck, on the back]; 1 = about 4 cm),
+ * on top of their ShirtOn_Fit. The Heart Backpack and the Star Bow follow the first number (BulkyOn_Fit), the Frost Knit
+ * Scarf the second (CollarOn_Fit), the bow also the third (BackOn_Fit), so straps, sash and loops lie on puffy jackets,
+ * fluffy collars and wings instead of sinking in.
+ */
+export const WARDROBE_THICK_CLOTHES = Object.freeze({
+  "top:star-fleece": [0.2, 1], "suit:snow-suit": [0.2, 1],
+  "top:rainbow-jacket": [1.2, 1], "top:panda-jacket": [1.2, 1], "top:biker-jacket": [0.3, 1], "top:candy-vest": [0.9, 0.5],
+  "top:strawberry-hoodie": [0.5, 1.4], "top:rainbow-hoodie": [1.2, 1.8], "top:icecream-hoodie": [0.5, 1.4], "top:halloween-hoodie": [0.3, 1.4], "top:leopard-hoodie": [0.3, 0.7],
+  "top:strawberry-dress-top": [0.5, 0.8], "top:cherry-bow-bolero": [0.4, 0.8], "top:cherry-cardigan": [0.2, 0.6], "top:puffbeard-coat": [0.2, 0.6],
+  "suit:candy-onesie": [1.3, 1], "suit:cherry-chalet-suit": [1.1, 0.8], "suit:starfall-overalls": [1.4, 0.5], "suit:pastel-sailor": [1, 0.6], "suit:titan-suit": [0.9, 0.5],
+  "suit:pearl-tide-dress": [1, 1], "suit:nautical-doll-dress": [0.8, 0], "suit:lily-pond-dress": [0.5, 0.4], "suit:sakura-kimono": [1.6, 0.6], "suit:crimson-blossom-kimono-dress": [1.2, 0.4],
+  "wings:festive-demon-wings": [0, 0, 1], "wings:demonette-princess-wings": [0, 0, 1],
+});
+
 export const WARDROBE_EXCLUSIVE_MORPHS = Object.freeze([
   Object.freeze(["ShirtOn_Fit", "SnowPantsOn_Fit", "ShortsOn_Fit"]),
 ]);
@@ -201,7 +217,8 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       // Long puffer jackets cover the hips, so a skirt is hidden while one is worn.
       piece("rainbow-jacket", "Rainbow Puffer Jacket", ["Rainbow_Jacket", "Rainbow_ZipperTab"], { hides: ["skirt"] }),
       piece("panda-jacket", "Panda Jacket", ["Panda_Jacket", "Panda_ZipperTab"], { hides: ["skirt"] }),
-      concept("star-fleece", "Starlight Fleece"),
+      // Starlight set and Cloud set (tools/wardrobe/new_looks.mjs): one GLB each for all characters; their fluff is grown by the game (snow360GarmentFur.js).
+      garment("star-fleece", "Starlight Fleece", { morphs: { ShirtOn_Fit: 1 } }),
     ],
   },
   {
@@ -264,6 +281,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
     items: [
       none("Bare legs"),
       fittedGarment("pastel-leggings", "Pastel Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
+      fittedGarment("strawberry-leggings", "Strawberry Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("fishnet-tights", "Net Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       // One GLB for all characters; Feet_Tuck keeps the penguin's flipper feet inside.
       garment("rose-ribbon-leggings", "Rose Ribbon Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over", morphs: { Feet_Tuck: 1 } }),
@@ -305,7 +323,8 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("crusader-boots", "Crusader Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 } }),
       fittedGarment("candy-bead-sandals", "Candy Bead Platform Sandals", { morphs: { Feet_Tuck: 1 }, lift: 0.05 }),
       fittedGarment("puffbeard-boots", "Puffbeard Pirate Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"] }),
-      concept("snow-sneakers", "Snow Sneakers"),
+      // Low fluffy sneakers on snow-puff soles, built round the real feet (one file for all characters).
+      garment("snow-sneakers", "Snow Sneakers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.012 }),
     ],
   },
   {
@@ -352,8 +371,9 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       fittedGarment("bow-diadem", "Bow Star Diadem"),
       fittedGarment("flower-hairpin", "Flower Hair Ornament"),
       fittedGarment("puffbeard-hat", "Captain Puffbeard Hat"),
-      concept("star-beanie", "Star Beanie"),
-      concept("cloud-earflap", "Cloud Earflaps"),
+      // Roomy enough for every head; all ears and the antennae stay out.
+      garment("star-beanie", "Star Beanie"),
+      garment("cloud-earflap", "Cloud Earflaps"),
     ],
   },
   {
@@ -377,7 +397,8 @@ export const WARDROBE_CATEGORIES = Object.freeze([
     icon: `${P}candy-onesie.png`,
     items: [
       none("No suit"),
-      concept("snow-suit", "Star Snowsuit"),
+      // Padded one-piece; boots tuck its leg ends in (BootsOn_Tuck), backpack and bow sit over it like over a tee.
+      garment("snow-suit", "Star Snowsuit", { morphs: { ShirtOn_Fit: 1 }, hides: ["top", "bottom", "skirt"] }),
       // One-piece garment GLB on the shared rig; covers tops, bottoms and skirts.
       // Boots set BootsOn_Tuck, which also tucks its leg cuffs in.
       {
@@ -435,7 +456,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("crusader-cape", "Crusader Heart Cape"),
       // Plush white V-neck fur collar from the Raven Gown set (one GLB for all characters).
       garment("raven-gown-fur-collar", "Raven Gown Fur Collar"),
-      concept("frost-scarf", "Frost Knit Scarf"),
+      garment("frost-scarf", "Frost Knit Scarf"),
     ],
   },
   {
@@ -477,8 +498,10 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("demonette-princess-wings", "Demonette Princess Bat Wings", { slot: "wings", note: "Wings layer · worn with everything else in Extras" }),
       garment("star-glasses", "Star Glasses"),
       garment("heart-glasses", "Heart Glass Glasses"),
-      concept("heart-backpack", "Heart Backpack"),
-      concept("star-bow", "Star Bow"),
+      // On the back: a puffy heart with cloud wings, and a satin bow with a sash round the waist.
+      // Worn together, the bow's knot and star make room for the heart (BackpackOn_Fit).
+      garment("heart-backpack", "Heart Backpack", { slot: "bag", morphs: { BackpackOn_Fit: 1 }, note: "Bag layer · worn with everything else in Extras" }),
+      garment("star-bow", "Star Bow", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
     ],
   },
   {
@@ -573,7 +596,7 @@ export const WARDROBE_NODE_NAMES = Object.freeze([...new Set(
 export const WARDROBE_MORPH_NAMES = Object.freeze([...new Set([
   ...Object.keys(WARDROBE_MORPH_DEFAULTS),
   ...WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => Object.keys(item.morphs || {}))),
-  ...Object.values(WARDROBE_LEGWEAR_FIT_MORPHS).flatMap(Object.keys),
+  ...Object.values(WARDROBE_LEGWEAR_FIT_MORPHS).flatMap(Object.keys), "BulkyOn_Fit", "CollarOn_Fit", "BackOn_Fit",
 ])]);
 
 /** Default morph values, then each worn item's morphs, then the exclusive groups resolved. */
@@ -581,6 +604,10 @@ function fitMorphs(worn) {
   const morphs = Object.fromEntries(WARDROBE_MORPH_NAMES.map(name => [name, WARDROBE_MORPH_DEFAULTS[name] ?? 0]));
   for (const { slot, item } of worn) {
     Object.assign(morphs, item.morphs || {}, WARDROBE_LEGWEAR_FIT_MORPHS[`${slot}:${item.id}`] || {});
+    const [body = 0, neck = 0, back = 0] = WARDROBE_THICK_CLOTHES[`${slot}:${item.id}`] || [];
+    morphs.BulkyOn_Fit = Math.max(morphs.BulkyOn_Fit, body);
+    morphs.CollarOn_Fit = Math.max(morphs.CollarOn_Fit, neck);
+    morphs.BackOn_Fit = Math.max(morphs.BackOn_Fit, back);
   }
   for (const group of WARDROBE_EXCLUSIVE_MORPHS) {
     const winner = group.find(name => morphs[name]);

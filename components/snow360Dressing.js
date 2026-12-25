@@ -14,6 +14,8 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { rememberRestPose } from "./snow360HeldItem.js";
 import { createFurShells } from "./snow360GarmentFur.js";
 import { createSway, createSwayBones, isSwayBone } from "./snow360HairSway.js";
+import { paintItem } from "./snow360Colours.js";
+import { withMetalShine } from "./snow360MetalShine.js";
 import { createSnow360Moves, movesInfo } from "./snow360Moves.js";
 import { readIdleArms, setArmEase } from "./snow360PoseLayers.js";
 import { poseShape } from "./snow360PoseShapes.js";
@@ -353,17 +355,23 @@ function wholeSkeleton(source, { info, bones }, swaying) {
   return new Skeleton(list, inverses);
 }
 
-function facing(material, inward) {
+function facing(source, inward) {
+  const material = withMetalShine(source);
   if (!inward) return material;
   if (!inside.has(material)) {
     const copy = material.clone();
+    copy.onBeforeCompile = material.onBeforeCompile; // clone() leaves these two out
+    copy.customProgramCacheKey = material.customProgramCacheKey;
     copy.side = DoubleSide;
     inside.set(material, copy);
   }
   return inside.get(material);
 }
 
-/** Puts a fitted outfit on. Returns { sways, takeOff }. */
+/**
+ * Puts a fitted outfit on. garments: [{ url, scene, item }]. Returns { sways, paint, takeOff };
+ * paint({ itemId: hue }) shows each item in its chosen colour, the others as they always were.
+ */
 export function wearSnow360Outfit(character, entry, dressed, garments) {
   const origin = origins.get(character);
   let worn = true;
@@ -388,7 +396,8 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
   const pieces = [];
   const skeletons = [];
   const sways = [];
-  for (const { url, scene } of garments) {
+  const items = new Map(); // item id -> its meshes, with their fluff
+  for (const { url, scene, item } of garments) {
     const meshes = skinnedIn(scene).filter((mesh) => dressed.pieces.has(mesh));
     if (!meshes.length) continue;
     scene.updateMatrixWorld(true);
@@ -396,6 +405,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     const swaying = createSwayBones(meshes.map((mesh) => mesh.skeleton), origin.bones);
     const group = new Group();
     group.name = `SNOW360_Garment_${url}`;
+    items.set(item, group.children);
     for (const source of meshes) {
       const piece = dressed.pieces.get(source);
       const { shapes, inward } = piece;
@@ -434,6 +444,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
 
   return {
     sways,
+    paint(colours) { for (const [item, meshes] of items) paintItem(meshes, item, colours?.[item]); },
     takeOff() {
       worn = false;
       if (character.userData.snow360Pieces === pieces) character.userData.snow360Pieces = null;

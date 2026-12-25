@@ -5,6 +5,7 @@ import {
   WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, isWardrobeItemAvailable, wardrobeCategorySlots, wardrobeItemSlot,
 } from "./snow360WardrobeCatalog";
 import { EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
+import { HUE_BAR, canColour, hueTone, ownHue } from "./snow360Colours";
 
 const MOTIONS = [
   "Idle_Breathe", "Wave_Hello", "Blink_Natural", "HeadTilt_Curious",
@@ -33,6 +34,7 @@ export default function Snow360StyleStudioPanel({
   const [categoryId, setCategoryId] = useState(null);
   const [slide, setSlide] = useState(0);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [colouring, setColouring] = useState(0); // above 0 while a finger is on the colour bar
   const orbitRef = useRef(null);
   const orbitPointer = useRef(null);
   const blockOrbitClick = useRef(false);
@@ -53,6 +55,8 @@ export default function Snow360StyleStudioPanel({
     : outfit?.[wardrobeItemSlot(category, item)] === item.id);
   const currentAvailable = isWardrobeItemAvailable(current, character);
   const currentSelected = isSelected(current);
+  const currentHue = outfit?.colours?.[current?.id] ?? null; // null is "Standard"
+  const showColours = !!current?.ready && currentAvailable && canColour(current.id);
   const firstSelected = category ? Math.max(0, category.items.findIndex(isSelected)) : 0;
   const twoPi = Math.PI * 2;
 
@@ -193,6 +197,25 @@ export default function Snow360StyleStudioPanel({
     // In a layered category the selected item's button takes just that layer off.
     setOutfit?.(values => ({...values, [slot]: layered && values[slot] === current.id ? null : current.id}));
   };
+  // Moving the bar also puts the item on, so the new colour shows at once.
+  const chooseColour = hue => {
+    if (!showColours) return;
+    const slot = wardrobeItemSlot(category, current);
+    setOutfit?.(values => ({...values, [slot]: current.id, colours: {...values.colours, [current.id]: hue}}));
+  };
+  useEffect(() => {
+    if (!colouring) return undefined;
+    // Let go anywhere: the card comes back after a last look at the colour.
+    let timer;
+    const letGo = () => { timer = setTimeout(() => setColouring(0), 700); };
+    const names = ["pointerup", "pointercancel", "blur"];
+    for (const name of names) window.addEventListener(name, letGo, { once: true });
+    return () => { clearTimeout(timer); for (const name of names) window.removeEventListener(name, letGo); };
+  }, [colouring]);
+  const chooseStandard = () => setOutfit?.(values => {
+    const {[current.id]: _, ...colours} = values.colours || {};
+    return {...values, colours};
+  });
   const chooseCharacter = id => setOutfit?.(values => ({...values, character: id}));
   // Welcome writes the outfit (character + every slot) to localStorage.
   const save = () => onSave?.();
@@ -250,7 +273,7 @@ export default function Snow360StyleStudioPanel({
       .s360-v5-gallery::-webkit-scrollbar{display:none}
       .s360-v5-card{flex:0 0 238px;max-width:74vw;min-width:0;height:clamp(230px,34dvh,320px);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;scroll-snap-align:center;scroll-snap-stop:always;overflow:visible;border-radius:27px;border:2px solid transparent;background:transparent;box-shadow:none;padding:12px;position:relative;user-select:none;-webkit-user-select:none;text-shadow:0 1px 5px white,0 1px 11px white}
       .s360-v5-card.active{border-color:#fff9;box-shadow:0 0 25px #f6c0e24d;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
-      .s360-v5-card .s360-v5-art{width:100%;height:73%;display:grid;place-items:center;background:radial-gradient(ellipse,#ffffffb8,transparent 74%);pointer-events:none}
+      .s360-v5-card .s360-v5-art{width:100%;height:73%;display:grid;grid-template-rows:minmax(0,1fr);place-items:center;background:radial-gradient(ellipse,#ffffffb8,transparent 74%);pointer-events:none}
       .s360-v5-card img{width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 9px 8px #ab91b52f)}
       .s360-v5-card strong{font-size:15px;margin-top:5px;text-align:center}
       .s360-v5-card small{font-size:11px;color:#735b8a;margin-top:3px;text-align:center;text-shadow:0 1px 5px white,0 0 11px white}
@@ -264,12 +287,28 @@ export default function Snow360StyleStudioPanel({
       .s360-v5-arrow:disabled{opacity:.35;cursor:default}
       .s360-v5-equip{min-width:188px;border:2px solid white;border-radius:999px;background:linear-gradient(115deg,#fbc9e8,#e8d9ff,#caeeff);color:#784c80;font-size:14px;font-weight:900;min-height:49px;padding:9px 23px;cursor:pointer;box-shadow:0 5px 14px #d5abd446}
       .s360-v5-equip:disabled{background:#f0eefa;color:#9b90a8;box-shadow:none;cursor:not-allowed}
-      .s360-v5-popup-foot{font-size:11px;color:#725989;text-align:center;padding:8px 15px 0;min-height:25px;text-shadow:0 1px 5px #fff,0 0 9px #fff}
+      /* Standard, or any colour from the rainbow bar. */
+      .s360-v5-colours{display:flex;align-items:center;justify-content:center;gap:10px;width:min(340px,calc(100% - 34px));height:40px;margin:9px auto 0}
+      .s360-v5-standard{flex:0 0 auto;min-height:36px;padding:6px 14px;border-radius:999px;border:2px solid #fff;background:#ffffffc9;color:#80659a;font-size:12px;font-weight:900;cursor:pointer;box-shadow:0 3px 9px #b28fc62e}
+      .s360-v5-standard[aria-pressed=true]{background:#ffe3f2;border-color:#f291cb;color:#96507f}
+      .s360-v5-hue{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:36px;margin:0;background:transparent;cursor:pointer;touch-action:none}
+      .s360-v5-hue::-webkit-slider-runnable-track{height:18px;border-radius:999px;border:2px solid #fff;background:var(--hues);box-shadow:0 3px 9px #b28fc64a}
+      .s360-v5-hue::-moz-range-track{height:14px;border-radius:999px;border:2px solid #fff;background:var(--hues);box-shadow:0 3px 9px #b28fc64a}
+      .s360-v5-hue::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:28px;height:28px;margin-top:-7px;border-radius:50%;border:4px solid #fff;background:var(--hue);box-shadow:0 2px 8px #6d4a7c70}
+      .s360-v5-hue::-moz-range-thumb{width:20px;height:20px;border-radius:50%;border:4px solid #fff;background:var(--hue);box-shadow:0 2px 8px #6d4a7c70}
+      .s360-v5-hue.is-standard::-webkit-slider-thumb{opacity:.45}
+      .s360-v5-hue.is-standard::-moz-range-thumb{opacity:.45}
+      .s360-v5-hue:focus-visible{outline:3px solid #ac7ce2;outline-offset:1px;border-radius:999px}
+      .s360-v5-popuphead,.s360-v5-gallery,.s360-v5-dots{transition:opacity .25s ease}
+      .s360-v5-card .s360-v5-dye{position:absolute;top:10px;left:10px;width:22px;height:22px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 7px #6d4a7c55}
+      .s360-v5-popup-foot{display:grid;place-items:center;font-size:11px;color:#725989;text-align:center;padding:0 15px;height:40px;margin-top:9px;text-shadow:0 1px 5px #fff,0 0 9px #fff}
       @keyframes s360V5Fade{from{opacity:0}to{opacity:1}}
       @keyframes s360V5Pop{from{opacity:0;transform:translateY(15px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
       @media(max-width:1000px){
         .s360-v5-screen{align-items:flex-end;justify-content:center;padding:12px 12px max(20px,env(safe-area-inset-bottom))}
         .s360-v5-popup{width:min(740px,100%);max-height:min(62dvh,600px)}
+        /* Here the cards are in front of the friend: out of the way while a colour is chosen. */
+        .s360-v5-popup.is-colouring .s360-v5-popuphead,.s360-v5-popup.is-colouring .s360-v5-gallery,.s360-v5-popup.is-colouring .s360-v5-dots{opacity:0}
       }
       @media(max-width:900px){
         .s360-v5-orbit{left:50%;width:min(760px,94vw);min-width:0;height:clamp(164px,23vh,234px)}
@@ -300,6 +339,11 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-gallery-controls{gap:7px}
         .s360-v5-tools{top:58px;max-height:68dvh;padding:14px}
       }
+      /* Small phones, or a browser with its bars showing: everything fits without scrolling. */
+      @media(max-width:620px) and (max-height:805px){
+        .s360-v5-popup{max-height:66dvh}
+        .s360-v5-card{height:clamp(168px,30dvh,230px)}
+      }
       @media(max-height:650px) and (orientation:landscape){
         .s360-v5-orbit{height:138px;width:min(600px,69vw);left:48%}
         .s360-v5-orb{width:66px;height:66px}
@@ -308,6 +352,17 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-gallery{padding-top:6px;padding-bottom:6px}
         .s360-v5-screen{padding:8px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom))}
         .s360-v5-popuphead h2{font-size:23px}
+      }
+      /* A phone held sideways: the colour bar next to the buttons. */
+      @media(max-height:460px) and (orientation:landscape){
+        .s360-v5-popup{max-height:88dvh;padding:6px 0}
+        .s360-v5-card{height:170px;padding:7px 10px}
+        .s360-v5-card .s360-v5-art{height:68%}
+        .s360-v5-actions{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:5px}
+        .s360-v5-actions>*{margin:0}
+        .s360-v5-actions>.s360-v5-colours,.s360-v5-actions>.s360-v5-popup-foot{flex:0 1 310px;min-width:0}
+        .s360-v5-actions>.s360-v5-gallery-controls{flex:0 0 auto;padding:0 10px}
+        .s360-v5-actions .s360-v5-equip{min-width:130px}
       }
       @media(prefers-reduced-motion:reduce){.s360-v5-root *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
     `}</style>
@@ -400,7 +455,7 @@ export default function Snow360StyleStudioPanel({
     {category && <div className="s360-v5-screen" onPointerDown={event => {
       if (event.target === event.currentTarget) setCategoryId(null);
     }}>
-      <section className="s360-v5-popup" role="dialog" aria-modal="true" aria-label={`${category.label} collection`}>
+      <section className={`s360-v5-popup ${colouring ? "is-colouring" : ""}`} role="dialog" aria-modal="true" aria-label={`${category.label} collection`}>
         <header className="s360-v5-popuphead">
           <div><small>✧ SNOW360 LOOKBOOK · {String(slide+1).padStart(2,"0")} / {String(category.items.length).padStart(2,"0")}</small>
             <h2>{category.label}</h2>
@@ -417,22 +472,32 @@ export default function Snow360StyleStudioPanel({
             <strong>{item.label}</strong>
             <small>{isSelected(item) ? "✓ Currently selected" : !item.ready ? "Preview concept" : !isWardrobeItemAvailable(item, character) ? `Not fitted to ${characterInfo.label} yet` : (item.note || "Ready to equip")}</small>
             <span className={`s360-v5-tag ${item.ready && isWardrobeItemAvailable(item, character) ? "" : "concept"}`}>{!item.ready ? "CONCEPT" : !isWardrobeItemAvailable(item, character) ? "SOON" : isSelected(item) ? "EQUIPPED" : "READY"}</span>
+            {outfit?.colours?.[item.id] != null && <span className="s360-v5-dye" title="Your colour" style={{background:hueTone(outfit.colours[item.id])}}/>}
           </article>)}
         </div>
         <div className="s360-v5-dots" aria-label="Preview position">
           {category.items.map((item,index) => <button key={item.id} type="button" className={`s360-v5-dot ${index===slide ? "active" : ""}`}
             onClick={() => goToCard(index)} aria-label={`Show ${item.label}`} aria-current={index===slide ? "true" : undefined}/>)}
         </div>
-        <div className="s360-v5-gallery-controls">
-          <button type="button" className="s360-v5-arrow" aria-label="Previous preview" disabled={slide===0} onClick={() => moveGallery(-1)}>‹</button>
-          <button type="button" className="s360-v5-equip" disabled={!current?.ready || !currentAvailable || (currentSelected && !(layered && current.id !== "none"))} onClick={equipCurrent}>
-            {currentSelected ? (layered && current.id !== "none" ? "Take off" : "✓ Selected") : (!current?.ready || !currentAvailable) ? "3D model needed" : current?.id === "none" ? "Remove item" : "♡ Equip"}
-          </button>
-          <button type="button" className="s360-v5-arrow" aria-label="Next preview" disabled={slide===category.items.length-1} onClick={() => moveGallery(1)}>›</button>
-        </div>
-        <div className="s360-v5-popup-foot">
-          {!current?.ready ? "Preview image only. This item needs a fitted 3D clothing model before it can be equipped."
-            : !currentAvailable ? `This item has not been fitted to ${characterInfo.label} yet.` : ""}
+        <div className="s360-v5-actions">
+          {showColours ? <div className="s360-v5-colours" role="group" aria-label={`Colour of ${current.label}`}>
+            <button type="button" className="s360-v5-standard" aria-pressed={currentHue === null} onClick={chooseStandard}>Standard</button>
+            <input type="range" className={`s360-v5-hue ${currentHue === null ? "is-standard" : ""}`} min="0" max="359" step="1"
+              value={currentHue ?? ownHue(current.id)} onChange={event => chooseColour(Number(event.target.value))} onPointerDown={() => setColouring(count => count + 1)}
+              onKeyDown={event => { if (event.key !== "Escape") event.nativeEvent.stopPropagation(); }} // the arrow keys move the bar, not the gallery or the rider
+              aria-label={`Choose a colour for ${current.label}`} aria-valuetext={currentHue === null ? "Standard" : undefined}
+              style={{"--hues":HUE_BAR,"--hue":hueTone(currentHue ?? ownHue(current.id))}}/>
+          </div> : <div className="s360-v5-popup-foot">
+            {!current?.ready ? "Preview image only. This item needs a fitted 3D clothing model before it can be equipped."
+              : !currentAvailable ? `This item has not been fitted to ${characterInfo.label} yet.` : ""}
+          </div>}
+          <div className="s360-v5-gallery-controls">
+            <button type="button" className="s360-v5-arrow" aria-label="Previous preview" disabled={slide===0} onClick={() => moveGallery(-1)}>‹</button>
+            <button type="button" className="s360-v5-equip" disabled={!current?.ready || !currentAvailable || (currentSelected && !(layered && current.id !== "none"))} onClick={equipCurrent}>
+              {currentSelected ? (layered && current.id !== "none" ? "Take off" : "✓ Selected") : (!current?.ready || !currentAvailable) ? "3D model needed" : current?.id === "none" ? "Remove item" : "♡ Equip"}
+            </button>
+            <button type="button" className="s360-v5-arrow" aria-label="Next preview" disabled={slide===category.items.length-1} onClick={() => moveGallery(1)}>›</button>
+          </div>
         </div>
       </section>
     </div>}

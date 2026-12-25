@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { CHARACTERS, REPO, openGlb } from "../tools/character/control_rig/glb.mjs";
+import { WRONG_SHADOWS } from "../tools/character/control_rig/shapes.mjs";
 import { friendFile, isPieceFile, pieceFile } from "../components/snow360FriendFiles.js";
 import { WARDROBE_CATEGORIES, WARDROBE_NODE_NAMES, resolveWardrobe, wardrobeFitIds } from "../components/snow360WardrobeCatalog.js";
 import { getSnow360Rider } from "../components/snow360RiderConfig.js";
@@ -75,7 +76,12 @@ for (const friend of CHARACTERS) {
       assert.equal(piece.g.asset.extras.snow360Source, stamp, fail);
       const worn = piece.g.nodes.filter((node) => node.mesh !== undefined).map((node) => node.name);
       assert.deepEqual(worn.sort(), [...item.wear.nodes].sort());
-      for (const name of worn) assert.deepEqual(look(piece, name), look(whole, name), `${item.id} ${name}`);
+      for (const name of worn) {
+        const before = look(whole, name);
+        // The snow pants and boots leave out baked shadows that do not match their shape (dark smudges on white fur).
+        for (const { material, maps } of before.parts) if (WRONG_SHADOWS.test(material.name)) { delete material.occlusionTexture; delete maps.occlusionTexture; }
+        assert.deepEqual(look(piece, name), before, `${item.id} ${name}`);
+      }
     }
   });
 }

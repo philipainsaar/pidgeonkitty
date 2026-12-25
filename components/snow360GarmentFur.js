@@ -11,6 +11,10 @@ import * as THREE from "three";
  *     droop      how much the tips sag downwards, as a fraction of `length`
  *     curl       how far a strand bends sideways towards its tip, in strand spacings
  *     greenOnly  grow hair only on green texels (e.g. a lace texture whose stripes are green)
+ *     root       how bright the roots are, 0.6 unless given (nearer to 1 = whiter, softer fluff)
+ *     full       thick, soft hairs that keep their width almost to the tip, for teddy fleece and pompoms:
+ *                their thickness in strand spacings, about 0.6 (left out = thin, pointed hairs)
+ *     vary       how much brighter or darker a single hair can be, 0.15 unless given
  *
  * Every hair is a round strand in its own UV cell (random length, position, bend and tint) that
  * tapers to its tip. Every shell is a SkinnedMesh on the garment's own skeleton and geometry that
@@ -19,9 +23,48 @@ import * as THREE from "three";
 
 const furMaterials = new WeakMap();
 
-/** One cut-out (opaque) material per garment material; each shell sets its level before it draws. */
-function getFurMaterial(source, fur) {
+/** One thin, pointed hair in every cell of the texture. Leaves `cell`, or nothing where no hair is. */
+const THIN_HAIRS = /* glsl */ `
+          vec2 cell = floor( hairUv );
+          float strandLength = 0.3 + 0.7 * furHash( cell );
+          if ( uShellT > strandLength ) discard;
+          float along = uShellT / strandLength;
+          float angle = 6.2831853 * furHash( cell + 23.17 );
+          vec2 root = vec2( furHash( cell + 5.3 ), furHash( cell + 9.1 ) ) * 0.4 - 0.2;
+          vec2 bend = vec2( cos( angle ), sin( angle ) ) * uCurl * along * along;
+          float radius = 0.36 * ( 1.0 - along ) + 0.05;
+          if ( length( fract( hairUv ) - 0.5 - root - bend ) > radius ) discard;`;
+
+/** Thick hairs that may lean into the next cell, so the fluff has no gaps and no grid. */
+const FULL_HAIRS = /* glsl */ `
+          vec2 cell = vec2( 0.0 );
+          bool hair = false;
+          for ( int k = 0; k < 4 && ! hair; k ++ ) {
+            cell = floor( hairUv - 0.5 ) + vec2( float( k - 2 * ( k / 2 ) ), float( k / 2 ) );
+            float strandLength = 0.5 + 0.5 * furHash( cell );
+            if ( uShellT > strandLength ) continue;
+            float along = uShellT / strandLength;
+            float angle = 6.2831853 * furHash( cell + 23.17 );
+            vec2 root = vec2( furHash( cell + 5.3 ), furHash( cell + 9.1 ) ) * 0.5 - 0.25;
+            vec2 bend = vec2( cos( angle ), sin( angle ) ) * uCurl * along * along;
+            hair = length( hairUv - cell - 0.5 - root - bend ) < uFull * sqrt( 1.0 - 0.92 * along );
+          }
+          if ( ! hair ) discard;`;
+
+/**
+ * The cut-out (opaque) materials of one garment material, one for every shell: three.js sends the uniforms of a standard
+ * material only when another material was drawn before it, so shells sharing one material would all sit at the same height.
+ * They do share one shader program.
+ */
+function getFurMaterials(source, fur) {
   if (furMaterials.has(source)) return furMaterials.get(source);
+  const count = Math.max(1, Math.round(fur.shells ?? 16));
+  const materials = Array.from({ length: count }, (_, i) => makeFurMaterial(source, fur, (i + 1) / count));
+  furMaterials.set(source, materials);
+  return materials;
+}
+
+function makeFurMaterial(source, fur, level) {
   const material = source.clone();
   material.name = `${source.name}_Fur`;
   material.transparent = false;
@@ -30,14 +73,16 @@ function getFurMaterial(source, fur) {
   material.normalMap = null;
   material.side = THREE.DoubleSide;
   const uniforms = {
-    uShellT: { value: 0 },
+    uShellT: { value: level },
     uFurLength: { value: fur.length ?? 0.05 },
     uDroop: { value: fur.droop ?? 0.4 },
     uDensity: { value: fur.density ?? 24 },
     uCurl: { value: fur.curl ?? 0.3 },
     uGreenOnly: { value: fur.greenOnly ? 1 : 0 },
+    uRoot: { value: fur.root ?? 0.6 },
+    uVary: { value: fur.vary ?? 0.15 },
+    uFull: { value: fur.full ?? 0 },
   };
-  material.userData = { ...material.userData, furUniforms: uniforms };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -51,28 +96,22 @@ function getFurMaterial(source, fur) {
         uniform float uDensity;
         uniform float uCurl;
         uniform float uGreenOnly;
+        uniform float uRoot;
+        uniform float uVary;
+        uniform float uFull;
         float furHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }`)
       .replace("#include <map_fragment>", `#include <map_fragment>
         {
           if ( diffuseColor.a < 0.5 ) discard;
           if ( uGreenOnly > 0.5 && diffuseColor.g < max( diffuseColor.r, diffuseColor.b ) + 0.12 ) discard;
           vec2 hairUv = vMapUv * uDensity;
-          vec2 cell = floor( hairUv );
-          float strandLength = 0.3 + 0.7 * furHash( cell );
-          if ( uShellT > strandLength ) discard;
-          float along = uShellT / strandLength;
-          float angle = 6.2831853 * furHash( cell + 23.17 );
-          vec2 root = vec2( furHash( cell + 5.3 ), furHash( cell + 9.1 ) ) * 0.4 - 0.2;
-          vec2 bend = vec2( cos( angle ), sin( angle ) ) * uCurl * along * along;
-          float radius = 0.36 * ( 1.0 - along ) + 0.05;
-          if ( length( fract( hairUv ) - 0.5 - root - bend ) > radius ) discard;
+          ${fur.full ? FULL_HAIRS : THIN_HAIRS}
           diffuseColor.a = 1.0;
           // dark roots, bright tips, a little tint variation per strand
-          diffuseColor.rgb *= mix( 0.6, 1.15, uShellT ) * mix( 0.85, 1.15, furHash( cell + 41.9 ) );
+          diffuseColor.rgb *= mix( uRoot, 1.15, uShellT ) * mix( 1.0 - uVary, 1.0 + uVary, furHash( cell + 41.9 ) );
         }`);
   };
-  material.customProgramCacheKey = () => "snow360-garment-fur-v3";
-  furMaterials.set(source, material);
+  material.customProgramCacheKey = () => `snow360-garment-fur-v5${fur.full ? "-full" : ""}`;
   return material;
 }
 
@@ -80,14 +119,9 @@ function getFurMaterial(source, fur) {
 export function createFurShells(skinned, skeleton) {
   const fur = skinned.material?.userData?.fur;
   if (!fur || !skinned.material.map) return [];
-  const material = getFurMaterial(skinned.material, fur);
-  const uniforms = material.userData.furUniforms;
-  const count = Math.max(1, Math.round(fur.shells ?? 16));
-  const shells = [];
-  for (let i = 1; i <= count; i++) {
-    const level = i / count;
+  return getFurMaterials(skinned.material, fur).map((material, i) => {
     const shell = new THREE.SkinnedMesh(skinned.geometry, material);
-    shell.name = `${skinned.name}_FurShell${i}`;
+    shell.name = `${skinned.name}_FurShell${i + 1}`;
     shell.position.copy(skinned.position);
     shell.quaternion.copy(skinned.quaternion);
     shell.scale.copy(skinned.scale);
@@ -100,11 +134,6 @@ export function createFurShells(skinned, skeleton) {
     shell.castShadow = false;
     shell.receiveShadow = false;
     shell.userData.furShell = true;
-    shell.onBeforeRender = () => {
-      uniforms.uShellT.value = level;
-      material.uniformsNeedUpdate = true;
-    };
-    shells.push(shell);
-  }
-  return shells;
+    return shell;
+  });
 }
