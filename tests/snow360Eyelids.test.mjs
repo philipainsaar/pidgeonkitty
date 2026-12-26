@@ -1,10 +1,11 @@
-// The eyelids of tiger, kangaroo and koala have the fur of the face as soon as they close (tools/character/eyelids.mjs).
+// The eyelids of the six friends (tools/character/eyelids.mjs): their fur, their light, and how they follow the round eye.
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import * as THREE from "three";
 import { REPO, openCharacter, openGlb } from "../tools/character/control_rig/glb.mjs";
 import { friendFile } from "../components/snow360FriendFiles.js";
+import { createSnow360RiderAnimator } from "../components/snow360RiderAnimator.js";
 
 function openLids(friend) {
   const { g, acc } = openGlb(path.join(REPO, "public", friendFile(`alien-${friend}`)));
@@ -105,4 +106,55 @@ test("the edge of the tiger's lids closes the gap in front of its face; the othe
   assert.ok(tiger.widest > 10, "the tiger's rim stands in front of its face");
   assert.equal(tiger.open, 0, `a gap of ${tiger.open} mm is still open`);
   for (const friend of ["kangaroo", "koala"]) assert.ok(gaps(friend).open < 2, `${friend}: ${gaps(friend).open} mm`);
+});
+
+for (const friend of ["cat", "bear", "penguin", "koala", "kangaroo", "tiger"]) {
+  test(`the ${friend}'s half-closed lids have the light of closed ones, without a dark band`, () => {
+    const { g, acc } = openGlb(path.join(REPO, "public", friendFile(`alien-${friend}`)));
+    const mesh = g.meshes[g.nodes.find((node) => node.name === "Eyelids").mesh];
+    const [part] = mesh.primitives, names = mesh.extras.targetNames;
+    const resting = acc(part.attributes.NORMAL), added = part.targets.map((target) => acc(target.NORMAL));
+    const own = part.extras?.withoutEdge.points ?? resting.length / 3;
+    for (const side of ["L", "R"]) {
+      const blink = added[names.indexOf(`Blink_${side}`)];
+      const mine = Array.from({ length: own }, (_, i) => i).filter((i) => [0, 1, 2].some((k) => blink[3 * i + k]));
+      const normals = (sixteenths) => {
+        const fix = added[names.indexOf(`LidFix_${side}_${String(sixteenths).padStart(2, "0")}`)];
+        return mine.map((i) => new THREE.Vector3(...[0, 1, 2].map((k) => resting[3 * i + k] + blink[3 * i + k] * sixteenths / 16 + (fix?.[3 * i + k] ?? 0))));
+      };
+      const shut = normals(16), front = shut.reduce((sum, n) => sum.add(n), new THREE.Vector3()).normalize();
+      const furthest = (list) => Math.max(...list.map((n) => THREE.MathUtils.radToDeg(n.angleTo(front))));
+      for (let sixteenths = 1; sixteenths < 16; sixteenths++) {
+        const turned = furthest(normals(sixteenths));
+        assert.ok(turned < furthest(shut) + 3, `${side}, ${sixteenths}/16 closed: ${turned} degrees from the front, closed ${furthest(shut)}`);
+      }
+    }
+  });
+}
+
+test("the lids keep to the eye between two frames and while two moves mix", () => {
+  const names = ["L", "R"].flatMap((side) => [`Blink_${side}`, ...Array.from({ length: 15 }, (_, i) => `LidFix_${side}_${String(i + 1).padStart(2, "0")}`)]);
+  /** The shapes of lids that are `closed` (0..1), as the moves have them in their frames. */
+  const shapes = (closed) => names.map((name) => (name.startsWith("Blink_") ? closed : Math.max(0, 1 - Math.abs(16 * closed - Number(name.slice(-2))))));
+  const lids = new THREE.Mesh();
+  lids.name = "Eyelids";
+  lids.morphTargetDictionary = Object.fromEntries(names.map((name, i) => [name, i]));
+  lids.morphTargetInfluences = names.map(() => 0);
+  const character = new THREE.Group().add(lids);
+  const move = (name, ...frames) => new THREE.AnimationClip(name, 1, [
+    new THREE.NumberKeyframeTrack("Eyelids.morphTargetInfluences", frames.map((_, i) => i / (frames.length - 1)), frames.flatMap(shapes)),
+  ]);
+  const animator = createSnow360RiderAnimator(character, [move("Blinks", 0.25, 0.75), move("Sleeps", 1, 1)]);
+  const check = (closed) => shapes(closed).forEach((weight, i) => {
+    assert.ok(Math.abs(lids.morphTargetInfluences[i] - weight) < 1e-6, `${closed} closed, ${names[i]}: ${lids.morphTargetInfluences[i]} instead of ${weight}`);
+  });
+  animator.setPose("Blinks", "first");
+  animator.update(0.5);
+  check(0.5); // half-way between two frames
+  animator.update(0);
+  check(0.5); // a paused game changes nothing
+  animator.setPose("Sleeps", "second", { fadeSeconds: 0.2 });
+  animator.update(0.1);
+  check((0.55 + 1) / 2); // half of each move
+  animator.dispose();
 });
