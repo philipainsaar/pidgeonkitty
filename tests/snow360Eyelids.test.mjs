@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { REPO, openGlb } from "../tools/character/control_rig/glb.mjs";
+import * as THREE from "three";
+import { REPO, openCharacter, openGlb } from "../tools/character/control_rig/glb.mjs";
 import { friendFile } from "../components/snow360FriendFiles.js";
 
 function openLids(friend) {
@@ -66,3 +67,42 @@ for (const [friend, { colours }] of Object.entries(LIDS)) {
     }
   });
 }
+
+/** The largest gap between the rim of a friend's lids and the face behind it, in millimetres, and what is still open of it. */
+function gaps(friend) {
+  const { g, acc, dequant } = openCharacter(`alien-${friend}`);
+  const partOf = (name) => {
+    const node = g.nodes.find((one) => one.name === name);
+    const [part] = g.meshes[node.mesh].primitives;
+    const values = acc(part.attributes.POSITION), toRest = dequant(g, acc, g.skins[node.skin]);
+    return { part, points: Array.from({ length: values.length / 3 }, (_, i) => new THREE.Vector3().fromArray(values, 3 * i).applyMatrix4(toRest)) };
+  };
+  const lids = partOf("Eyelids"), face = partOf("QuadMesh");
+  const own = lids.part.extras?.withoutEdge.points ?? lids.points.length;
+  const shapes = lids.part.targets.map((target) => acc(target.POSITION));
+  const rim = lids.points.slice(0, own).filter((_, i) => shapes.every((shape) => Math.hypot(shape[3 * i], shape[3 * i + 1], shape[3 * i + 2]) < 1e-4));
+  const box = new THREE.Box3().setFromPoints(lids.points).expandByScalar(0.03);
+  const index = acc(face.part.indices), near = [];
+  for (let t = 0; t < index.length; t += 3) {
+    const corners = [0, 1, 2].map((k) => face.points[index[t + k]]);
+    if (corners.some((point) => box.containsPoint(point))) near.push(corners);
+  }
+  /** Metres from `point` straight back to the face; 0 for a point inside the face. */
+  const behind = (point) => {
+    const ray = new THREE.Ray(point, new THREE.Vector3(0, 0, -1)), spot = new THREE.Vector3();
+    const far = near.map((corners) => (ray.intersectTriangle(...corners, false, spot) ? spot.distanceTo(point) : Infinity));
+    const nearest = Math.min(...far);
+    return nearest < 0.04 ? nearest : 0;
+  };
+  const back = lids.points.slice(own).filter((_, i) => i % 2); // an edge has pairs: a place on the rim, and one in the face
+  const covered = (point) => back.some((one) => Math.hypot(one.x - point.x, one.y - point.y) < 0.001 && behind(one) === 0);
+  const depths = rim.map((point) => ({ point, mm: behind(point) * 1000 }));
+  return { widest: Math.max(...depths.map(({ mm }) => mm)), open: Math.max(0, ...depths.filter(({ point }) => !covered(point)).map(({ mm }) => mm)) };
+}
+
+test("the edge of the tiger's lids closes the gap in front of its face; the others need none", () => {
+  const tiger = gaps("tiger");
+  assert.ok(tiger.widest > 10, "the tiger's rim stands in front of its face");
+  assert.equal(tiger.open, 0, `a gap of ${tiger.open} mm is still open`);
+  for (const friend of ["kangaroo", "koala"]) assert.ok(gaps(friend).open < 2, `${friend}: ${gaps(friend).open} mm`);
+});

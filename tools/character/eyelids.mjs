@@ -9,6 +9,10 @@
 // So the resting colours stay, and the closing shapes (Blink_, LidFix_) bring the new ones: they are complete as soon as
 // the eye is one sixteenth closed, and stay so until it is shut. Every point of the lids also stays in its place.
 //
+// The tiger's eyes stand further out than those of the others: the upper rim of its lids is up to 14 mm in front of the
+// face, and from above a thin dark line was seen in that gap. So its lids get an edge: a strip of fur from the rim
+// straight back into the face. From the front it is hidden behind the rim.
+//
 // Only the lids in public/models/alien-<friend>-wardrobe.glb change. Running it twice gives the same files.
 // Afterwards: node tools/character/split_friends.mjs
 //
@@ -24,12 +28,15 @@ const middle = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 const noCheek = (rim) => { const most = middle(rim.map(({ colour }) => pink(colour))) + 0.04; return ({ colour }) => pink(colour) < most; };
 // beside: metres outside the rim (closed eye) where the face colour is read, clear of the eye's shadow.
 // blend: metres from the rim until a lid is all fur. fur: which of the rim's colours are fur, not muzzle or cheek.
+// edge: closes a gap between the rim and the face.
 const FRIENDS = {
-  tiger: { beside: [0.02, 0.028, 0.036], blend: 0.025, fur: () => ({ colour }) => colour[2] < 0.12 }, // white has blue in it, orange has not
+  tiger: { beside: [0.02, 0.028, 0.036], blend: 0.025, fur: () => ({ colour }) => colour[2] < 0.12, edge: true }, // white has blue in it, orange has not
   kangaroo: { beside: [0.02, 0.028, 0.036], blend: 0.025, fur: noCheek },
   koala: { beside: [0.02, 0.028, 0.036], blend: 0.025, fur: noCheek },
 };
 const ALONG = 0.02; // metres along the rim over which the face colour is evened out
+const GAP = 0.04; // metres; a face further behind the rim than this is another part of the head
+const INTO = 0.002; // metres that an edge reaches into the face
 
 const args = process.argv.slice(2), at = args.indexOf("--out");
 const [, folder] = at < 0 ? [] : args.splice(at, 2);
@@ -46,8 +53,36 @@ function mix(list, weight) {
   return sum.map((c) => c / total);
 }
 
+const ARRAYS = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5126: Float32Array };
+const WHOLE = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
+
+/** Puts the points and corners of `strip` behind the lids' own. The edge is part of the head: it does not move or change colour. */
+function addEdge({ g, acc, add }, { part, toRest }, without, own, strip) {
+  const back = toRest.clone().invert(), { points } = strip;
+  /** A longer copy of accessor `i`: the lids' own values, then `more(point)` for every point of the edge. */
+  const grow = (i, more) => {
+    const { type, componentType, normalized, min, max } = g.accessors[i];
+    const old = own(i), size = old.length / without.points, List = ARRAYS[componentType], top = normalized ? WHOLE[componentType] : 1;
+    const step = Math.ceil(size * List.BYTES_PER_ELEMENT / 4) * 4 / List.BYTES_PER_ELEMENT, list = new List((without.points + points.length) * step);
+    [...old, ...points.flatMap(more)].forEach((v, k) => { list[Math.floor(k / size) * step + k % size] = normalized ? Math.round(v * top) : v; });
+    const added = add(list, type, { target: 34962, normalized, ...(step === size ? {} : { stride: step * List.BYTES_PER_ELEMENT }) });
+    if (min) {
+      const now = points.map((point) => more(point).map((v) => v * top));
+      Object.assign(g.accessors[added], { min: min.map((v, k) => Math.min(v, ...now.map((p) => Math.round(p[k])))), max: max.map((v, k) => Math.max(v, ...now.map((p) => Math.round(p[k])))) });
+    }
+    return added;
+  };
+  const copied = (i) => { const old = own(i), size = old.length / without.points; return ({ from }) => [...old.slice(from * size, (from + 1) * size)]; };
+  const placed = ({ at }) => { const p = at.clone().applyMatrix4(back).toArray(); if (Math.max(...p.map(Math.abs)) > 1) throw new Error("The edge does not fit in the number range of the lids."); return p; };
+  const values = { POSITION: placed, NORMAL: ({ normal }) => normal.clone().transformDirection(back).toArray(), COLOR_0: ({ colour }) => colour.map((c) => Math.min(1, c)) };
+  for (const [name, i] of Object.entries(part.attributes)) part.attributes[name] = grow(i, values[name] ?? copied(i));
+  for (const target of part.targets) for (const name of ["POSITION", "NORMAL"]) target[name] = grow(target[name], () => [0, 0, 0]);
+  part.indices = add(Uint16Array.from([...acc(part.indices).slice(0, without.corners), ...strip.corners.map((i) => without.points + i)]), "SCALAR", { target: 34963 });
+  part.extras = { ...part.extras, withoutEdge: without };
+}
+
 async function paint(friend) {
-  const { beside, blend, fur } = FRIENDS[friend];
+  const { beside, blend, fur, edge: wantsEdge } = FRIENDS[friend];
   const file = openCharacter(`alien-${friend}`);
   const { g, acc, dequant } = file;
   const partOf = (name) => {
@@ -57,10 +92,13 @@ async function paint(friend) {
   };
 
   // The lids with closed eyes, and their rim: the edge points that never move.
+  // An edge from an earlier run is left out: `without` says how many points and corners the lids have of their own.
   const lids = partOf("Eyelids");
   const names = lids.mesh.extras.targetNames;
-  const open = acc(lids.part.attributes.POSITION);
-  const shapes = lids.part.targets.map((target) => acc(target.POSITION));
+  const without = lids.part.extras?.withoutEdge ?? { points: g.accessors[lids.part.attributes.POSITION].count, corners: g.accessors[lids.part.indices].count };
+  const own = (i) => { const values = acc(i); return values.slice(0, without.points * values.length / g.accessors[i].count); };
+  const open = own(lids.part.attributes.POSITION);
+  const shapes = lids.part.targets.map((target) => own(target.POSITION));
   const [left, right] = ["Blink_L", "Blink_R"].map((name) => shapes[names.indexOf(name)]);
   const closed = pointsOf(open.map((v, i) => v + left[i] + right[i]), lids.toRest);
   const still = closed.map((_, i) => shapes.every((shape) => Math.abs(shape[3 * i]) + Math.abs(shape[3 * i + 1]) + Math.abs(shape[3 * i + 2]) < 1e-4));
@@ -78,6 +116,17 @@ async function paint(friend) {
   const picture = await sharp(Buffer.from(file.bin.subarray(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength)))
     .removeAlpha().raw().toBuffer({ resolveWithObject: true });
 
+  /** Where a line from `point` straight back meets the face, with the direction of the face there. */
+  function behind(point) {
+    const ray = new THREE.Ray(point, new THREE.Vector3(0, 0, -1)), spot = new THREE.Vector3(); let best = null;
+    for (const corners of near) {
+      const [a, b, c] = corners.map((i) => skin[i]);
+      if (!ray.intersectTriangle(a, b, c, false, spot)) continue;
+      const far = spot.distanceTo(point);
+      if (far < (best?.far ?? GAP)) best = { far, normal: new THREE.Triangle(a, b, c).getNormal(new THREE.Vector3()) };
+    }
+    return best;
+  }
   /** The colour (linear) of the face at the place nearest to `point`. */
   function faceColour(point) {
     const triangle = new THREE.Triangle(), spot = new THREE.Vector3(), best = { d: Infinity };
@@ -93,6 +142,7 @@ async function paint(friend) {
   }
 
   const colours = new Float64Array(closed.length * 3);
+  const strip = { points: [], corners: [] }; // of the edge
   for (const side of [-1, 1]) {
     const mine = closed.map((_, i) => i).filter((i) => Math.sign(closed[i].x) === side);
     const edge = mine.filter((i) => still[i]);
@@ -111,24 +161,42 @@ async function paint(friend) {
       const k = smooth(Math.sqrt(Math.min(...rim.map((one) => one.at.distanceToSquared(closed[i])))) / blend);
       colours.set(outside.map((c, n) => c + (inside[n] - c) * k), 3 * i);
     }
+    if (!wantsEdge) continue;
+    // Once around the eye: every place of the rim, and the place behind it inside the face.
+    const places = [...new Map(edge.map((i) => [closed[i].toArray().map((v) => v.toFixed(4)).join(), i])).values()];
+    const around = (i) => Math.atan2(closed[i].y - centre.y, closed[i].x - centre.x);
+    places.sort((a, b) => around(a) - around(b));
+    const first = strip.points.length;
+    let widest = 0;
+    places.forEach((from, n) => {
+      const away = closed[from].clone().sub(centre).setZ(0).normalize(), face = behind(closed[from]);
+      const colour = mix(rim, (one) => 1 / (one.at.distanceToSquared(closed[from]) + 1e-6) ** 2);
+      const [a, b] = [first + 2 * n, first + 2 * ((n + 1) % places.length)];
+      widest = Math.max(widest, face?.far ?? 0);
+      strip.points.push({ from, colour, at: closed[from], normal: away.clone().setZ(1).normalize() });
+      strip.points.push({ from, colour, at: closed[from].clone().setZ(closed[from].z - (face?.far ?? 0) - INTO), normal: face?.normal ?? away });
+      strip.corners.push(a, a + 1, b, b, a + 1, b + 1);
+    });
+    console.log(`  its edge: ${places.length} places, up to ${(widest * 1000).toFixed(0)} mm deep`);
   }
 
   // What a closing shape adds to the resting colour. A lid that is b closed has Blink_ at b and the LidFix_ shapes around
   // 16 * b at up to 1, so a LidFix_ that adds the missing 1 - b keeps the sum complete all the way.
-  const resting = acc(lids.part.attributes.COLOR_0);
+  const resting = own(lids.part.attributes.COLOR_0);
   const STEP = 512; // round numbers make a small file
   names.forEach((name, t) => {
     const [, kind, letter, number] = name.match(/^(Blink|LidFix)_([LR])(?:_(\d+))?$/);
     const share = kind === "Blink" ? 1 : 1 - number / 16;
     const moving = letter === "L" ? left : right;
     const side = Math.sign(closed[closed.findIndex((_, i) => Math.abs(moving[3 * i + 1]) > 1e-3)].x);
-    const added = new Float32Array(resting.length);
+    const added = new Float32Array(resting.length + 3 * strip.points.length); // an edge keeps its colour
     closed.forEach((point, i) => {
       if (Math.sign(point.x) !== side) return;
       for (let k = 3 * i; k < 3 * i + 3; k++) added[k] = Math.round((Math.min(1, colours[k]) - resting[k]) * share * STEP) / STEP;
     });
     lids.part.targets[t].COLOR_0 = file.add(added, "VEC3", { target: 34962 });
   });
+  if (wantsEdge) addEdge(file, lids, without, own, strip);
   const target = path.join(OUT, `alien-${friend}-wardrobe.glb`);
   file.pack(target);
   console.log(`Written: ${target}`);
