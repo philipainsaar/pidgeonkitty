@@ -1,19 +1,25 @@
-// Paints the eyelids of tiger, kangaroo and koala in the fur of their face: node tools/character/eyelids.mjs
+// Repairs the eyelids of the six friends: node tools/character/eyelids.mjs
 //
-// These lids have no picture: every point carries its own colour (COLOR_0). Each strip of a lid had the colour of the one
-// face point it hangs on, all the way to the lashes. So points in the shadow of the eye's rim gave dark streaks, the pink
-// cheeks of kangaroo and koala gave pink stripes, and the tiger's lower lids, which hang on its white muzzle, were white.
+// The light, for all six. The lids of half-closed eyes had wrong normals (up to 100 degrees off), which gave a dark band
+// above the eye. The closed lids are right, so now every point of a closing lid has the normal of the closed lid at the
+// same place. The game itself keeps the lids on the round eye while they close (createLids in snow360PoseShapes.js).
+//
+// The colours, for tiger, kangaroo and koala. Their lids have no picture: every point carries its own colour (COLOR_0).
+// Each strip of a lid had the colour of the one face point it hangs on, all the way to the lashes. So points in the
+// shadow of the eye's rim gave dark streaks, the pink cheeks of kangaroo and koala gave pink stripes, and the tiger's
+// lower lids, which hang on its white muzzle, were white.
 // Now a closing lid has the colour of the face at its rim and turns into the fur around the eye within `blend` metres.
 //
 // With open eyes the lids are folded into a hair-thin line around the eye, and that line has to look as it always did.
 // So the resting colours stay, and the closing shapes (Blink_, LidFix_) bring the new ones: they are complete as soon as
-// the eye is one sixteenth closed, and stay so until it is shut. Every point of the lids also stays in its place.
+// the eye is one sixteenth closed, and stay so until it is shut.
 //
 // The tiger's eyes stand further out than those of the others: the upper rim of its lids is up to 14 mm in front of the
 // face, and from above a thin dark line was seen in that gap. So its lids get an edge: a strip of fur from the rim
 // straight back into the face. From the front it is hidden behind the rim.
 //
-// Only the lids in public/models/alien-<friend>-wardrobe.glb change. Running it twice gives the same files.
+// Every point of the lids stays in its place. Only the lids in public/models/alien-<friend>-wardrobe.glb change.
+// Running it twice gives the same files.
 // Afterwards: node tools/character/split_friends.mjs
 //
 //   <friend> ...     only these friends, such as: koala tiger
@@ -26,10 +32,12 @@ import { REPO, openCharacter } from "./control_rig/glb.mjs";
 const pink = ([red, green]) => red - green;
 const middle = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 const noCheek = (rim) => { const most = middle(rim.map(({ colour }) => pink(colour))) + 0.04; return ({ colour }) => pink(colour) < most; };
+// Friends without colours here only get the light.
 // beside: metres outside the rim (closed eye) where the face colour is read, clear of the eye's shadow.
 // blend: metres from the rim until a lid is all fur. fur: which of the rim's colours are fur, not muzzle or cheek.
 // edge: closes a gap between the rim and the face.
 const FRIENDS = {
+  cat: {}, bear: {}, penguin: {},
   tiger: { beside: [0.02, 0.028, 0.036], blend: 0.025, fur: () => ({ colour }) => colour[2] < 0.12, edge: true }, // white has blue in it, orange has not
   kangaroo: { beside: [0.02, 0.028, 0.036], blend: 0.025, fur: noCheek },
   koala: { beside: [0.02, 0.028, 0.036], blend: 0.025, fur: noCheek },
@@ -41,7 +49,7 @@ const INTO = 0.002; // metres that an edge reaches into the face
 const args = process.argv.slice(2), at = args.indexOf("--out");
 const [, folder] = at < 0 ? [] : args.splice(at, 2);
 const OUT = folder ? path.resolve(folder) : path.join(REPO, "public/models");
-for (const friend of args) if (!FRIENDS[friend]) throw new Error(`No colours for the eyelids of "${friend}". Known: ${Object.keys(FRIENDS).join(", ")}`);
+for (const friend of args) if (!FRIENDS[friend]) throw new Error(`Unknown friend "${friend}". Known: ${Object.keys(FRIENDS).join(", ")}`);
 
 const pointsOf = (values, matrix) => Array.from({ length: values.length / 3 }, (_, i) => new THREE.Vector3().fromArray(values, 3 * i).applyMatrix4(matrix));
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -81,7 +89,46 @@ function addEdge({ g, acc, add }, { part, toRest }, without, own, strip) {
   part.extras = { ...part.extras, withoutEdge: without };
 }
 
-async function paint(friend) {
+/** What a closing shape means: { kind: "Blink" or "LidFix", letter: "L" or "R", closed: 0..1 where it counts in full }. */
+function meaning(name) {
+  const [, kind, letter, number] = name.match(/^(Blink|LidFix)_([LR])(?:_(\d+))?$/);
+  return { kind, letter, closed: kind === "Blink" ? 1 : number / 16 };
+}
+
+/**
+ * The normals that half-closed lids need to look like the closed ones: [number of the shape, what it adds] for each.
+ * The points of a lid lie in columns: they only move up or down, at an even speed. So the closed lid at the same height
+ * in the same column is the same place on the eye.
+ */
+function light({ part }, names, own, open, closed) {
+  const resting = own(part.attributes.NORMAL), blink = {};
+  names.forEach((name, t) => { const { kind, letter } = meaning(name); if (kind === "Blink") blink[letter] = own(part.targets[t].NORMAL); });
+  const shut = Array.from({ length: closed.length }, (_, i) => new THREE.Vector3(...[0, 1, 2].map((k) => resting[3 * i + k] + blink.L[3 * i + k] + blink.R[3 * i + k])).normalize());
+  const columnOf = (i) => closed[i].x.toFixed(4);
+  const columns = new Map();
+  closed.forEach((_, i) => { const key = columnOf(i); if (!columns.has(key)) columns.set(key, []); columns.get(key).push(i); });
+  for (const column of columns.values()) column.sort((a, b) => closed[a].y - closed[b].y);
+  /** The normal of the closed lids in the column of point `i`, at height `y`. */
+  function normalAt(i, y) {
+    const column = columns.get(columnOf(i)), above = column.findIndex((one) => closed[one].y >= y);
+    if (above <= 0) return shut[column.at(above)];
+    const [a, b] = [column[above - 1], column[above]], span = closed[b].y - closed[a].y;
+    return shut[a].clone().lerp(shut[b], span > 1e-6 ? (y - closed[a].y) / span : 1).normalize();
+  }
+  return names.flatMap((name, t) => {
+    const { kind, letter, closed: share } = meaning(name);
+    if (kind === "Blink") return [];
+    const side = blink[letter], added = new Int8Array(4 * closed.length);
+    closed.forEach((point, i) => {
+      if (![0, 1, 2].some((k) => side[3 * i + k])) return;
+      const now = normalAt(i, open[i].y + share * (point.y - open[i].y)).toArray();
+      now.forEach((v, k) => { added[4 * i + k] = Math.round(127 * (v - resting[3 * i + k] - share * side[3 * i + k])); });
+    });
+    return [[t, added]];
+  });
+}
+
+async function repair(friend) {
   const { beside, blend, fur, edge: wantsEdge } = FRIENDS[friend];
   const file = openCharacter(`alien-${friend}`);
   const { g, acc, dequant } = file;
@@ -101,6 +148,19 @@ async function paint(friend) {
   const shapes = lids.part.targets.map((target) => own(target.POSITION));
   const [left, right] = ["Blink_L", "Blink_R"].map((name) => shapes[names.indexOf(name)]);
   const closed = pointsOf(open.map((v, i) => v + left[i] + right[i]), lids.toRest);
+  const normals = light(lids, names, own, pointsOf(open, lids.toRest), closed);
+  /** `extra` = points of an edge: those keep their normal. */
+  function write(extra = 0) {
+    for (const [t, added] of normals) {
+      const list = new Int8Array(added.length + 4 * extra);
+      list.set(added);
+      lids.part.targets[t].NORMAL = file.add(list, "VEC3", { target: 34962, normalized: true, stride: 4 });
+    }
+    const target = path.join(OUT, `alien-${friend}-wardrobe.glb`);
+    file.pack(target);
+    console.log(`Written: ${target}`);
+  }
+  if (!beside) return write();
   const still = closed.map((_, i) => shapes.every((shape) => Math.abs(shape[3 * i]) + Math.abs(shape[3 * i + 1]) + Math.abs(shape[3 * i + 2]) < 1e-4));
 
   // The face around the eyes, and its picture.
@@ -185,8 +245,8 @@ async function paint(friend) {
   const resting = own(lids.part.attributes.COLOR_0);
   const STEP = 512; // round numbers make a small file
   names.forEach((name, t) => {
-    const [, kind, letter, number] = name.match(/^(Blink|LidFix)_([LR])(?:_(\d+))?$/);
-    const share = kind === "Blink" ? 1 : 1 - number / 16;
+    const { kind, letter, closed: full } = meaning(name);
+    const share = kind === "Blink" ? 1 : 1 - full;
     const moving = letter === "L" ? left : right;
     const side = Math.sign(closed[closed.findIndex((_, i) => Math.abs(moving[3 * i + 1]) > 1e-3)].x);
     const added = new Float32Array(resting.length + 3 * strip.points.length); // an edge keeps its colour
@@ -197,9 +257,7 @@ async function paint(friend) {
     lids.part.targets[t].COLOR_0 = file.add(added, "VEC3", { target: 34962 });
   });
   if (wantsEdge) addEdge(file, lids, without, own, strip);
-  const target = path.join(OUT, `alien-${friend}-wardrobe.glb`);
-  file.pack(target);
-  console.log(`Written: ${target}`);
+  write(strip.points.length);
 }
 
-for (const friend of args.length ? args : Object.keys(FRIENDS)) await paint(friend);
+for (const friend of args.length ? args : Object.keys(FRIENDS)) await repair(friend);

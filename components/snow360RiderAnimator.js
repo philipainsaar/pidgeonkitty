@@ -1,6 +1,7 @@
 import { AnimationMixer, LoopOnce, LoopRepeat } from "three";
 import { applyPoseLayers, undoPoseLayers } from "./snow360PoseLayers.js";
 import { createAntennaSpring } from "./snow360AntennaSpring.js";
+import { createLids } from "./snow360PoseShapes.js";
 
 const DEFAULT_FADE_SECONDS = 0.13;
 
@@ -15,6 +16,7 @@ export function createSnow360RiderAnimator(character, animations) {
   const cache = new Map();
   const live = new Set();
   const antennae = createAntennaSpring(character);
+  const fitLids = createLids(character);
   let active = null;
   let transition = null;
   let disposed = false;
@@ -96,6 +98,7 @@ export function createSnow360RiderAnimator(character, animations) {
     undoPoseLayers(character);
     antennae?.undo();
     mixer.update(dt);
+    fitLids();
     // Clips write all shape keys of the body, also the ones an outfit sets (boots tuck the penguin's feet in).
     for (const [mesh, index, value] of character.userData?.snow360OutfitMorphs || []) mesh.morphTargetInfluences[index] = value;
     applyPoseLayers(character, Array.from(live, (record) => [record.name, record.action.getEffectiveWeight()]));

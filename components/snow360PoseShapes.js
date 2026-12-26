@@ -22,3 +22,26 @@ export function blinkPath(names, times, values) {
   if (path.length) path[0][0] = 0; const top = path.at(-1)?.[0] || 1; path.forEach(p => p[0] /= top);
   return closed => { const c = Math.min(1, Math.max(0, closed)); for (let i = 1; i < path.length; i++) if (c <= path[i][0] || i === path.length - 1) { const [a, x] = path[i - 1], [b, y] = path[i], u = b > a ? Math.min(1, (c - a) / (b - a)) : 1; return x.map((q, j) => q + (y[j] - q) * u); } return Array(n).fill(0); };
 }
+
+/**
+ * Keeps the eyelids of `character` on its eyes. Call the result after every mixer update.
+ *
+ * The lids slide over a round eye, so each sixteenth of a blink has its own correction (LidFix_). But a blink lasts only
+ * a few frames, and a cross-fade mixes two moves: in between, the lids had the corrections of other moments and cut
+ * through the eye with ragged edges. So the moves say how far an eye is closed (Blink_), and the corrections follow from it.
+ */
+export function createLids(character) {
+  const fixes = [];
+  character.traverse((mesh) => {
+    const shapes = mesh.morphTargetDictionary || {};
+    for (const [name, index] of Object.entries(shapes)) {
+      const [, side, sixteenth] = name.match(/^LidFix_([LR])_(\d+)$/) || [];
+      if (side) fixes.push({ mesh, index, blink: shapes[`Blink_${side}`], sixteenth: Number(sixteenth) });
+    }
+  });
+  return () => {
+    for (const { mesh: { morphTargetInfluences: now }, index, blink, sixteenth } of fixes) {
+      now[index] = Math.max(0, 1 - Math.abs(16 * now[blink] - sixteenth));
+    }
+  };
+}
