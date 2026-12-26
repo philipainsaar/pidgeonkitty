@@ -113,7 +113,8 @@ test("Cherry Chalet: suit covers top/bottom/skirt, boots tuck it, per-head balac
   assert.equal(resolveWardrobe({ suit: "cherry-chalet-suit" }, "alien-cat").morphs.BootsOn_Tuck, 0);
 });
 
-const LEGWEAR = { legs: ["pastel-leggings", "strawberry-leggings", "fishnet-tights"], socks: ["knit-socks"], legwarmers: ["leg-warmers"] };
+const PRINTED = ["strawberry-leggings", "sweet-treats-leggings", "sleepy-sky-leggings", "bows-flowers-leggings"]; // tools/wardrobe/leggings.mjs
+const LEGWEAR = { legs: ["pastel-leggings", ...PRINTED, "fishnet-tights"], socks: ["knit-socks"], legwarmers: ["leg-warmers"] };
 const legwearUrls = (urls) => urls.filter(url => /leggings|fishnet|socks|warmers/.test(url)).sort();
 
 /** targetNames of the one mesh in a GLB written by tools/legwear/build_legwear.py */
@@ -156,15 +157,31 @@ test("the Starry Plush Shorts sink tights and socks under them and lift the warm
     assert.equal(morphs.OverShorts_Fit, 0, JSON.stringify(outfit));
   }
   for (const c of ["cat", "bear", "penguin"]) {
-    for (const id of ["pastel-leggings", "strawberry-leggings", "fishnet-tights", "knit-socks"]) {
+    for (const id of ["pastel-leggings", ...PRINTED, "fishnet-tights", "knit-socks"]) {
       assert.ok(glbTargetNames(`/models/${id}-${c}.glb`).includes("UnderShorts_Fit"), `${id}-${c}`);
     }
     assert.ok(glbTargetNames(`/models/leg-warmers-${c}.glb`).includes("OverShorts_Fit"), `leg-warmers-${c}`);
   }
   // Socks on the penguin's feet follow its Feet_Tuck into boots; leggings, net and warmers leave the feet bare.
   assert.ok(glbTargetNames("/models/knit-socks-penguin.glb").includes("Feet_Tuck"));
-  for (const id of ["pastel-leggings", "strawberry-leggings", "fishnet-tights", "leg-warmers"]) {
+  for (const id of ["pastel-leggings", ...PRINTED, "fishnet-tights", "leg-warmers"]) {
     assert.ok(!glbTargetNames(`/models/${id}-penguin.glb`).includes("Feet_Tuck"), id);
+  }
+});
+
+test("printed leggings: the shape of the Pastel Leggings with their own picture, for every character", () => {
+  const start = (url) => { const bytes = fs.readFileSync(new URL(`../public${url}`, import.meta.url)); assert.ok(bytes.length < 0.95e6, `${url} is ${bytes.length} bytes`); return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()); };
+  for (const id of PRINTED) {
+    for (const { id: character } of WARDROBE_CHARACTERS) {
+      const urls = legwearUrls(resolveWardrobe({ legs: id }, character).urls), c = character.replace("alien-", "");
+      assert.deepEqual(urls, [`/models/${id}-${["bear", "penguin"].includes(c) ? c : "cat"}.glb`], character);
+    }
+    for (const c of ["cat", "bear", "penguin"]) {
+      const url = `/models/${id}-${c}.glb`, { images, materials } = start(url);
+      assert.equal(images.length, 1, url);
+      assert.match(materials[0].name, new RegExp(id.replaceAll("-", ""), "i"), url);
+      assert.deepEqual(glbTargetNames(url), glbTargetNames(`/models/pastel-leggings-${c}.glb`), url);
+    }
   }
 });
 
@@ -189,7 +206,7 @@ test("tights reach the skirts' waistband; the snow pants tuck their top in, tops
   }
   assert.equal(resolveWardrobe({ bottom: "rainbow-pants", suit: "candy-onesie" }, "alien-cat").morphs.UnderSnowPants_Fit, 0);
   assert.equal(resolveWardrobe({ skirt: "pastel-tutu" }, "alien-cat").morphs.UnderSnowPants_Fit, 0);
-  for (const c of ["cat", "bear", "penguin"]) for (const id of ["pastel-leggings", "strawberry-leggings", "fishnet-tights"]) {
+  for (const c of ["cat", "bear", "penguin"]) for (const id of ["pastel-leggings", ...PRINTED, "fishnet-tights"]) {
     const names = glbTargetNames(`/models/${id}-${c}.glb`);
     assert.ok(names.includes("UnderSnowPants_Fit") && names.includes("UnderShorts_Fit"), `${id}-${c}`);
   }

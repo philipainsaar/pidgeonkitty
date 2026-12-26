@@ -1,25 +1,24 @@
-// Strawberry Leggings: the Pastel Leggings with neat edges and little strawberries. Run in the repo root:
+// Printed leggings: the Pastel Leggings with neat edges and a print of little drawings. Run in the repo root:
 //
-//   node tools/wardrobe/strawberry_leggings.mjs [cat bear penguin] [--out <folder>]
+//   node tools/wardrobe/leggings.mjs [strawberry-leggings sweet-treats-leggings ...] [--friends cat,bear,penguin] [--out <folder>]
 //
-// Reads public/models/pastel-leggings-<cat|bear|penguin>.glb (not changed) and writes strawberry-leggings-<...>.glb.
+// Reads public/models/pastel-leggings-<cat|bear|penguin>.glb (not changed) and writes <look>-<cat|bear|penguin>.glb.
 // Koala, kangaroo and tiger wear the cat's, like with the Pastel Leggings.
 //   edges    the waist and the two hems are smoothed (the Pastel Leggings have small nicks there)
-//   picture  every strawberry and flower is laid on the cloth by itself, so none is stretched between the legs
+//   picture  every drawing is laid on the cloth by itself, so none is stretched between the legs
+// A new print: put its sheet in tools/wardrobe/cut_prints.mjs, add it to LOOKS below, then fit and publish it.
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp"; // comes with Next.js
 import { REPO, openGlb } from "../character/control_rig/glb.mjs";
 
 const MODELS = path.join(REPO, "public/models");
-const argv = process.argv.slice(2), at = argv.indexOf("--out");
-const OUT = at >= 0 ? path.resolve(argv.splice(at, 2)[1]) : MODELS;
-const FRIENDS = argv.length ? argv : ["cat", "bear", "penguin"];
-const SIZE = 1024; // pixels of the picture
-const CREAM = [255, 241, 228], PINK = [245, 139, 166], LIGHT = [255, 208, 220];
-const BAND = 0.02, LINE = 0.004; // metres: the pink edge and the light line beside it
-const BERRY = 0.046, FLOWER = 0.021; // metres high
-const BETWEEN = 0.066; // metres from strawberry to strawberry
+const PRINTS = path.join(REPO, "art/wardrobe_prints");
+const argv = process.argv.slice(2);
+const option = (name) => { const at = argv.indexOf(name); return at < 0 ? null : argv.splice(at, 2)[1]; };
+const out = option("--out"), OUT = out ? path.resolve(out) : MODELS;
+const FRIENDS = option("--friends")?.split(",") || ["cat", "bear", "penguin"];
+const BAND = 0.02, LINE = 0.004; // metres: the coloured edge and the light line beside it
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -30,11 +29,46 @@ const mixed = (points, weights) => [0, 1, 2].map((k) => points.reduce((sum, p, i
 
 const berrySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="256" viewBox="-2.1 -2.7 4.2 5.6"><path d="M0 2.5C-1.1 2.1-2 .7-2-.5-2-1.5-1.2-1.9 0-1.7 1.2-1.9 2-1.5 2-.5 2 .7 1.1 2.1 0 2.5Z" fill="#f0607e"/><path d="M-1.45-.3C-1.4-1-1-1.3-.5-1.3" stroke="#ff9db0" stroke-width=".28" stroke-linecap="round" fill="none"/><g fill="#fff3c4">${[[-0.9, 0.1], [0, -0.35], [0.95, 0], [-0.45, 0.95], [0.5, 0.85], [0, 1.65]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx=".15" ry=".23"/>`).join("")}</g><path d="M0-1.25C-.5-.75-1-.95-1.45-1.2-.95-1.45-.75-1.75-.2-1.8L-.1-2.5.15-2.5.2-1.8C.75-1.75.95-1.45 1.45-1.2 1-.95.5-.75 0-1.25Z" fill="#7cc48a"/></svg>`;
 const flowerSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="-1.35 -1.35 2.7 2.7">${[0, 72, 144, 216, 288].map((turn) => `<ellipse cx="0" cy="-.66" rx=".48" ry=".6" fill="#ff9fba" transform="rotate(${turn})"/>`).join("")}<circle r=".36" fill="#ffd873"/></svg>`;
-const stamp = async (svg, high) => {
-  const { data, info } = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  return { data, w: info.width, h: info.height, high, wide: (high * info.width) / info.height };
+const stamp = async (picture, long) => { // long: metres of the longest side
+  const { data, info } = await sharp(picture).ensureAlpha().raw().toBuffer({ resolveWithObject: true }), most = Math.max(info.width, info.height);
+  return { data, w: info.width, h: info.height, high: (long * info.height) / most, wide: (long * info.width) / most };
 };
-const STAMPS = { berry: await stamp(berrySvg, BERRY), flower: await stamp(flowerSvg, FLOWER) };
+/** The drawings of a sheet that cut_prints.mjs has cut out: { name: metres of the longest side } */
+const drawings = (sheet, sizes) => Object.entries(sizes).map(([name, long]) => [path.join(PRINTS, sheet, `${name}.png`), long]);
+/**
+ * size: pixels of the picture. cloth, edge, line: colours.
+ * print: groups of drawings, the big ones first: [picture, metres], metres from one to the next, and how far from the middle and the edges.
+ * fold: how much the cloth may look down there (1 = straight down is fine too).
+ */
+const LOOKS = {
+  "strawberry-leggings": {
+    title: "StrawberryLeggings", size: 1024, cloth: [255, 241, 228], edge: [245, 139, 166], line: [255, 208, 220],
+    print: [{ drawings: [[Buffer.from(berrySvg), 0.046]], between: 0.066, middle: 0.026, room: 0.003 }, { drawings: [[Buffer.from(flowerSvg), 0.021]], between: 0.043, middle: 0.014, room: 0.004 }],
+  },
+  "sweet-treats-leggings": {
+    title: "SweetTreatsLeggings", size: 2048, cloth: [255, 199, 216], edge: [150, 222, 190], line: [255, 250, 240],
+    print: [
+      { drawings: drawings("sweet-treats", { cupcake: 0.1, "ice-cream": 0.11, candy: 0.105, macaron: 0.078 }), between: 0.118, middle: 0.056, room: 0.002, fold: 0.6 },
+      { drawings: drawings("sweet-treats", { heart: 0.036, star: 0.036 }), between: 0.082, middle: 0.024, room: 0.004, fold: 0.8 },
+    ],
+  },
+  "sleepy-sky-leggings": {
+    title: "SleepySkyLeggings", size: 2048, cloth: [186, 196, 250], edge: [255, 226, 140], line: [255, 252, 240],
+    print: [
+      { drawings: drawings("sleepy-sky", { cloud: 0.11, moon: 0.098, star: 0.096, planet: 0.105 }), between: 0.12, middle: 0.056, room: 0.002, fold: 0.6 },
+      { drawings: drawings("sleepy-sky", { "small-star": 0.036, heart: 0.034 }), between: 0.074, middle: 0.024, room: 0.004, fold: 0.8 },
+    ],
+  },
+  "bows-flowers-leggings": {
+    title: "BowsFlowersLeggings", size: 2048, cloth: [188, 234, 212], edge: [245, 165, 190], line: [255, 250, 240],
+    print: [
+      { drawings: drawings("bows-flowers", { "pink-bow": 0.1, tulip: 0.112, "lilac-bow": 0.092, butterfly: 0.082 }), between: 0.116, middle: 0.056, room: 0.002, fold: 0.6 },
+      { drawings: drawings("bows-flowers", { daisy: 0.046, "pearl-heart": 0.058 }), between: 0.086, middle: 0.036, room: 0.004, fold: 0.8 },
+    ],
+  },
+};
+const wanted = argv.length ? argv : Object.keys(LOOKS);
+for (const id of wanted) if (!LOOKS[id]) throw new Error(`No look "${id}". There are: ${Object.keys(LOOKS).join(", ")}`);
 
 /** Points on the same spot count as one: number of the first such point, per point. */
 function spotsOf(points) {
@@ -114,7 +148,7 @@ function smoothEdges(points, normals, triangles) {
 }
 
 /** Cuts the cloth into flat pieces that face one way each, and lays them side by side on the picture. */
-function layOut(points, triangles, spot) {
+function layOut(points, triangles, spot, size) {
   const facing = triangles.map(([a, b, c]) => unit(cross(sub(points[b], points[a]), sub(points[c], points[a]))));
   const byEdge = new Map();
   triangles.forEach((t, i) => { for (let k = 0; k < 3; k++) { const id = [spot[t[k]], spot[t[(k + 1) % 3]]].sort((a, b) => a - b).join(); byEdge.set(id, [...(byEdge.get(id) || []), i]); } });
@@ -139,7 +173,7 @@ function layOut(points, triangles, spot) {
   const flat = (p, way) => { const n = seeds[way], up = Math.abs(n[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0], right = unit(cross(up, n)), high = cross(n, right); return [dot(p, right), dot(p, high)]; };
   const boxes = new Map();
   triangles.forEach((t, i) => { const box = boxes.get(piece[i]) || boxes.set(piece[i], [9, 9, -9, -9]).get(piece[i]); for (const v of t) { const [x, y] = flat(points[v], ways[piece[i]]); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); } });
-  const list = [...boxes].sort((a, b) => b[1][3] - b[1][1] - (a[1][3] - a[1][1])), GAP = 8 / SIZE;
+  const list = [...boxes].sort((a, b) => b[1][3] - b[1][1] - (a[1][3] - a[1][1])), GAP = 8 / size;
   const fill = (scale) => { let x = GAP, y = GAP, row = 0; const place = new Map(); for (const [id, box] of list) { const w = (box[2] - box[0]) * scale, h = (box[3] - box[1]) * scale; if (x + w + GAP > 1) { x = GAP; y += row + GAP; row = 0; } if (x + w + GAP > 1 || y + h + GAP > 1) return null; place.set(id, [x, y]); x += w + GAP; row = Math.max(row, h); } return place; };
   let scale = 4;
   while (!fill(scale)) scale *= 0.985;
@@ -148,8 +182,8 @@ function layOut(points, triangles, spot) {
   return { uv, piece, facing, pieces: list.length, scale };
 }
 
-/** Where the strawberries and flowers go: evenly spread, the same on both sides, away from the edges. */
-function scatter(points, triangles, facing, edgeDistance) {
+/** Where the drawings go: evenly spread, the same on both sides, away from the edges. inside: less room between the legs (the penguin's are short). */
+function scatter(points, triangles, facing, edgeDistance, groups, inside) {
   let seed = 5;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const sizes = [];
@@ -167,15 +201,22 @@ function scatter(points, triangles, facing, edgeDistance) {
   }
   const put = [];
   const mirror = (one) => ({ ...one, p: [-one.p[0], one.p[1], one.p[2]], n: [-one.n[0], one.n[1], one.n[2]], turn: -one.turn });
-  const room = (spot, kind) => Math.min(...put.map((o) => len(sub(o.p, spot.p)) / (kind === "berry" ? BETWEEN : 0.043)));
-  for (const [kind, away] of [["berry", BAND + BERRY / 2 + 0.003], ["flower", BAND + FLOWER / 2 + 0.004]]) {
-    const free = spots.filter((spot) => spot.edge > away && spot.p[0] > (kind === "berry" ? 0.026 : 0.014));
+  for (const [group, { stamps, between, middle, room: spare, fold = 1 }] of groups.entries()) {
+    const room = (spot) => Math.min(...put.map((o) => len(sub(o.p, spot.p)) / between));
+    const away = BAND + Math.max(...stamps.map((s) => Math.max(s.high, s.wide))) / 2 + spare;
+    // Cloth that looks down or towards the other leg folds when a friend stands, and a drawing there would look squashed.
+    const free = spots.filter((spot) => spot.edge > away && spot.p[0] > middle && -spot.n[1] <= fold && -spot.n[0] <= fold - inside * (fold < 1));
+    /** The drawing that is farthest away from its next copy, so neighbours differ. */
+    const pick = (p) => {
+      const far = stamps.map((s) => Math.min(9, ...put.filter((o) => o.stamp === s).map((o) => len(sub(o.p, p)))));
+      return stamps[far.indexOf(Math.max(...far))];
+    };
     for (;;) {
       // The tightest spot that still has room comes next, so they pack evenly.
       let next = null, least = Infinity;
-      for (const spot of free) { const r = put.length ? room(spot, kind) : 1; if (r >= 1 && r < least) { least = r; next = spot; } }
+      for (const spot of free) { const r = put.length ? room(spot) : 1; if (r >= 1 && r < least) { least = r; next = spot; } }
       if (!next) break;
-      const one = { ...next, kind, turn: (random() - 0.5) * 0.7 };
+      const one = { ...next, group, stamp: pick(next.p), turn: (random() - 0.5) * 0.7 };
       put.push(one, mirror(one));
     }
   }
@@ -186,8 +227,9 @@ function scatter(points, triangles, facing, edgeDistance) {
 }
 
 /** Paints the picture: for every pixel, where it is on the cloth and what lies there. */
-function paint(points, triangles, { uv, facing }, put, edgeDistance) {
-  const data = Buffer.alloc(3 * SIZE * SIZE), done = new Uint8Array(SIZE * SIZE), CELL = 0.05, cells = new Map();
+function paint(points, triangles, { uv, facing }, put, edgeDistance, { size: SIZE, cloth, edge, line }) {
+  const reach = Math.max(...put.map(({ stamp: s }) => Math.hypot(s.high, s.wide))) / 2;
+  const data = Buffer.alloc(3 * SIZE * SIZE), done = new Uint8Array(SIZE * SIZE), CELL = Math.max(0.05, reach), cells = new Map();
   const cell = (p) => p.map((x) => Math.floor(x / CELL));
   for (const one of put) { const [x, y, z] = cell(one.p); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) { const id = `${x + i},${y + j},${z + k}`; cells.set(id, [...(cells.get(id) || []), one]); } }
   const blend = (a, b, t) => a.map((x, k) => x + (b[k] - x) * t), smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -196,6 +238,8 @@ function paint(points, triangles, { uv, facing }, put, edgeDistance) {
     const area = (at[1][0] - at[0][0]) * (at[2][1] - at[0][1]) - (at[2][0] - at[0][0]) * (at[1][1] - at[0][1]);
     if (Math.abs(area) < 1e-9) return;
     const spread = 1.5;
+    // Far from the edges there is nothing to measure, which saves most of the time.
+    const inner = Math.min(...where.map(edgeDistance)) - Math.max(...where.map((p, n) => len(sub(p, where[(n + 1) % 3])))) > BAND + LINE + 0.001;
     for (let y = Math.max(0, Math.floor(Math.min(...at.map((q) => q[1])) - spread)); y <= Math.min(SIZE - 1, Math.max(...at.map((q) => q[1])) + spread); y++) {
       for (let x = Math.max(0, Math.floor(Math.min(...at.map((q) => q[0])) - spread)); x <= Math.min(SIZE - 1, Math.max(...at.map((q) => q[0])) + spread); x++) {
         const b = ((x - at[0][0]) * (at[2][1] - at[0][1]) - (at[2][0] - at[0][0]) * (y - at[0][1])) / area, c = ((at[1][0] - at[0][0]) * (y - at[0][1]) - (x - at[0][0]) * (at[1][1] - at[0][1])) / area, a = 1 - b - c;
@@ -204,10 +248,10 @@ function paint(points, triangles, { uv, facing }, put, edgeDistance) {
         const w = [a, b, c].map((v) => Math.max(0, v)), all = w[0] + w[1] + w[2], p = mixed(where, w.map((v) => v / all));
         if (!inside && Math.hypot(...[0, 1].map((e) => at.reduce((sum, q, n) => sum + (q[e] * w[n]) / all, 0) - [x, y][e])) > spread) continue;
         done[k] = inside ? 2 : 1;
-        const far = edgeDistance(p);
-        let colour = blend(blend(PINK, LIGHT, smooth(BAND - 0.0007, BAND + 0.0007, far)), CREAM, smooth(BAND + LINE - 0.0007, BAND + LINE + 0.0007, far));
+        const far = inner ? 1 : edgeDistance(p);
+        let colour = blend(blend(edge, line, smooth(BAND - 0.0007, BAND + 0.0007, far)), cloth, smooth(BAND + LINE - 0.0007, BAND + LINE + 0.0007, far));
         for (const one of cells.get(cell(p).join()) || []) {
-          const d = sub(p, one.p), s = STAMPS[one.kind];
+          const d = sub(p, one.p), s = one.stamp;
           if (dot(facing[i], one.n) < 0.2 || Math.abs(dot(d, one.n)) > 0.03) continue;
           const u = (dot(d, one.right) / s.wide + 0.5) * s.w - 0.5, v = (dot(d, one.down) / s.high + 0.5) * s.h - 0.5;
           if (u < 0 || v < 0 || u >= s.w - 1 || v >= s.h - 1) continue;
@@ -222,12 +266,14 @@ function paint(points, triangles, { uv, facing }, put, edgeDistance) {
       }
     }
   });
-  for (let k = 0; k < done.length; k++) if (!done[k]) CREAM.forEach((x, q) => { data[3 * k + q] = x; });
+  for (let k = 0; k < done.length; k++) if (!done[k]) cloth.forEach((x, q) => { data[3 * k + q] = x; });
   return data;
 }
 
 const WIDTH = { VEC2: 2, VEC3: 3, VEC4: 4 };
-for (const friend of FRIENDS) {
+for (const id of wanted) for (const friend of FRIENDS) {
+  const look = LOOKS[id], groups = [];
+  for (const group of look.print) groups.push({ ...group, stamps: await Promise.all(group.drawings.map(([picture, long]) => stamp(picture, long))) });
   const f = openGlb(path.join(MODELS, `pastel-leggings-${friend}.glb`));
   const part = f.g.meshes[0].primitives[0];
   const read = (id) => { const all = f.acc(id), n = WIDTH[f.g.accessors[id].type]; return Array.from({ length: all.length / n }, (_, i) => [...all.subarray(n * i, n * i + n)]); };
@@ -239,9 +285,9 @@ for (const friend of FRIENDS) {
 
   const lines = open.map(([a, b]) => [points[a], sub(points[b], points[a])]);
   const edgeDistance = (p) => { let best = Infinity; for (const [from, way] of lines) { const d = sub(p, from), t = Math.min(1, Math.max(0, dot(d, way) / (dot(way, way) || 1))); const x = d[0] - way[0] * t, y = d[1] - way[1] * t, z = d[2] - way[2] * t; best = Math.min(best, x * x + y * y + z * z); } return Math.sqrt(best); };
-  const sheet = layOut(points, triangles, spot);
-  const put = scatter(points, triangles, sheet.facing, edgeDistance);
-  const data = paint(points, triangles, sheet, put, edgeDistance);
+  const sheet = layOut(points, triangles, spot, look.size);
+  const put = scatter(points, triangles, sheet.facing, edgeDistance, groups, friend === "penguin" ? 0.5 : 0.25);
+  const data = paint(points, triangles, sheet, put, edgeDistance, look);
 
   // A point that is on two flat pieces is there twice, once for each.
   const made = new Map(), from = [], places = [], corners = [];
@@ -251,13 +297,13 @@ for (const friend of FRIENDS) {
   for (const shape of part.targets || []) for (const [name, id] of Object.entries(shape)) shape[name] = write(id);
   part.indices = f.add(Uint16Array.from(corners), "SCALAR", { target: 34963 });
 
-  const picture = await sharp(data, { raw: { width: SIZE, height: SIZE, channels: 3 } }).webp({ quality: 88, smartSubsample: true, effort: 6 }).toBuffer();
+  const picture = await sharp(data, { raw: { width: look.size, height: look.size, channels: 3 } }).webp({ quality: 88, smartSubsample: true, effort: 6 }).toBuffer();
   f.swapPicture(0, picture);
-  Object.assign(f.g.images[0], { name: "StrawberryLeggings_Color", mimeType: "image/webp" });
+  Object.assign(f.g.images[0], { name: `${look.title}_Color`, mimeType: "image/webp" });
   for (const texture of f.g.textures) if (texture.source === 0) { texture.extensions = { EXT_texture_webp: { source: 0 } }; delete texture.source; }
   for (const key of ["extensionsUsed", "extensionsRequired"]) f.g[key] = [...new Set([...(f.g[key] || []), "EXT_texture_webp"])];
-  f.g.materials[part.material].name = "Legwear_StrawberryLeggings_Mat";
-  const file = path.join(OUT, `strawberry-leggings-${friend}.glb`);
+  f.g.materials[part.material].name = `Legwear_${look.title}_Mat`;
+  const file = path.join(OUT, `${id}-${friend}.glb`);
   f.pack(file);
-  console.log(`${friend}: edges ${ringsOf(open).map((ring) => ring.length).join(" + ")} points; ${put.filter((o) => o.kind === "berry").length} strawberries, ${put.filter((o) => o.kind === "flower").length} flowers; edges moved up to ${(moved * 100).toFixed(1)} cm; ${sheet.pieces} pieces, ${(1000 / (sheet.scale * SIZE)).toFixed(2)} mm per pixel; ${(fs.statSync(file).size / 1e3).toFixed()} kB (picture ${(picture.length / 1e3).toFixed()} kB)`);
+  console.log(`${id}, ${friend}: edges ${ringsOf(open).map((ring) => ring.length).join(" + ")} points; ${look.print.map((_, k) => put.filter((o) => o.group === k).length).join(" + ")} drawings; edges moved up to ${(moved * 100).toFixed(1)} cm; ${sheet.pieces} pieces, ${(1000 / (sheet.scale * look.size)).toFixed(2)} mm per pixel; ${(fs.statSync(file).size / 1e3).toFixed()} kB (picture ${(picture.length / 1e3).toFixed()} kB)`);
 }

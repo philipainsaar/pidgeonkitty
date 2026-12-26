@@ -282,6 +282,9 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       none("Bare legs"),
       fittedGarment("pastel-leggings", "Pastel Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("strawberry-leggings", "Strawberry Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
+      fittedGarment("sweet-treats-leggings", "Sweet Treats Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
+      fittedGarment("sleepy-sky-leggings", "Sleepy Sky Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
+      fittedGarment("bows-flowers-leggings", "Bows & Flowers Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("fishnet-tights", "Net Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       // One GLB for all characters; Feet_Tuck keeps the penguin's flipper feet inside.
       garment("rose-ribbon-leggings", "Rose Ribbon Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over", morphs: { Feet_Tuck: 1 } }),
