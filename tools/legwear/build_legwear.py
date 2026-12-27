@@ -1,7 +1,8 @@
 """Build fitted legwear garment GLBs (skinned to the shared rig) from each character's own body mesh.
 
 usage: python build_legwear.py <legwear dir> <repo>
-Writes <repo>/public/models/<id>-<cat|bear|penguin>.glb and previews <repo>/public/style-studio/previews/<id>-cat.png
+Writes <repo>/public/models/<id>-<cat|bear|penguin>.glb and previews <repo>/art/wardrobe_previews/<id>-cat.png
+(then run node tools/wardrobe/shrink_previews.mjs, which makes the small copies the game loads)
 """
 import io, json, struct, sys, os
 import numpy as np
@@ -14,7 +15,7 @@ from fit import foot_vertices, cover_morph
 from uv import field_uv
 
 OUT_MODELS = os.path.join(REPO, "public", "models")
-OUT_PREV = os.path.join(REPO, "public", "style-studio", "previews")
+OUT_PREV = os.path.join(REPO, "art", "wardrobe_previews")
 CHARS = ["cat", "bear", "penguin"]
 rng = np.random.default_rng(7)
 

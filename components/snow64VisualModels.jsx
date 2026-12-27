@@ -67,8 +67,8 @@ export function Snow64ModelProvider({children}) {
   useEffect(() => {
     let cancelled = false;
     for (const [name, path] of Object.entries(SNOW64_MODEL_PATHS)) {
-      // The animated rider is managed by useGLTF, not this static prop loader.
-      if (!path || name === "riderDesktop" || name === "riderMobile") continue;
+      // The riders are not in this list: useGLTF loads them.
+      if (!path) continue;
       loadStaticModel(path).then(model => {
         if (model && !cancelled) setModels(prev => ({...prev, [name]: model}));
       });

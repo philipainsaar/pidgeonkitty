@@ -112,17 +112,17 @@ const P = "/style-studio/previews/";
 const none = (label) => ({ id: "none", label, image: `${P}none.svg`, ready: true });
 const concept = (id, label, ext = "svg") => ({ id, label, image: `${P}${id}.${ext}`, ready: false });
 const piece = (id, label, nodes, extra = {}) => ({
-  id, label, image: `${P}${id}.png`, ready: true, wear: { nodes }, ...extra,
+  id, label, image: `${P}${id}.webp`, ready: true, wear: { nodes }, ...extra,
 });
 /** A held item in the right paw: `/models/held/<id>.glb` (unskinned, follows the paw). */
-const held = (id, label) => ({ id, label, image: `${P}${id}.png`, ready: true, wear: { held: `/models/held/${id}.glb` } });
+const held = (id, label) => ({ id, label, image: `${P}${id}.webp`, ready: true, wear: { held: `/models/held/${id}.glb` } });
 /** A separate garment GLB on the shared rig: `/models/<id>.glb`. */
 const garment = (id, label, extra = {}) => ({
-  id, label, image: `${P}${id}.png`, ready: true, wear: { url: `/models/${id}.glb` }, ...extra,
+  id, label, image: `${P}${id}.webp`, ready: true, wear: { url: `/models/${id}.glb` }, ...extra,
 });
 /** One garment GLB per character, `/models/<id>-<cat|bear|penguin>.glb` (koala/kangaroo borrow, see WARDROBE_FITTED_FROM); the card shows the cat icon. */
 const fittedGarment = (id, label, extra = {}) => ({
-  id, label, image: `${P}${id}-cat.png`, ready: true,
+  id, label, image: `${P}${id}-cat.webp`, ready: true,
   wear: Object.fromEntries(WARDROBE_CHARACTERS.map(({ id: character }) => {
     const from = WARDROBE_FITTED_FROM[character];
     const legs = LEG_SLOTS.includes(extra.slot) || !!extra.morphs?.Feet_Tuck;
@@ -134,7 +134,7 @@ const fittedGarment = (id, label, extra = {}) => ({
 
 /** Like fittedGarment, but every character has its own file, `/models/<id>-<character>.glb` (ear holes and straps differ per head, so nothing is borrowed). */
 const ownFittedGarment = (id, label, extra = {}) => ({
-  id, label, image: `${P}${id}-cat.png`, ready: true,
+  id, label, image: `${P}${id}-cat.webp`, ready: true,
   wear: Object.fromEntries(WARDROBE_CHARACTERS.map(({ id: character }) => [
     character, { url: `/models/${id}-${character.replace("alien-", "")}.glb` },
   ])),
@@ -144,7 +144,7 @@ const ownFittedGarment = (id, label, extra = {}) => ({
 export const WARDROBE_CATEGORIES = Object.freeze([
   {
     id: "tops", slot: "top", label: "Tops", short: "Tops",
-    icon: `${P}rainbow-jacket.png`,
+    icon: `${P}rainbow-jacket.webp`,
     items: [
       none("No top"),
       // Tops and bottoms set the tutu's fit morph so it sits over them (see WARDROBE_EXCLUSIVE_MORPHS).
@@ -227,7 +227,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   },
   {
     id: "bottoms", slot: "bottom", label: "Bottoms", short: "Bottoms",
-    icon: `${P}rainbow-pants.png`,
+    icon: `${P}rainbow-pants.webp`,
     items: [
       none("No bottoms"),
       // Skin-tight down to the ankles: UnderShorts_Fit sinks tights and socks under the skin where
@@ -252,7 +252,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   {
     // Own slot so a skirt can be worn over shorts / snow pants and with any top or jacket.
     id: "skirts", slot: "skirt", label: "Skirts", short: "Skirts",
-    icon: `${P}pastel-tutu.png`,
+    icon: `${P}pastel-tutu.webp`,
     items: [
       none("No skirt"),
       piece("pastel-tutu", "Pastel Star Tutu", ["Pastel_Skirt"]),
@@ -282,7 +282,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
     // leg warmers over both (tools/legwear/build_legwear.py keeps the shells in that order).
     // Shorts, snow pants, skirts, suits and boots go over all of them.
     id: "legwear", slot: "legs", slots: ["legs", "socks", "legwarmers"], label: "Legwear", short: "Legs",
-    icon: `${P}knit-socks-cat.png`,
+    icon: `${P}knit-socks-cat.webp`,
     items: [
       none("Bare legs"),
       fittedGarment("pastel-leggings", "Pastel Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
@@ -307,7 +307,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   },
   {
     id: "shoes", slot: "shoes", label: "Shoes", short: "Shoes",
-    icon: `${P}rainbow-boots.png`,
+    icon: `${P}rainbow-boots.webp`,
     items: [
       none("Bare paws"),
       // Boots tuck the pant legs in (pants morph BootsOn_Tuck) and the penguin's
@@ -338,7 +338,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   },
   {
     id: "hats", slot: "hat", label: "Hats", short: "Hats",
-    icon: `${P}rainbow-hood.png`,
+    icon: `${P}rainbow-hood.webp`,
     items: [
       none("No hat"),
       // Goggles worn over a hood use their original (hood) fit.
@@ -389,7 +389,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   },
   {
     id: "gloves", slot: "gloves", label: "Gloves", short: "Gloves",
-    icon: `${P}rainbow-mittens.png`,
+    icon: `${P}rainbow-mittens.webp`,
     items: [
       none("Bare paws"),
       piece("rainbow-mittens", "Rainbow Mittens", ["Rainbow_Gloves"]),
@@ -406,7 +406,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   },
   {
     id: "suits", slot: "suit", label: "Suits", short: "Suits",
-    icon: `${P}candy-onesie.png`,
+    icon: `${P}candy-onesie.webp`,
     items: [
       none("No suit"),
       // Padded one-piece; boots tuck its leg ends in (BootsOn_Tuck), backpack and bow sit over it like over a tee.
@@ -414,7 +414,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       // One-piece garment GLB on the shared rig; covers tops, bottoms and skirts.
       // Boots set BootsOn_Tuck, which also tucks its leg cuffs in.
       {
-        id: "candy-onesie", label: "Candy Onesie", image: `${P}candy-onesie.png`, ready: true,
+        id: "candy-onesie", label: "Candy Onesie", image: `${P}candy-onesie.webp`, ready: true,
         wear: { url: "/models/candy-onesie.glb" }, hides: ["top", "bottom", "skirt"],
       },
       garment("cherry-chalet-suit", "Cherry Chalet Suit", { hides: ["top", "bottom", "skirt"] }),
@@ -452,7 +452,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   },
   {
     id: "scarves", slot: "scarf", label: "Scarves", short: "Scarves",
-    icon: `${P}cosmic-scarf.png`,
+    icon: `${P}cosmic-scarf.webp`,
     items: [
       none("No scarf"),
       piece("cosmic-scarf", "Cosmic Plush Scarf", ["Base_Scarf"]),
@@ -475,7 +475,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   {
     // Seven layers worn together: an accessory (goggles, glasses...), a belt, a necklace, a bag, horns, side ears and wings.
     id: "accessories", slot: "accessory", slots: ["accessory", "belt", "necklace", "bag", "horns", "ears", "wings"], label: "Accessories", short: "Extras",
-    icon: `${P}rainbow-goggles.png`,
+    icon: `${P}rainbow-goggles.webp`,
     items: [
       none("No accessories"),
       // Rides on the waist of the outermost shorts / snow pants / tee: its ShortsOn_Fit,
@@ -522,7 +522,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
   {
     // Held in the right paw; works for every character (no `characters` list).
     id: "held", slot: "held", label: "Held items", short: "Hold",
-    icon: `${P}held-heart-wand.png`,
+    icon: `${P}held-heart-wand.webp`,
     items: [
       none("Empty paws"),
       held("held-heart-wand", "Heart Wand"),

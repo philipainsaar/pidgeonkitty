@@ -1,0 +1,96 @@
+# Files that stay in the project but are not put on the website, because the game never loads them.
+# Vercel keeps every published version, so leaving them out saves about 303 MB each time.
+# tests/snow360Published.test.mjs fails when the game does use one of them: take its line out here.
+
+# The friends with every built-in piece inside. The game loads the small copies in public/models/friends/
+# (tools/character/split_friends.mjs); the tools and tests need these.
+public/models/alien-bear-wardrobe.glb
+public/models/alien-cat-wardrobe.glb
+public/models/alien-kangaroo-wardrobe.glb
+public/models/alien-koala-wardrobe.glb
+public/models/alien-penguin-wardrobe.glb
+public/models/alien-tiger-wardrobe.glb
+
+# The first Style Studio page, replaced by the studio in the game, and its model
+public/models/alien-cat-snow360-outfit-v3.glb
+public/style-studio/index.html
+public/style-studio/main.js
+public/style-studio/styles.css
+
+# Clothes that were replaced: hoods that became whole hoodies, and pieces with a file of their own for every friend
+public/models/halloween-hood-bear.glb
+public/models/halloween-hood-cat.glb
+public/models/halloween-hood-penguin.glb
+public/models/halloween-hoodie.glb
+public/models/icecream-hood-bear.glb
+public/models/icecream-hood-cat.glb
+public/models/icecream-hood-penguin.glb
+public/models/icecream-hoodie.glb
+public/models/pink-checkered-vest.glb
+public/models/rainbow-fluffy-hood-bear.glb
+public/models/rainbow-fluffy-hood-cat.glb
+public/models/rainbow-fluffy-hood-penguin.glb
+public/models/rainbow-hoodie.glb
+public/models/snow360-bubblegum-vest-rigged.glb
+public/models/star-sweater.glb
+public/models/strawberry-hood-bear.glb
+public/models/strawberry-hood-cat.glb
+public/models/strawberry-hood-penguin.glb
+public/models/strawberry-hoodie.glb
+public/models/ugg-mocha-boots-bear.glb
+public/models/ugg-mocha-boots-cat.glb
+public/models/ugg-mocha-boots-penguin.glb
+
+# Older characters, boards, trees and scenery
+public/models/alien-cat-snow360-1.glb
+public/models/alien-cat-snow360-mobile-1.glb
+public/models/alien-cat-snow360-mobile.glb
+public/models/alien-cat-snow360.glb
+public/models/character-animated-mobile.glb
+public/models/character-animated.glb
+public/models/character-face-rig-mobile.glb
+public/models/character-face-rig.glb
+public/models/pidgeonkitty-snowboard-mobile.glb
+public/models/pidgeonkitty-snowboard.glb
+public/models/snow360-start-castle-OLD.glb
+public/models/snow64-cloud-fleece-detail.webp
+public/models/snow64-cloud-quilt-color.webp
+public/models/snow64-cloud-quilt-normal.webp
+public/models/snow64-cloud-soft-ground-v66.webp
+public/models/snow64-frost-shroom.glb
+public/models/snow64-tree-mobile1.glb
+public/models/snow64-tree.glb
+public/models/snow64-tree1.glb
+
+# Older skies, snow textures, pictures and music
+public/audio/snow64-theme.mp3
+public/audio/snow64-theme.webm
+public/audio/snow64-theme1.mp3
+public/audio/snow64-theme1.webm
+public/images/Snow360Logo-backgroundOLD.png
+public/images/Snow360LogoOLD.png
+public/images/snow360-cloud-frame.png
+public/images/snow360-cloud-play.png
+public/sky/snow360-atmospheric-sky-day-v90-mobile.hdr
+public/sky/snow360-atmospheric-sky-day-v90.hdr
+public/sky/snow360-atmospheric-sky-night-v90-mobile.hdr
+public/sky/snow360-atmospheric-sky-night-v90.hdr
+public/sky/snow360-cotton-sky-day-v87.hdr
+public/sky/snow360-cotton-sky-day.hdr
+public/sky/snow360-cotton-sky-night-v87.hdr
+public/sky/snow360-cotton-sky-night.hdr
+public/sky/snow360-sundae-cloud-sky-day-v88-mobile.hdr
+public/sky/snow360-sundae-cloud-sky-day-v88.hdr
+public/sky/snow360-sundae-cloud-sky-night-v88-mobile.hdr
+public/sky/snow360-sundae-cloud-sky-night-v88.hdr
+public/textures/snow64-cloud-pastel-fleece-v64.webp
+public/textures/snow64-cloud-pastel-ground-v64.webp
+public/textures/snow64-cloud-pastel-normal-v64.webp
+public/textures/snow64-cloud-reference-atlas-v64.webp
+public/textures/snow64-cloud-soft-ground-v65.webp
+public/textures/snow64-cloud-visible-color-v63.webp
+public/textures/snow64-cloud-visible-normal-v63.webp
+public/textures/snow64-cloud-visible-pile-v63.webp
+public/textures/snow64-cotton-candy-normal.webp
+public/textures/snow64-cotton-candy-pile.webp
+public/textures/snow64-cotton-candy-snow.webp

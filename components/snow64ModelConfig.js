@@ -4,8 +4,6 @@
  * model and maintains the existing boost gameplay behavior.
  */
 export const SNOW64_MODEL_PATHS = Object.freeze({
-  riderDesktop: "/models/alien-cat-snow360.glb",
-  riderMobile: "/models/alien-cat-snow360-mobile.glb",
   tree: null,
   treeLavender: "/models/snow64-sundae-tree-lavender.glb",
   treeMint: "/models/snow64-sundae-tree-mint.glb",
