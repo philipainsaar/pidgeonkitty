@@ -292,7 +292,7 @@ async function picture(shapes, { size = 1024, gap = 5, quality = 88 }) {
   return result;
 }
 
-/** Writes shapes as a .glb without bones. materials: { name: { shapes, size, rough, sheen, coat, fur, tile } }. */
+/** Writes shapes as a .glb without bones. materials: { name: { shapes, size, rough, sheen, coat, fur, tile, art } }. */
 export async function writeShapes(file, node, materials) {
   const g = { asset: { version: "2.0", generator: "SNOW360 soft shapes" }, extensionsUsed: ["EXT_texture_webp", "EXT_meshopt_compression"], extensionsRequired: ["EXT_texture_webp"], scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: node, mesh: 0 }], meshes: [{ name: node, primitives: [] }], materials: [], textures: [], images: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }], accessors: [], bufferViews: [], buffers: [] };
   const parts = []; let length = 0;
@@ -304,7 +304,8 @@ export async function writeShapes(file, node, materials) {
   for (const [name, m] of Object.entries(materials)) {
     const shapes = m.shapes.filter(Boolean); if (!shapes.length) continue;
     let art;
-    if (m.tile) { // one small picture, repeated: soft white fluff and the like
+    if (m.art) art = m.art; // a finished picture, like fabric() in outfit_kit.mjs makes: the shapes' uv are places on it
+    else if (m.tile) { // one small picture, repeated: soft white fluff and the like
       const S = 256, data = Buffer.alloc(S * S * 3), roll = (x, y) => { const f = (a, b, k) => noise(a * k, b * k, 3.7 * k), u = x / S, v = y / S, blend = (h) => { const a = h(u, v), b = h(u - 1, v), c = h(u, v - 1), d = h(u - 1, v - 1); return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v; }; return blend((a, b) => 0.6 * f(a + 5, b + 5, 9) + 0.4 * f(a + 5, b + 5, 21)); };
       for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = m.paint(roll(x, y)); for (let k = 0; k < 3; k++) data[3 * (y * S + x) + k] = toByte(c[k]); }
       art = { map: await sharp(data, { raw: { width: S, height: S, channels: 3 } }).webp({ quality: 90 }).toBuffer(), unit: m.tile }; for (const s of shapes) for (let i = 0; i < s.uv.length; i++) s.uv[i] /= m.tile;
@@ -319,7 +320,7 @@ export async function writeShapes(file, node, materials) {
     if (m.fur) material.extras = { fur: { ...m.fur, length: +(m.fur.length / SCALE).toFixed(4), density: Math.round(art.unit / m.fur.hair), hair: undefined } };
     g.materials.push(material);
     g.meshes[0].primitives.push({ attributes: { POSITION: accessor(P, "VEC3", { min: lo, max: hi }), NORMAL: accessor(re(nor, 3), "VEC3"), TEXCOORD_0: accessor(re(uv, 2), "VEC2") }, indices: accessor(used < 65536 ? Uint16Array.from(list) : Uint32Array.from(list), "SCALAR"), material: g.materials.length - 1 });
-    report.push(`${name} ${list.length / 3} triangles, picture ${((art.map.length + (art.normal?.length || 0)) / 1000) | 0} kB, ${(1000 * art.unit / (m.tile ? 256 : m.size || 1024) / SCALE).toFixed(1)} mm a pixel`);
+    report.push(`${name} ${list.length / 3} triangles, picture ${((art.map.length + (art.normal?.length || 0)) / 1000) | 0} kB, ${(1000 * art.unit / (m.art ? art.size : m.tile ? 256 : m.size || 1024) / SCALE).toFixed(1)} mm a pixel`);
   }
   g.buffers.push({ byteLength: length });
   const json = Buffer.from(JSON.stringify(g)), J = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 32)]), head = Buffer.alloc(20), mid = Buffer.alloc(8);

@@ -20,11 +20,12 @@ const OUT = path.join(REPO, "components/snow360WardrobeRoom.js"), TAU = Math.PI 
 const Cat = await fromRepo("components/snow360WardrobeCatalog.js"), body = bodyOf("cat"), ARM = /Bone_01[123678]/;
 
 // ---- the clothes, alone and together with another layer (a skirt is wider over a tee, a top over shorts)
-const outfits = {};
+const outfits = {}, liesDown = (item) => { const url = Cat.wardrobeWearFor(item, "alien-cat")?.url; return !!url && openGlb(path.join(REPO, "public", url)).g.meshes.some((m) => m.extras?.targetNames?.includes("CapeOn_Fit")); };
 for (const category of Cat.WARDROBE_CATEGORIES) for (const item of category.items) {
   const slot = Cat.wardrobeItemSlot(category, item), other = { top: ["bottom", "base-shorts"], bottom: ["top", "base-tee"], skirt: ["top", "base-tee"], suit: null }[slot];
   if (!item.wear || other === undefined) continue;
   outfits[`${slot}:${item.id}`] = { [slot]: item.id };
+  if (liesDown(item)) outfits[`${slot}:${item.id}^`] = { [slot]: item.id, scarf: "golden-maiden-cape" }; // its spikes lie down under a cape
   if (other) outfits[`${slot}:${item.id}+`] = { [slot]: item.id, [other[0]]: other[1] };
 }
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "snow360-room-"));
@@ -100,25 +101,26 @@ function underCape(key, belt, cloth) {
   const [slot, id] = key.split(":"), { morphs } = Cat.resolveWardrobe({ [slot]: id, scarf: "golden-maiden-cape" }, "alien-cat"), now = { ...morphs, ...Object.fromEntries(BELT_PARTS.map((name, i) => [name, belt?.[i] || 0])), ...Object.fromEntries(CAPE_PARTS.map((name) => [name, 0])) };
   return CAPE.map(({ rest, s, way, moves }) => { const p = rest.clone(); for (const [name, d] of Object.entries(moves)) if (now[name]) p.addScaledVector(d, now[name]); const need = cloth(p, way, 0.35, GAP); const on = need !== null && need < (reachOf[key] || REACH); return { on, clear: on, need: on ? Math.max(0, need + GAP) : 0, s }; }).filter((r) => r.s.reduce((a, v) => a + v, 0) > 0.35);
 }
-const arms = [1, -1].map((side) => armFrame(body, side)), rooms = {}, words = [];
-for (const dump of dumps) for (const { name, items } of dump.rig.outfits) {
-  const key = name.replace("+", ""), item = items.find(({ slot, item: id }) => `${slot}:${id}` === key), slot = key.split(":")[0];
+const arms = [1, -1].map((side) => armFrame(body, side)), rooms = {}, words = [], caped = new Set(Object.keys(outfits).filter((k) => k.endsWith("^")).map((k) => k.slice(0, -1))); for (const d of dumps) d.caped = caped;
+const last = (name) => "^+".indexOf(name.at(-1)); // each one by itself first, then under a cape, then with another layer
+for (const { dump, name, items } of dumps.flatMap((dump) => dump.rig.outfits.map((o) => ({ dump, ...o }))).sort((a, b) => last(a.name) - last(b.name))) {
+  const key = name.replace(/[+^]/, ""), item = items.find(({ slot, item: id }) => `${slot}:${id}` === key), slot = key.split(":")[0];
   if (!item) continue;
-  const fine = (part) => OVER_ALL[part].includes(key), fluff = fluffOf(slot, item.item), round = [], sleeve = [], trunk = cloth(dump, item.meshes, 0, fluff), sleeves = (slot === "top" || slot === "suit") && !name.endsWith("+") && cloth(dump, item.meshes, 0.5, fluff), outer = sleeves && cloth(dump, item.meshes, OVER_ALL.arms.includes(key) ? -1 : 0.05, fluff); // outer: studs near the shoulder count as well
+  const caped = name.endsWith("^"), fine = (part) => OVER_ALL[part].includes(key), fluff = fluffOf(slot, item.item), round = [], sleeve = [], trunk = cloth(dump, item.meshes, 0, fluff), sleeves = (slot === "top" || slot === "suit") && !name.endsWith("+") && cloth(dump, item.meshes, 0.5, fluff), outer = sleeves && cloth(dump, item.meshes, OVER_ALL.arms.includes(key) ? -1 : 0.05, fluff); // outer: studs near the shoulder count as well
   const RAYS = fine("belt") ? 240 : 72, TURNS = fine("arms") ? 160 : 48;
   if (trunk) for (const y of fine("belt") ? Array.from({ length: 21 }, (_, i) => 0.53 + 0.008 * i) : [0.53, 0.55, 0.57, 0.6, 0.62, 0.645, 0.67, 0.69]) for (let k = 0; k < RAYS; k++) { const t = (k / RAYS) * TAU, d = V(Math.cos(t), 0, Math.sin(t)), c = V(C, y, 0), skin = body.torso(c, d)?.d; if (!skin) continue; const h = trunk(c, d, 0.75); round.push({ clear: h !== null && y >= 0.6 && Math.cos(t) > 0.97, on: h !== null, need: h === null ? 0 : Math.max(0, h - skin), s: beltShares(c.addScaledVector(d, skin)) }); }
   if (sleeves) for (const m of arms) for (let t = 0.056; t < 0.235; t += fine("arms") ? 0.005 : 0.016) for (let k = 0; k < TURNS; k++) { const u = (k / TURNS) * TAU, c = m.a.clone().addScaledVector(m.d, t), d = m.x.clone().multiplyScalar(Math.cos(u)).addScaledVector(m.z, Math.sin(u)), skin = body.hit(c, d)?.d; if (!skin || skin > 0.25 || t < 0.1 - 0.045 * Math.max(0, d.dot(m.out)) ** 3) continue; const h = (d.dot(m.out) > 0.25 ? outer : sleeves)(c, d, 0.42); sleeve.push({ on: h !== null, need: h === null ? 0 : Math.max(0, h - skin - armFrame.spare(t)) + (STUDS[key] && d.dot(m.out) > 0.25 ? STUDS[key] : 0), s: armShares(m, c.addScaledVector(d, skin)) }); }
   const near = (rows) => rows.filter((r) => r.on).length > rows.length * 0.06, tidy = (l) => l.map((v) => +(v * 10).toFixed(2)), row = {};
   const over = (part, rows, x, most) => (fine(part) ? clearAll(rows, x, most) : x);
-  if (near(round)) row.belt = tidy(over("belt", round, fit(round, BELT_PARTS.length), 0.2));
-  if (near(sleeve)) row.arms = tidy(over("arms", sleeve, fit(sleeve, ARM_PARTS.length, { share: 0.985, push: 40 }), 0.2));
-  const all = (slot === "top" || slot === "suit") && !OVER_THE_CAPE.includes(key) && !hoodUp(slot, item.item) && !name.endsWith("+") && cloth(dump, item.meshes, -1, fluff), cover = all ? underCape(key, row.belt, all) : [];
+  if (near(round) && !caped) row.belt = tidy(over("belt", round, fit(round, BELT_PARTS.length), 0.2));
+  if (near(sleeve) && !caped) row.arms = tidy(over("arms", sleeve, fit(sleeve, ARM_PARTS.length, { share: 0.985, push: 40 }), 0.2));
+  const all = (slot === "top" || slot === "suit") && !OVER_THE_CAPE.includes(key) && !hoodUp(slot, item.item) && !name.endsWith("+") && (caped || !dump.caped.has(key)) && cloth(dump, item.meshes, -1, fluff), cover = all ? underCape(key, row.belt || rooms[key]?.belt, all) : [];
   // One thread at the neck is no reason to lift the whole collar.
   for (const part of [5, 6]) { const here = cover.filter((r) => r.s[part] > 0.5), few = here.filter((r) => r.need > GAP); if (few.length < here.length * 0.09) for (const r of few) { r.need = 0; r.on = false; } }
   if (cover.some((r) => r.need > GAP / 2)) row.cape = tidy(clearAll(cover, fit(cover, CAPE_PARTS.length, { push: 60 }), REACH));
   const left = (rows, x) => { const d = rows.filter((r) => r.on).map((r) => r.s.reduce((a, v, i) => a + v * x[i] / 10, 0) - r.need); return `under ${(100 * d.filter((v) => v < -0.006).length / d.length).toFixed(0)}%, gap ${(1000 * d.reduce((a, v) => a + Math.max(0, v), 0) / d.length).toFixed(0)}`; };
   if (row.cape) words.push(`${name.padEnd(38)} cape ${row.cape.join(" ").padEnd(42)} ${left(cover, row.cape)}`); if (row.belt) words.push(`${name.padEnd(38)} belt ${row.belt.join(" ").padEnd(32)} ${left(round, row.belt)}`); if (row.arms) words.push(`${name.padEnd(38)} arms ${row.arms.join(" ").padEnd(42)} ${left(sleeve, row.arms)}`);
-  const r = (rooms[key] ??= {}); if (name.endsWith("+")) { if (row.belt?.some((v, i) => Math.abs(v - (r.belt?.[i] || 0)) > 0.04)) r.over = row.belt; } else Object.assign(r, row);
+  const r = (rooms[key] ??= {}); if (caped) { if (row.cape) r.cape = row.cape; } else if (name.endsWith("+")) { if (row.belt?.some((v, i) => Math.abs(v - (r.belt?.[i] || 0)) > 0.04)) r.over = row.belt; } else Object.assign(r, row);
 }
 if (process.argv.includes("--words")) console.log(words.sort().join("\n"));
 const list = Object.entries(rooms).sort(([a], [b]) => (a < b ? -1 : 1));

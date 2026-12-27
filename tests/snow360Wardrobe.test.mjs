@@ -553,6 +553,31 @@ test("Golden Maiden set: eight loose pieces, one small file each for all charact
   }
 });
 
+const DURIAN_CANDY = { hat: "tropical-fruit-hair", accessory: "durian-sunglasses", top: "jackfruit-hoodie", bottom: "jackfruit-shorts", legs: "durian-leggings", shoes: "durian-shoes" };
+
+test("Durian Candy set: seven loose pieces that make room for each other", () => {
+  for (const { id: character } of WARDROBE_CHARACTERS) {
+    const { urls, morphs } = resolveWardrobe(DURIAN_CANDY, character), legs = urls.filter((url) => url.includes("durian-leggings"));
+    assert.equal(legs.length, 1, character);
+    assert.match(legs[0], /^\/models\/durian-leggings-(cat|bear|penguin)\.glb$/, character);
+    assert.deepEqual(urls.filter((url) => url !== legs[0]).sort(), Object.values(DURIAN_CANDY).filter((id) => id !== "durian-leggings").map((id) => `/models/${id}.glb`).sort(), character);
+    assert.deepEqual([morphs.Feet_Tuck, morphs.UnderShorts_Fit, morphs.SkirtOn_Fit, morphs.CapeOn_Fit], [1, 1, 0, 0], character);
+    assert.ok(resolveWardrobe({ ...DURIAN_CANDY, top: "chameleon-spike-top" }, character).urls.includes("/models/chameleon-spike-top.glb"), character);
+  }
+  for (const id of ["jackfruit-hoodie", "chameleon-spike-top", "jackfruit-shorts", "durian-shoes", "tropical-fruit-hair", "durian-sunglasses", "durian-leggings-cat", "durian-leggings-bear", "durian-leggings-penguin"]) assert.ok(fs.statSync(new URL(`../public/models/${id}.glb`, import.meta.url)).size < 1.6e6, id);
+  // Under any skirt, cape or backpack the spikes lie down and the hem hangs straight.
+  const top = (outfit) => { const { SkirtOn_Fit, TightSkirtOn_Fit, CapeOn_Fit, BackpackOn_Fit } = resolveWardrobe({ top: "chameleon-spike-top", ...outfit }, "alien-cat").morphs; return [SkirtOn_Fit, TightSkirtOn_Fit, CapeOn_Fit, BackpackOn_Fit]; };
+  assert.deepEqual(top({}), [0, 0, 0, 0]);
+  assert.deepEqual(top({ skirt: "golden-maiden-skirt" }), [1, 0, 0, 0]);
+  assert.deepEqual(top({ skirt: "crusader-skirt", bag: "heart-backpack" }), [1, 1, 0, 1]);
+  for (const scarf of ["golden-maiden-cape", "crusader-cape", "scarlet-rose-cape"]) assert.deepEqual(top({ scarf }), [0, 0, 1, 0], scarf);
+  assert.deepEqual(glbTargetNames("/models/chameleon-spike-top.glb"), ["PantsOn_Fit", "BackpackOn_Fit", "CapeOn_Fit", "SkirtOn_Fit", "TightSkirtOn_Fit"]);
+  assert.deepEqual(glbTargetNames("/models/jackfruit-hoodie.glb"), ["PantsOn_Fit", "SkirtOn_Fit", "BackpackOn_Fit", "CapeOn_Fit"]);
+  assert.deepEqual(glbTargetNames("/models/jackfruit-shorts.glb"), ["ShirtOn_Fit", "Feet_Tuck"]);
+  assert.deepEqual(glbTargetNames("/models/durian-shoes.glb"), ["UnderShorts_Fit"]);
+  for (const body of ["cat", "bear", "penguin"]) assert.ok(glbTargetNames(`/models/durian-leggings-${body}.glb`).includes("SkirtOn_Fit"), body);
+});
+
 test("the golden cape makes room for wide skirts, and the golden top lies flat under tight ones", () => {
   const cape = (outfit) => resolveWardrobe({ scarf: "golden-maiden-cape", ...outfit }, "alien-cat").morphs;
   // It lifts over big bows at the back, over collars and shoulder studs, and stays where it is without them.
