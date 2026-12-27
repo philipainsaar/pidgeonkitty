@@ -446,7 +446,7 @@ test("festive demon: dress, boots and wings are one GLB each; glasses, horns, si
   }
   for (const id of ["festive-demon-dress", "festive-demon-boots", "festive-demon-wings"]) {
     assert.ok(fs.existsSync(new URL(`../public/models/${id}.glb`, import.meta.url)), id);
-    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
   }
   assert.equal(findWardrobeCategory("wings").id, "accessories");
 });
@@ -459,7 +459,7 @@ test("raven gown: skirt, corset and fur collar are one GLB each for every charac
   }
   for (const id of ["raven-gown-skirt", "raven-gown-corset", "raven-gown-fur-collar"]) {
     assert.ok(fs.existsSync(new URL(`../public/models/${id}.glb`, import.meta.url)), id);
-    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
   }
 });
 
@@ -473,7 +473,7 @@ test("rose ribbon: top, skirt, sleeves, leggings and shoes are one GLB each, hai
   }
   for (const id of ["rose-ribbon-top", "rose-ribbon-skirt", "rose-ribbon-sleeves", "rose-ribbon-leggings", "rose-ribbon-shoes"]) {
     assert.ok(fs.existsSync(new URL(`../public/models/${id}.glb`, import.meta.url)), id);
-    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
   }
 });
 
@@ -488,7 +488,7 @@ test("demonette princess: top, skirt, wristbands and wings are one GLB each, hai
   }
   for (const id of ["demonette-princess-top", "demonette-princess-skirt", "demonette-princess-wristbands", "demonette-princess-wings"]) {
     assert.ok(fs.existsSync(new URL(`../public/models/${id}.glb`, import.meta.url)), id);
-    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
   }
 });
 
@@ -502,7 +502,7 @@ test("crusader: cape, belt, skirt, arm guards, leg guards and boots are one GLB 
   }
   for (const id of ids) {
     assert.ok(fs.existsSync(new URL(`../public/models/${id}.glb`, import.meta.url)), id);
-    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
   }
 });
 
@@ -524,7 +524,7 @@ test("Starlight and Cloud sets: one GLB each for all characters, small files, so
     for (const { name, extras } of materials) if (extras?.fur) {
       assert.ok(extras.fur.shells <= 16 && extras.fur.length < 0.06 && extras.fur.density > 0, `${id} ${name}`);
     }
-    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
   }
 });
 
@@ -542,7 +542,7 @@ test("Golden Maiden set: eight loose pieces, one small file each for all charact
   for (const id of Object.values(GOLDEN_MAIDEN)) {
     const file = new URL(`../public/models/${id}.glb`, import.meta.url);
     assert.ok(fs.statSync(file).size < 1.2e6, id);
-    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
   }
   assert.deepEqual(glbTargetNames("/models/golden-maiden-cape.glb"), ["ShirtOn_Fit", "BulkyOn_Fit", "CollarOn_Fit", "BackpackOn_Fit", "WaistSide_Room", "WaistBack_Room", "HipsSide_Room", "HipsBack_Room", ...WARDROBE_CAPE_MORPHS]);
   assert.deepEqual(glbTargetNames("/models/golden-maiden-shield.glb"), ["ShirtOn_Fit", "BulkyOn_Fit", "BackOn_Fit"]);

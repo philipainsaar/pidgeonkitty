@@ -32,9 +32,10 @@ for c in cat bear penguin; do
   node tools/legwear/dump_body.mjs . public/models/alien-$c-wardrobe.glb tools/legwear/work/$c-shorts.json tools/legwear/work/$c-shorts.bin Base_Pants
   node tools/legwear/dump_body.mjs . public/models/alien-$c-wardrobe.glb tools/legwear/work/$c-pants.json tools/legwear/work/$c-pants.bin Rainbow_Pants
 done
-# 2. build public/models/<id>-<cat|bear|penguin>.glb and previews/<id>-cat.png
+# 2. build public/models/<id>-<cat|bear|penguin>.glb and art/wardrobe_previews/<id>-cat.png
 #    (optionally name garment ids after the repo to rebuild only those, e.g. ... . knit-socks leg-warmers)
 cp tools/legwear/body.py tools/legwear/fit.py tools/legwear/uv.py tools/legwear/work/ && python tools/legwear/build_legwear.py tools/legwear/work .
+node tools/wardrobe/shrink_previews.mjs   # the small lookbook pictures the game loads
 ```
 
 `review/` holds before/after screenshots from the fit review and `review/harness/`, the headless
