@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, WARDROBE_NODE_NAMES, resolveWardrobe,
-  wardrobeWearFor, isWardrobeItemAvailable, findWardrobeItem, WARDROBE_SLOTS, findWardrobeCategory, WARDROBE_THICK_CLOTHES,
+  wardrobeWearFor, isWardrobeItemAvailable, findWardrobeItem, WARDROBE_SLOTS, findWardrobeCategory, WARDROBE_THICK_CLOTHES, wardrobeItemSlot,
 } from "../components/snow360WardrobeCatalog.js";
+import { WARDROBE_ARM_MORPHS, WARDROBE_BELT_MORPHS, WARDROBE_CAPE_MORPHS, WARDROBE_ROOM } from "../components/snow360WardrobeRoom.js";
 import {
   readSnow360Outfit, writeSnow360Outfit, SNOW360_OUTFIT_KEY, EMPTY_SNOW360_OUTFIT,
 } from "../components/snow360Wardrobe.js";
@@ -525,6 +526,57 @@ test("Starlight and Cloud sets: one GLB each for all characters, small files, so
     }
     assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
   }
+});
+
+const GOLDEN_MAIDEN = { hat: "golden-maiden-hair", top: "golden-maiden-top", gloves: "golden-maiden-arm-guards", skirt: "golden-maiden-skirt", belt: "golden-maiden-belt", shoes: "golden-maiden-boots", scarf: "golden-maiden-cape", bag: "golden-maiden-shield" };
+
+test("Golden Maiden set: eight loose pieces, one small file each for all characters", () => {
+  for (const { id: character } of WARDROBE_CHARACTERS) {
+    const { urls, morphs } = resolveWardrobe(GOLDEN_MAIDEN, character);
+    assert.deepEqual([...urls].sort(), Object.values(GOLDEN_MAIDEN).map((id) => `/models/${id}.glb`).sort(), character);
+    assert.equal(morphs.Feet_Tuck, 1, character);
+    assert.equal(morphs.BackpackOn_Fit, 1, "the cape lies flat under the shield");
+    const mixed = resolveWardrobe({ top: "base-tee", hat: "golden-maiden-hair", skirt: "crusader-skirt", bag: "golden-maiden-shield" }, character);
+    assert.deepEqual([...mixed.urls].sort(), ["crusader-skirt", "golden-maiden-hair", "golden-maiden-shield"].map((id) => `/models/${id}.glb`), character);
+  }
+  for (const id of Object.values(GOLDEN_MAIDEN)) {
+    const file = new URL(`../public/models/${id}.glb`, import.meta.url);
+    assert.ok(fs.statSync(file).size < 1.2e6, id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.png`, import.meta.url)), id);
+  }
+  assert.deepEqual(glbTargetNames("/models/golden-maiden-cape.glb"), ["ShirtOn_Fit", "BulkyOn_Fit", "CollarOn_Fit", "BackpackOn_Fit", "WaistSide_Room", "WaistBack_Room", "HipsSide_Room", "HipsBack_Room", ...WARDROBE_CAPE_MORPHS]);
+  assert.deepEqual(glbTargetNames("/models/golden-maiden-shield.glb"), ["ShirtOn_Fit", "BulkyOn_Fit", "BackOn_Fit"]);
+  for (const [id, bone] of [["golden-maiden-hair", "Sway_Braid_0"], ["golden-maiden-shield", "Sway_Shield_0"], ...[0, 1, 2, 3].map((chain) => ["golden-maiden-cape", `Sway_Cape${chain}_0`])]) {
+    const bytes = fs.readFileSync(new URL(`../public/models/${id}.glb`, import.meta.url));
+    const { nodes } = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
+    assert.ok(nodes.some(({ name }) => name === bone), `${id} has ${bone}`);
+  }
+});
+
+test("the golden cape makes room for wide skirts, and the golden top lies flat under tight ones", () => {
+  const cape = (outfit) => resolveWardrobe({ scarf: "golden-maiden-cape", ...outfit }, "alien-cat").morphs;
+  // It lifts over big bows at the back, over collars and shoulder studs, and stays where it is without them.
+  assert.ok(WARDROBE_CAPE_MORPHS.every((name) => cape({ top: "base-tee" })[name] === 0));
+  assert.ok(cape({ suit: "sakura-kimono" }).CapeLong_Room > 0.5);
+  assert.ok(cape({ top: "biker-jacket" }).CapeCollarSide_Room > 0.5 && cape({ top: "biker-jacket" }).CapeSide_Room > 0.5);
+  assert.equal(cape({}).HipsBack_Room, 0);
+  assert.ok(cape({ skirt: "demonette-princess-skirt" }).HipsBack_Room > cape({ skirt: "golden-maiden-skirt" }).HipsBack_Room);
+  assert.deepEqual(glbTargetNames("/models/golden-maiden-top.glb"), ["PantsOn_Fit", "TightSkirtOn_Fit"]);
+  for (const [skirt, tight] of [["crusader-skirt", 1], ["demonette-princess-skirt", 1], ["raven-gown-skirt", 1], ["golden-maiden-skirt", 0], ["none", 0]]) assert.equal(resolveWardrobe({ top: "golden-maiden-top", skirt }, "alien-cat").morphs.TightSkirtOn_Fit, tight, skirt);
+});
+
+test("the golden belt and arm guards make room for exactly what is worn under them", () => {
+  for (const [slot, id] of Object.keys(WARDROBE_ROOM).map((key) => key.split(":"))) assert.ok(findWardrobeItem(slot, id), `${slot}:${id}`);
+  // Every top, skirt and suit has been measured (after a new one: node tools/wardrobe/measure_room.mjs).
+  for (const category of WARDROBE_CATEGORIES) for (const item of category.items) if (item.wear && ["top", "bottom", "skirt", "suit"].includes(wardrobeItemSlot(category, item))) assert.ok(WARDROBE_ROOM[`${wardrobeItemSlot(category, item)}:${item.id}`], item.id);
+  assert.deepEqual(glbTargetNames("/models/golden-maiden-belt.glb"), [...WARDROBE_BELT_MORPHS]);
+  assert.deepEqual(glbTargetNames("/models/golden-maiden-arm-guards.glb"), [...WARDROBE_ARM_MORPHS]);
+  const belt = (outfit) => { const { garmentMorphs } = resolveWardrobe({ belt: "golden-maiden-belt", ...outfit }, "alien-cat"); return WARDROBE_BELT_MORPHS.map((name) => garmentMorphs["/models/golden-maiden-belt.glb"][name]); };
+  const arms = (outfit) => { const { morphs } = resolveWardrobe({ gloves: "golden-maiden-arm-guards", ...outfit }, "alien-cat"); return WARDROBE_ARM_MORPHS.map((name) => morphs[name]); };
+  assert.ok([...belt({}), ...arms({}), ...arms({ top: "racer-vest" })].every((v) => v === 0), "close on the skin without clothes or sleeves");
+  assert.deepEqual(belt({ top: "white-tank" }), WARDROBE_ROOM["top:white-tank"].belt, "cropped tops reach the belt");
+  assert.deepEqual(belt({ top: "base-tee", skirt: "golden-maiden-skirt" }), WARDROBE_ROOM["skirt:golden-maiden-skirt"].over.map((v, i) => Math.max(v, WARDROBE_ROOM["top:base-tee"].belt[i])), "the outermost layer counts");
+  assert.deepEqual(arms({ top: "rainbow-jacket" }), WARDROBE_ROOM["top:rainbow-jacket"].arms);
 });
 
 test("backpack, bow and knit scarf lie on thick clothes, wings and each other instead of sinking in", () => {

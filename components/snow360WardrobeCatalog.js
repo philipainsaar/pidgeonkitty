@@ -39,6 +39,7 @@
  */
 
 import { pieceFile } from "./snow360FriendFiles.js";
+import { WARDROBE_ARM_MORPHS, WARDROBE_BELT_MORPHS, WARDROBE_CAPE_MORPHS, WARDROBE_ROOM } from "./snow360WardrobeRoom.js";
 
 export const WARDROBE_CHARACTERS = Object.freeze([
   Object.freeze({ id: "alien-cat", label: "Alien Cat", short: "Cat", icon: "🐱" }),
@@ -100,6 +101,7 @@ export const WARDROBE_THICK_CLOTHES = Object.freeze({
   "suit:candy-onesie": [1.3, 1], "suit:cherry-chalet-suit": [1.1, 0.8], "suit:starfall-overalls": [1.4, 0.5], "suit:pastel-sailor": [1, 0.6], "suit:titan-suit": [0.9, 0.5],
   "suit:pearl-tide-dress": [1, 1], "suit:nautical-doll-dress": [0.8, 0], "suit:lily-pond-dress": [0.5, 0.4], "suit:sakura-kimono": [1.6, 0.6], "suit:crimson-blossom-kimono-dress": [1.2, 0.4],
   "wings:festive-demon-wings": [0, 0, 1], "wings:demonette-princess-wings": [0, 0, 1],
+  "scarf:golden-maiden-cape": [0.7, 0, 1],
 });
 
 export const WARDROBE_EXCLUSIVE_MORPHS = Object.freeze([
@@ -219,6 +221,8 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       piece("panda-jacket", "Panda Jacket", ["Panda_Jacket", "Panda_ZipperTab"], { hides: ["skirt"] }),
       // Starlight set and Cloud set (tools/wardrobe/new_looks.mjs): one GLB each for all characters; their fluff is grown by the game (snow360GarmentFur.js).
       garment("star-fleece", "Starlight Fleece", { morphs: { ShirtOn_Fit: 1 } }),
+      // Golden Maiden set (tools/wardrobe/golden_maiden.mjs): loose pieces that go with every other style.
+      garment("golden-maiden-top", "Golden Maiden Top", { morphs: { ShirtOn_Fit: 1 } }),
     ],
   },
   {
@@ -262,13 +266,14 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("strawberry-frill-skirt", "Strawberry Frill Skirt"),
       garment("scarlet-rose-skirt", "Scarlet Rose Pleated Skirt"),
       // Long strap skirt with buckles, silver cords and an arched lace hem; the tail pokes through the straps.
-      garment("raven-gown-skirt", "Raven Gown Strap Skirt"),
+      garment("raven-gown-skirt", "Raven Gown Strap Skirt", { morphs: { TightSkirtOn_Fit: 1 } }),
       // Rose Ribbon dress skirt with its petticoat, side bows and 3D roses.
       garment("rose-ribbon-skirt", "Rose Ribbon Dress Skirt"),
       // Demonette Princess pleated skirt with its gem belt and petticoat.
-      garment("demonette-princess-skirt", "Demonette Princess Skirt"),
+      garment("demonette-princess-skirt", "Demonette Princess Skirt", { morphs: { TightSkirtOn_Fit: 1 } }),
       // Crusader skirt (pink lace scallops): one GLB for all characters (fitted to the cat).
-      garment("crusader-skirt", "Crusader Lace Skirt"),
+      garment("crusader-skirt", "Crusader Lace Skirt", { morphs: { TightSkirtOn_Fit: 1 } }),
+      garment("golden-maiden-skirt", "Golden Maiden Skirt"),
     ],
   },
   {
@@ -324,6 +329,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("rose-ribbon-shoes", "Rose Ribbon Shoes", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.032 }),
       // Crusader boots: low sky blue boots; the leg guards stay visible above them.
       garment("crusader-boots", "Crusader Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 } }),
+      garment("golden-maiden-boots", "Golden Maiden Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.012 }),
       fittedGarment("candy-bead-sandals", "Candy Bead Platform Sandals", { morphs: { Feet_Tuck: 1 }, lift: 0.05 }),
       fittedGarment("puffbeard-boots", "Puffbeard Pirate Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"] }),
       // Low fluffy sneakers on snow-puff soles, built round the real feet (one file for all characters).
@@ -367,6 +373,8 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       ownFittedGarment("festive-demon-hair", "Festive Demon Hair"),
       // Rose Ribbon hair: violet fringe hair with two buns and curled twin tails; ears and antennas pass through. One file per character.
       ownFittedGarment("rose-ribbon-hair", "Rose Ribbon Twin-Tail Hair"),
+      // One file for everyone: the locks leave room for all ears, the braid swings (Sway_Braid).
+      garment("golden-maiden-hair", "Golden Maiden Braid Hair"),
       // Demonette Princess hair: long black and violet hair with two bows; swings through its Sway_ bones (snow360HairSway.js). One file per character.
       ownFittedGarment("demonette-princess-hair", "Demonette Princess Long Hair"),
       fittedGarment("sun-visor", "Sun Visor Cap"),
@@ -393,6 +401,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("demonette-princess-wristbands", "Demonette Princess Wristbands"),
       // Crusader arm guards: white and pink guards with a flared elbow.
       garment("crusader-arm-guards", "Crusader Arm Guards"),
+      garment("golden-maiden-arm-guards", "Golden Maiden Arm Guards"),
     ],
   },
   {
@@ -457,6 +466,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("scarlet-rose-cape", "Scarlet Rose Bat-Wing Cape"),
       // Crusader cape: mint cowl and long back cape with a winged heart; swings through its Sway_ bones (snow360HairSway.js). One GLB for all characters.
       garment("crusader-cape", "Crusader Heart Cape"),
+      garment("golden-maiden-cape", "Golden Maiden Cape"),
       // Plush white V-neck fur collar from the Raven Gown set (one GLB for all characters).
       garment("raven-gown-fur-collar", "Raven Gown Fur Collar"),
       garment("frost-scarf", "Frost Knit Scarf"),
@@ -476,6 +486,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("kimono-obi", "Sakura Obi with Star Bow", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
       // Crusader belt with a gold buckle and hip pouches, made to sit over the Crusader skirt.
       garment("crusader-belt", "Crusader Heart Belt", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
+      garment("golden-maiden-belt", "Golden Heart Belt", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
       // Lies on the tee when a top is worn (ShirtOn_Fit), on the bare chest otherwise.
       garment("pink-midnight-necklaces", "Pink Midnight Necklaces", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
       garment("marshmallow-collar", "Marshmallow Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
@@ -504,6 +515,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       // On the back: a puffy heart with cloud wings, and a satin bow with a sash round the waist.
       // Worn together, the bow's knot and star make room for the heart (BackpackOn_Fit).
       garment("heart-backpack", "Heart Backpack", { slot: "bag", morphs: { BackpackOn_Fit: 1 }, note: "Bag layer · worn with everything else in Extras" }),
+      garment("golden-maiden-shield", "Sleepy Sun Shield", { slot: "bag", morphs: { BackpackOn_Fit: 1 }, note: "Bag layer · worn with everything else in Extras" }),
       garment("star-bow", "Star Bow", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
     ],
   },
@@ -600,7 +612,21 @@ export const WARDROBE_MORPH_NAMES = Object.freeze([...new Set([
   ...Object.keys(WARDROBE_MORPH_DEFAULTS),
   ...WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => Object.keys(item.morphs || {}))),
   ...Object.values(WARDROBE_LEGWEAR_FIT_MORPHS).flatMap(Object.keys), "BulkyOn_Fit", "CollarOn_Fit", "BackOn_Fit",
+  ...WARDROBE_BELT_MORPHS, ...WARDROBE_ARM_MORPHS, ...WARDROBE_CAPE_MORPHS,
 ])]);
+
+const ROUND_THE_BODY = new Set(["top", "bottom", "skirt", "suit"]);
+/** The room the Golden Heart Belt, the Golden Maiden Arm Guards and the Golden Maiden Cape need for everything worn under them (WARDROBE_ROOM). */
+function roomMorphs(worn) {
+  const layers = worn.filter(({ slot }) => ROUND_THE_BODY.has(slot));
+  const rooms = layers.map(({ slot, item }) => WARDROBE_ROOM[`${slot}:${item.id}`] || {});
+  const most = (names, of) => names.map((name, i) => [name, Math.max(0, ...rooms.map((room) => of(room)?.[i] || 0))]);
+  return Object.fromEntries([
+    ...most(WARDROBE_BELT_MORPHS, (room) => (layers.length > 1 && room.over) || room.belt),
+    ...most(WARDROBE_ARM_MORPHS, (room) => room.arms),
+    ...most(WARDROBE_CAPE_MORPHS, (room) => room.cape),
+  ]);
+}
 
 /** Default morph values, then each worn item's morphs, then the exclusive groups resolved. */
 function fitMorphs(worn) {
@@ -649,10 +675,11 @@ export function resolveWardrobe(outfit, character) {
     worn.push({ slot, item });
   }
   const lift = Math.max(0, ...worn.map(({ item }) => item.lift || 0));
-  const morphs = fitMorphs(worn);
+  const room = roomMorphs(worn);
+  const morphs = { ...fitMorphs(worn), ...room };
   const garmentMorphs = {};
   if (waistUrls.length) {
-    const waist = fitMorphs(worn.filter(({ item }) => !item.cropped));
+    const waist = { ...fitMorphs(worn.filter(({ item }) => !item.cropped)), ...room };
     for (const url of waistUrls) garmentMorphs[url] = waist;
   }
   return { nodes, pieces, urls, helds, morphs, garmentMorphs, lift };

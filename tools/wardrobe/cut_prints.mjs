@@ -1,7 +1,7 @@
 // Cuts a sheet with small drawings (from a picture maker: these are from ChatGPT Codex) into single drawings with a clear background,
 // for tools/wardrobe/leggings.mjs. Run in the repo root:
 //
-//   node tools/wardrobe/cut_prints.mjs [sweet-treats sleepy-sky bows-flowers]
+//   node tools/wardrobe/cut_prints.mjs [sweet-treats sleepy-sky bows-flowers golden-charms]
 //
 // Reads art/wardrobe_prints/<sheet>.* (not changed) and writes art/wardrobe_prints/<sheet>/<drawing>.png.
 import fs from "node:fs";
@@ -29,6 +29,10 @@ const SHEETS = {
   "bows-flowers": {
     file: "bows-flowers.webp", line: [112, 72, 64], holes: [[1123, 869]],
     drawings: { "pink-bow": [396, 188], "lilac-bow": [1135, 188], daisy: [394, 531], tulip: [1123, 531], butterfly: [398, 869], "pearl-heart": [1123, 869] },
+  },
+  "golden-charms": {
+    file: "golden-charms.webp", line: [116, 66, 18],
+    drawings: { sun: [269, 270], "winged-heart": [769, 290], crown: [1276, 260], star: [264, 750], flower: [760, 750], bow: [1271, 730] },
   },
 };
 
