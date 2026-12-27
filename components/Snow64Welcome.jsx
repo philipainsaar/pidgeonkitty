@@ -98,6 +98,7 @@ export default function Snow64Welcome(){
   const [studioView,setStudioView]=useState("front");
   const [studioYaw,setStudioYaw]=useState(0);
   const [studioZoom,setStudioZoom]=useState(1);
+  const [studioRoom,setStudioRoom]=useState(null); // free pixels beside the panel's columns on a phone held sideways
   const [studioMirror,setStudioMirror]=useState(true);
   const [outfitRevision,setOutfitRevision]=useState(0);
   const startStudio=useCallback(()=>{
@@ -236,7 +237,7 @@ export default function Snow64Welcome(){
           stage={stage} onComplete={onComplete} visible={assetsReady}
           studio={{open:studioOpen,outfit:studioOpen?studioOutfit:savedOutfit,animation:studioAnimation,
             playing:studioPlaying,speed:studioSpeed,view:studioView,yaw:studioYaw,
-            zoom:studioZoom,mirror:studioMirror,saves:outfitRevision}}/>
+            zoom:studioZoom,room:studioRoom,mirror:studioMirror,saves:outfitRevision}}/>
       </Canvas>}
       <style>{`
         @keyframes snow360LogoHover {0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-5px)}}
@@ -357,7 +358,7 @@ export default function Snow64Welcome(){
         mirror={studioMirror} setMirror={setStudioMirror}
         rotate={d=>setStudioYaw(v=>v+d)}
         zoom={d=>setStudioZoom(v=>Math.max(.7,Math.min(1.7,v+d)))}
-        onClose={closeStudio} onSave={saveStudio}/>}
+        onRoom={setStudioRoom} onClose={closeStudio} onSave={saveStudio}/>}
     </div>}
   </>;
 }

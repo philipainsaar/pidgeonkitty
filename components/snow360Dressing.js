@@ -21,6 +21,7 @@ import { readIdleArms, setArmEase } from "./snow360PoseLayers.js";
 import { poseShape } from "./snow360PoseShapes.js";
 import { isPieceFile } from "./snow360FriendFiles.js";
 import { WARDROBE_MORPH_NAMES, wardrobeFitIds } from "./snow360WardrobeCatalog.js";
+import { outlineOf } from "./snow360StudioFrame.js";
 
 const KEEP_OUTFITS = 6;
 const KEEP_GARMENTS = 24;
@@ -227,6 +228,7 @@ async function computeOutfit(origin, request, onPlain) {
     })),
     plain: plain.map(part),
   };
+  const outline = outlineOf([job.body.parts, job.plain, job.garments.map(({ nodes }) => nodes)].flat(3).map((one) => one.position), request.resolved.lift || 0);
   const both = strictest(clothes.map(({ id }) => settings(id)));
   const holding = Object.assign({}, ...held.map((one) => one?.h || {}));
   const calm = Object.keys(both).length || Object.keys(holding).length ? { both, holding } : null;
@@ -236,7 +238,7 @@ async function computeOutfit(origin, request, onPlain) {
     body.forEach((mesh, i) => add(mesh, result.body[i]));
     plain.forEach((mesh, i) => add(mesh, result.plain[i]));
     clothes.forEach(({ id, nodes }, g) => nodes.forEach((meshes, n) => meshes.forEach((mesh, i) => add(mesh, result.garments[g][n][i], settings(id)))));
-    return { pieces, calm };
+    return { pieces, calm, outline };
   };
   return dress(await runFit(job, (result) => onPlain(dress(result))).catch(async (error) => {
     console.error("SNOW360: this outfit could not be fitted, it is worn without the fit:", error);
@@ -439,6 +441,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     groups.push(group);
   }
   character.userData.snow360Pieces = pieces; // the game measures them when the friend lies in the snow
+  character.userData.snow360Outline = dressed.outline; // the Style Studio camera fits it in
   tidyGarments(origin, dressed.pieces);
   setArmEase(character, dressed.calm && { ...dressed.calm, idle: origin.idle });
 
