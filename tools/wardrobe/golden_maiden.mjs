@@ -9,39 +9,17 @@
 // Afterwards: fit.mjs <ids>, publish.mjs and item_colours.mjs, like for new_looks.mjs.
 // Sizes are in the units of soft_shapes.mjs: front = +x, up = +y, the right paw = +z, 1.36 units for a metre.
 import "../character/control_rig/quiet.mjs";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import sharp from "sharp"; // comes with Next.js
-import { MeshBVH } from "three-mesh-bvh";
-import { openGlb } from "../character/control_rig/glb.mjs";
-import { prepareItem } from "../character/control_rig/prepare.mjs";
 import { ARM_PARTS, BELT_PARTS, CAPE_PARTS, armFrame, armShares, armWay, beltShares, beltWay, capeShares, capeWay } from "./room_shapes.mjs";
-import { REPO, SCALE, THREE, V, around, bodyOf, cloudy, cushion, fromRest, heartOutline, ink, mix, moved, noise, puffs, second, shade, sheet, smooth, standing, starOutline, tube, writeShapes } from "./soft_shapes.mjs";
+import { ARMS, C, GEMS, HEAD, METAL, TAU, arm, armOf, ball, body, clamp, even, hairCap, headAt, heart, lerp, look, makeItems, most, neckline, onHead, onto, outside, outwards, paint, picture, ring, snug, star, torsoAt, way } from "./outfit_kit.mjs";
+import { REPO, THREE, V, around, cloudy, cushion, ink, mix, moved, noise, second, shade, sheet, smooth, standing, tube } from "./soft_shapes.mjs";
 
-const PRINTS = path.join(REPO, "art/wardrobe_prints"), TAU = Math.PI * 2;
+const PRINTS = path.join(REPO, "art/wardrobe_prints");
 const CREAM = ink("#ffe3b0"), IVORY = ink("#ffecc8"), BUTTER = ink("#ffc53c"), HONEY = ink("#f0a92c"), GOLD = ink("#ffb733"), PALE = ink("#ffd987"), PINK = ink("#ff9fb6"), ROSE = ink("#ff7d9e"), BROWN = ink("#8a5a1c");
-const body = bodyOf("cat"), C = 0.2; // C: the middle of the body, front to back
-const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
-const way = (t) => V(Math.cos(t), 0, Math.sin(t));
-const paint = (s, colour, more = {}) => Object.assign(s, { paint: typeof colour === "function" ? colour : () => colour, ...more });
 const cloth = (colour, k = 0.05) => (p) => shade(colour, 1 - k + 2 * k * cloudy(p, 26));
 const weave = (p) => 0.0014 * cloudy(p, 60);
 
 // ---- pictures
-const LINEAR = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-async function picture(file, wide) {
-  const { data, info } = await sharp(file).ensureAlpha().resize(wide ? { width: Math.round(wide) } : {}).raw().toBuffer({ resolveWithObject: true });
-  return { data, w: info.width, h: info.height };
-}
-/** The colour at x, y (pixels) with how solid it is: [red, green, blue, solid]. */
-function look(img, x, y) {
-  x = clamp(x - 0.5, 0, img.w - 1.001); y = clamp(y - 0.5, 0, img.h - 1.001);
-  const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, out = [0, 0, 0, 0];
-  for (const [a, b, k] of [[i, j, (1 - f) * (1 - g)], [i + 1, j, f * (1 - g)], [i, j + 1, (1 - f) * g], [i + 1, j + 1, f * g]]) { const o = 4 * (Math.min(img.h - 1, b) * img.w + Math.min(img.w - 1, a)), s = (img.data[o + 3] / 255) * k; for (let q = 0; q < 3; q++) out[q] += LINEAR[img.data[o + q]] * s; out[3] += s; }
-  if (out[3]) for (let q = 0; q < 3; q++) out[q] /= out[3];
-  return out;
-}
 const CHARM = {};
 for (const name of ["sun", "winged-heart", "crown", "star", "flower", "bow"]) CHARM[name] = await picture(path.join(PRINTS, "golden-charms", `${name}.png`));
 const TRIMS = await picture(path.join(PRINTS, "golden-trims.webp")), SHIELD = await picture(path.join(PRINTS, "sleepy-sun-shield.webp"));
@@ -79,19 +57,7 @@ function charms(list) {
 }
 
 // ---- lines around the body
-/** f(angle) around the body as a smooth closed line. Where there is nothing, the line goes on smoothly. */
-function ring(f, { n = 96, soft = 3 } = {}) {
-  let l = Array.from({ length: n }, (_, i) => f((i / n) * TAU) ?? null);
-  l = l.map((x, i) => { if (x !== null) return x; let a = 1, b = 1; while (a < n && l[(i + a) % n] === null) a++; while (b < n && l[(i - b + n) % n] === null) b++; return (l[(i + a) % n] * b + l[(i - b + n) % n] * a) / (a + b); });
-  for (let k = 0; k < soft; k++) l = l.map((x, i) => x * 0.5 + (l[(i + 1) % n] + l[(i + n - 1) % n]) * 0.25);
-  return (t) => { const x = ((t / TAU) % 1 + 1) % 1 * n, i = Math.floor(x); return lerp(l[i % n], l[(i + 1) % n], x - i); };
-}
-const torsoAt = (y) => (t) => body.torso([C, y, 0], way(t))?.d;
-const most = (ys, f) => (t) => { const l = ys.map((y) => f(y)(t)).filter((x) => x !== undefined); return l.length ? Math.max(...l) : undefined; };
-const arm = (s) => { const a = body.bone(s > 0 ? "Bone_013" : "Bone_018"), d = body.bone(s > 0 ? "Bone_011" : "Bone_016").sub(a).normalize(); return { a, d, down: (p) => p.clone().sub(a).dot(d), ring: (t, off, n = 48) => { const c = a.clone().addScaledVector(d, t); return { c, line: around(body.hit, c, d, { n, off, max: 0.25 }) }; } }; };
 const FRAMES = { 1: armFrame(body, 1), "-1": armFrame(body, -1) };
-const ARMS = { 1: arm(1), "-1": arm(-1) }, armOf = (p) => ARMS[p.z > 0 ? 1 : -1];
-const neckline = (off, soft, tilt = -0.05, x = 0.22, from = 0.22, to = 0.4) => around(body.torso, [x, 0.965, 0], [tilt, 1, 0], { n: 60, off, most: 0.4, soft }).map((p) => p.setY(p.y + 0.05 * smooth(from, to, Math.abs(p.z))));
 
 // ---- small parts
 /** A flat ribbon with little hearts along a line. b: half its width. side: 1 or -1, which way the hearts stand. */
@@ -104,36 +70,10 @@ function scallops(kind, at, n, { flip = false, wide, high, through = PINK, above
   const t = TRIM[kind], rows = t.low - t.top, s = sheet((u, v) => at(u, -above + v * (above + (edgeOf(t, u * n) - t.top) / rows)), n * 12, above ? 12 : 6, { flip, wide, high });
   return paint(s, (p, u, v) => { const y = -above + v * (above + (edgeOf(t, u * n) - t.top) / rows); return y < 0 ? colour || through : trimAt(u * n, t.top + y * rows, through); }, fine ? { fine } : {});
 }
-const heart = (r, high, where, colour, more = {}) => moved(paint(cushion(heartOutline(r), high, { around: 44, rings: 6 }), colour, { fine: 0.4, ...more }), where);
-const star = (r, high, where, colour, more = {}) => moved(paint(cushion(starOutline(r), high, { around: 50, rings: 5 }), colour, { fine: 0.4, ...more }), where);
-const ball = (p, r, colour, detail = 3) => paint(puffs([[p, r]], { detail }), colour, { fine: 0.3 });
 /** A heart in a golden setting: [gold, gem]. */
 const gem = (r, where) => [heart(r, r * 0.34, where, GOLD), heart(r * 0.68, r * 0.36, where.clone().multiply(new THREE.Matrix4().makeTranslation(0, r * 0.02, r * 0.16)), (p) => mix(ROSE, PINK, smooth(-0.4, 0.6, noise(p.x * 9, p.y * 9, p.z * 9))))];
-/** Rays against a finished shape: from inside outwards, where its cloth is, `off` further out. */
-function onto(s) {
-  const mesh = new THREE.Mesh(s.g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster();
-  return (from, way, off = 0) => { ray.set(from, way.clone().normalize()); const h = ray.intersectObject(mesh).at(-1); if (!h) return null; const n = h.face.normal.clone(); if (n.dot(way) < 0) n.negate(); return { p: h.point.clone().addScaledVector(n, off), n }; };
-}
-/** Lays a ribbon down on the cloth where its lower edge stands off. round: points around the ribbon. */
-function snug(r, cloth, round = 12, gap = 0.005) {
-  const P = r.g.attributes.position, g = cloth.g.clone(), bvh = new MeshBVH(g), rings = P.count / (round + 1), at = (i, j) => V(0, 0, 0).fromBufferAttribute(P, i * (round + 1) + j), hit = {};
-  const all = Array.from({ length: rings }, (_, i) => { const q = Array.from({ length: round }, (_, j) => at(i, j)), c = q.reduce((a, p) => a.add(p), V(0, 0, 0)).multiplyScalar(1 / round), low = q.reduce((a, p) => (p.y < a.y ? p : a)); bvh.closestPointToPoint(low, hit); const d = hit.point.clone().sub(low), l = d.length(), n = V(0, 0, 0).fromBufferAttribute(g.attributes.normal, g.index.getX(3 * hit.faceIndex)); return { c, low, move: l > gap && l < 0.06 && d.dot(n) < 0 ? d.multiplyScalar(1 - gap / l) : V(0, 0, 0) }; });
-  const move = even(all.map((a) => a.move), 3);
-  for (let i = 0; i < rings; i++) { const { c, low } = all[i], down = low.clone().sub(c), l = down.lengthSq() || 1; for (let j = 0; j <= round; j++) { const p = at(i, j), w = 0.7 + 0.3 * clamp(p.clone().sub(c).dot(down) / l, -1, 1); p.addScaledVector(move[i], w); P.setXYZ(i * (round + 1) + j, p.x, p.y, p.z); } }
-  return r;
-}
-/** Takes the small bumps out of a line; its ends stay. */
-const even = (line, times = 4) => { for (let k = 0; k < times; k++) line = line.map((p, i) => (i && i < line.length - 1 ? p.clone().multiplyScalar(0.5).addScaledVector(line[i - 1], 0.25).addScaledVector(line[i + 1], 0.25) : p)); return line; };
-/** The same shape, turned so its front looks away from the line x = C, z = 0. */
-function outside(s, middle = (p) => V(C, p.y, 0)) {
-  const P = s.g.attributes.position, N = s.g.attributes.normal; let sum = 0; const p = V(0, 0, 0);
-  for (let i = 0; i < P.count; i++) { p.set(P.getX(i), P.getY(i), P.getZ(i)); const o = p.clone().sub(middle(p)); sum += o.x * N.getX(i) + o.y * N.getY(i) + o.z * N.getZ(i); }
-  if (sum < 0) { const ix = s.g.index.array; for (let i = 0; i < ix.length; i += 3) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]]; for (let i = 0; i < N.array.length; i++) N.array[i] *= -1; }
-  return s;
-}
 
 const CLOTH = { size: 2048, quality: 86, rough: 0.8, sheen: 0.35, sheenColor: "#fff3dc" };
-const METAL = { size: 256, rough: 0.3, metal: 0.92 }, GEMS = { size: 256, rough: 0.25, coat: 0.6 };
 
 // ---- skirt
 const WAIST = 0.665, HEM = 0.325, SLIT = 0.62;
@@ -367,11 +307,7 @@ const ITEMS = {
 };
 
 // ---- hair
-const HEAD = { x: 0.25, y: 1.35, r: [0.515, 0.52, 0.59] }; // the round head all six share: middle and size
-const DEG = 180 / Math.PI, HAIR = [ink("#e08a22"), ink("#ffb232"), ink("#ffcb58")]; // deep between the locks, the hair itself, the ends
-/** Where a point is on the head: angle from the front (left and right), height above the middle, both in degrees. */
-const onHead = (p) => { const x = (p.x - HEAD.x) / HEAD.r[0], y = (p.y - HEAD.y) / HEAD.r[1], z = p.z / HEAD.r[2]; return { side: Math.atan2(z, x) * DEG, high: Math.atan2(y, Math.hypot(x, z)) * DEG }; };
-const headAt = (side, high, off = 0) => { const a = side / DEG, b = high / DEG, d = V(Math.cos(b) * Math.cos(a), Math.sin(b), Math.cos(b) * Math.sin(a)), r = 1 / Math.hypot(d.x / HEAD.r[0], d.y / HEAD.r[1], d.z / HEAD.r[2]); return V(HEAD.x, HEAD.y, 0).addScaledVector(d, r + off); };
+const HAIR = [ink("#e08a22"), ink("#ffb232"), ink("#ffcb58")]; // deep between the locks, the hair itself, the ends
 /** How low the hair may hang: a fringe above the eyes, locks beside the face, short at the back. */
 const hairEnd = (side) => { const a = Math.abs(side); return lerp(20, -37, smooth(56, 74, a)) - 3 * smooth(74, 100, a) * (1 - smooth(100, 140, a)); };
 const hairPaint = (p, deep) => {
@@ -380,40 +316,7 @@ const hairPaint = (p, deep) => {
   const band = smooth(9, 2, Math.abs(high - 47 - 9 * (noise(side * 0.16, 1, 5) - 0.5))) * smooth(0.36, 0.62, fine) * smooth(-0.35, 0.15, deep); // the soft ring of light
   return mix(c, ink("#ffe28a"), 0.6 * band);
 };
-/** The outfit's own hair, laid round this head: the locks keep their thickness, the hair between them hugs the head. */
-function hairCap() {
-  const file = fs.readFileSync(path.join(REPO, "art/wardrobe_shapes/golden-maiden-hair.bin")), n = file.readUInt32LE(0), m = file.readUInt32LE(4), P = new Float32Array(file.buffer.slice(file.byteOffset + 8, file.byteOffset + 8 + 12 * n)), T = new Uint16Array(file.buffer.slice(file.byteOffset + 8 + 12 * n, file.byteOffset + 8 + 12 * n + 6 * m));
-  const IN = [0.147, 0.146, 0.134], at = [], low = Array.from({ length: 36 }, () => []);
-  for (let i = 0; i < n; i++) { const d = V(-(P[3 * i + 1] - 0.053), P[3 * i + 2] - 0.79, -P[3 * i]), r = d.length(); d.multiplyScalar(1 / r); const inner = 1 / Math.hypot(d.x / IN[0], d.y / IN[1], d.z / IN[2]), side = Math.atan2(d.z, d.x) * DEG, high = Math.asin(d.y) * DEG; at.push({ side, high, thick: clamp(r - inner, 0, 0.062), drop: P[3 * i + 2] < 0.665 || (P[3 * i] > 0.05 && P[3 * i + 2] < 0.72 && r > 0.2) }); }
-  for (const q of at) if (!q.drop) low[Math.floor(((q.side + 360) % 360) / 10)].push(q.high);
-  const start = ring((t) => { const l = low[Math.floor((t * DEG) / 10) % 36].sort((a, b) => a - b); return l.length > 20 ? l[Math.floor(l.length * 0.03)] : undefined; }, { n: 36, soft: 1 });
-  let tri = []; for (let i = 0; i < T.length; i += 3) if (![0, 1, 2].some((k) => at[T[i + k]].drop)) tri.push([T[i], T[i + 1], T[i + 2]]);
-  // How far a lock stands out from the hair around it.
-  const near = at.map(() => new Set()); for (const [a, b, c] of tri) for (const [x, y] of [[a, b], [b, c], [c, a]]) { near[x].add(y); near[y].add(x); }
-  let mean = at.map((q) => q.thick); for (let k = 0; k < 14; k++) mean = mean.map((x, i) => { let s = x, c = 1; for (const j of near[i]) { s += mean[j]; c++; } return s / c; });
-  let pos = at.map((q) => { const e0 = start(q.side / DEG), e1 = hairEnd(q.side); const h = 90 - (90 - q.high) * ((90 - e1) / (90 - e0)); return headAt(q.side, h < e1 ? e1 - 5 * Math.tanh((e1 - h) / 14) : h, 0.014 + 1.75 * q.thick); });
-  for (let k = 0; k < 2; k++) pos = pos.map((p, i) => { if (near[i].size < 3) return p; const s = V(0, 0, 0); for (const j of near[i]) s.add(pos[j]); return p.clone().lerp(s.multiplyScalar(1 / near[i].size), 0.3); });
-  // What looks towards the head is never seen.
-  const e = V(0, 0, 0), f = V(0, 0, 0), middle = V(HEAD.x, HEAD.y, 0), facing = (t) => e.subVectors(pos[t[1]], pos[t[0]]).cross(f.subVectors(pos[t[2]], pos[t[0]])).normalize().clone();
-  { let sum = 0; for (const t of tri) sum += facing(t).dot(pos[t[0]].clone().sub(middle)); if (sum < 0) tri = tri.map(([a, b, c]) => [a, c, b]); }
-  tri = tri.filter((t) => facing(t).dot(pos[t[0]].clone().sub(middle).normalize()) > -0.3);
-  return mapped(pos, tri, at.map((q, i) => clamp((q.thick - mean[i]) / 0.006, -1, 1)));
-}
-/** A shape from loose points and triangles: cut into flat pieces that face one way each, so nothing is stretched on its picture. */
-function mapped(pos, tri, value) {
-  const WAYS = [V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1), V(0, 1, 0), V(0, -1, 0)], N = pos.map(() => V(0, 0, 0)), e = V(0, 0, 0), f = V(0, 0, 0);
-  for (const t of tri) { e.subVectors(pos[t[1]], pos[t[0]]).cross(f.subVectors(pos[t[2]], pos[t[0]])); for (const k of t) N[k].add(e); } for (const x of N) x.normalize();
-  const face = tri.map((t) => N[t[0]].clone().add(N[t[1]]).add(N[t[2]]).normalize()), byEdge = new Map(), next = tri.map(() => []);
-  tri.forEach((t, i) => { for (let k = 0; k < 3; k++) { const a = t[k], b = t[(k + 1) % 3], id = a < b ? a * 65536 + b : b * 65536 + a, o = byEdge.get(id); if (o === undefined) byEdge.set(id, i); else { next[i].push(o); next[o].push(i); } } });
-  let chart = face.map((x) => WAYS.reduce((best, w, k) => (x.dot(w) > x.dot(WAYS[best]) ? k : best), 0));
-  for (let k = 0; k < 6; k++) chart = chart.map((c, i) => { const count = [0, 0, 0, 0, 0, 0]; count[c] = 0.9; for (const j of next[i]) count[chart[j]]++; const best = count.indexOf(Math.max(...count)); return face[i].dot(WAYS[best]) > 0.1 ? best : c; });
-  // Crumbs join a neighbour.
-  for (let round = 0; round < 5; round++) { const seen = new Int32Array(tri.length).fill(-1), size = []; for (let s = 0; s < tri.length; s++) { if (seen[s] >= 0) continue; const id = size.length, todo = [s]; let c = 0; seen[s] = id; for (let i; (i = todo.pop()) !== undefined;) { c++; for (const j of next[i]) if (seen[j] < 0 && chart[j] === chart[s]) { seen[j] = id; todo.push(j); } } size.push(c); } const was = chart.slice(); chart = chart.map((c, i) => { if (size[seen[i]] > 40) return c; let best = c, most = size[seen[i]]; for (const j of next[i]) if (was[j] !== c && size[seen[j]] > most && face[i].dot(WAYS[was[j]]) > 0.05) { most = size[seen[j]]; best = was[j]; } return best; }); }
-  const at = new Map(), P = [], U = [], A = [], index = [], n = [];
-  tri.forEach((t, i) => { for (const k of t) { const id = k * 6 + chart[i]; if (!at.has(id)) { const p = pos[k], w = chart[i]; at.set(id, P.length / 3); P.push(p.x, p.y, p.z); n.push(N[k].x, N[k].y, N[k].z); U.push(...(w < 2 ? [p.z, p.y] : w < 4 ? [p.x, p.y] : [p.x, p.z])); A.push(value[k], 0); } index.push(at.get(id)); } });
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3)); g.setIndex(index);
-  return { g, uv: Float32Array.from(U), pat: Float32Array.from(A) };
-}
+const HAIR_CAP = { file: "golden-maiden-hair.bin", middle: [0.053, 0.79], inner: [0.147, 0.146, 0.134], drop: (x, y, z, r) => z < 0.665 || (x > 0.05 && z < 0.72 && r > 0.2), end: hairEnd };
 /** The braid starts behind the left ear and lies over the shoulder. The first place is inside the hair; it swings from the second on. */
 const BRAID = [[0.0, 1.14, -0.555], [0.14, 1.03, -0.635], [0.36, 0.945, -0.635], [0.54, 0.86, -0.565], [0.63, 0.76, -0.49], [0.665, 0.66, -0.44]].map((p) => V(...p));
 function braid() {
@@ -435,7 +338,7 @@ function braid() {
   return { locks, bits, gold, gems };
 }
 ITEMS["golden-maiden-hair"] = { slot: "hat", node: "GoldenMaidenHair", make() {
-  const cap = paint(hairCap(), hairPaint), b = braid(), gold = [], gems = [], P = cap.g.attributes.position;
+  const cap = paint(hairCap(HAIR_CAP), hairPaint), b = braid(), gold = [], gems = [], P = cap.g.attributes.position;
   // Under it a thin layer of hair, so no skin shows between the locks.
   const under = (side) => { const a = Math.abs(side); return lerp(25.5 + 3.5 * Math.abs(Math.sin(side / 7.5 + 0.5)) + 0.004 * a * a, hairEnd(side) + 11, smooth(54, 76, a)); }, low = paint(outside(sheet((u, v) => { const side = u * 360 - 180; return headAt(side, lerp(under(side), 90, v), 0.004); }, 144, 16, { wide: 3.3, high: 0.9, seam: true }), () => V(HEAD.x, HEAD.y, 0)), (p) => hairPaint(p, -0.3), { fine: 0.45 });
   // A golden star clip with a pink heart, and two pearls, beside the parting.
@@ -452,80 +355,4 @@ ITEMS["golden-maiden-hair"] = { slot: "hat", node: "GoldenMaidenHair", make() {
 /** The braid moves out over thick clothes, more the lower it hangs; the hair on the head stays. */
 function overBraid(p, k) { const low = smooth(1.02, 0.86, p.y) * smooth(-0.3, -0.36, p.z); return V(p.x - 0.22, 0, p.z).normalize().multiplyScalar(k * low); }
 
-/** Outwards round the body by k, straight back behind the shoulder blades (so a shield keeps its shape). */
-function outwards(k, up = 0) { return (p) => { const back = smooth(-0.12, -0.2, p.x); return V(p.x - 0.22, 0, p.z).normalize().multiplyScalar(k * (1 - back)).add(V(-k * back, up * smooth(0.88, 0.98, p.y) * (1 - back), 0)); }; }
-
-/** For the points of loose parts smaller than `size` (a bead, a gem): the middle of their part. They move as a whole and keep their shape. */
-function middles(p, index, size) {
-  const n = p.length / 3, up = Int32Array.from({ length: n }, (_, i) => i), root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, at = new Map(), boxes = new Map();
-  for (let i = 0; i < n; i++) { const id = [p[3 * i], p[3 * i + 1], p[3 * i + 2]].map((x) => Math.round(x * 2e4)).join(); if (at.has(id)) up[root(i)] = root(at.get(id)); else at.set(id, i); }
-  for (let i = 0; i < index.length; i += 3) { up[root(index[i + 1])] = root(index[i]); up[root(index[i + 2])] = root(index[i]); }
-  for (let i = 0; i < n; i++) { const r = root(i); if (!boxes.has(r)) boxes.set(r, new THREE.Box3()); boxes.get(r).expandByPoint(V(p[3 * i], p[3 * i + 1], p[3 * i + 2])); }
-  return Array.from({ length: n }, (_, i) => { const b = boxes.get(root(i)), s = b.getSize(V(0, 0, 0)); return Math.max(s.x, s.y, s.z) < size ? b.getCenter(V(0, 0, 0)) : null; });
-}
-/** Gold that shines, room for clothes underneath, small normals, and everything packed. */
-function finish(from, to, materials, { morphs = {}, swing, whole } = {}) {
-  const f = openGlb(from), { g } = f, names = Object.keys(morphs);
-  for (const name of ["EXT_meshopt_compression", "KHR_mesh_quantization"]) for (const list of ["extensionsUsed", "extensionsRequired"]) if (!(g[list] ??= []).includes(name)) g[list].push(name);
-  for (const m of g.materials) if (materials[m.name]?.metal) m.pbrMetallicRoughness.metallicFactor = materials[m.name].metal;
-  for (const mesh of g.meshes) {
-    for (const q of mesh.primitives) {
-      const p = f.acc(q.attributes.POSITION), n = f.acc(q.attributes.NORMAL), uv = f.acc(q.attributes.TEXCOORD_0), count = p.length / 3, small = new Int8Array(count * 4);
-      for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) small[4 * i + k] = Math.round(n[3 * i + k] * 127);
-      q.attributes.NORMAL = f.add(small, "VEC3", { target: 34962, normalized: true, stride: 4 }); q.attributes.TEXCOORD_0 = f.add(Float32Array.from(uv), "VEC2", { target: 34962 });
-      const swings = !!swing?.parts.test(g.materials[q.material].name), middle = whole && (!swing || g.materials[q.material].name.match(/_(Gold|Gems)$/)) && middles(p, f.acc(q.indices), whole / SCALE);
-      if (names.length) q.targets = names.map((name) => { const d = new Float32Array(3 * count); for (let i = 0; i < count; i++) { const m = morphs[name](fromRest(middle?.[i] || V(p[3 * i], p[3 * i + 1], p[3 * i + 2])), swings); d.set([-m.z / SCALE, m.y / SCALE, m.x / SCALE].map((v) => Math.round(v * 8192) / 8192 /* a tenth of a millimetre: packs much smaller */), 3 * i); } return { POSITION: f.add(d, "VEC3", { target: 34962, bounds: true }) }; });
-    }
-    if (names.length) { mesh.weights = names.map(() => 0); mesh.extras = { ...mesh.extras, targetNames: names }; }
-  }
-  if (swing) addSwing(f, swing);
-  f.pack(to);
-}
-/**
- * The parts named in `parts` become a mesh of their own that hangs from the head (or `bone`) on a chain of Sway_ bones (snow360HairSway.js).
- * A cape hangs on several: `lines` side by side, and across(p) says between which two a point lies (0 = on the first).
- */
-function addSwing(f, { name, parts, line, lines = [line], across = () => 0, settings, bone: hangsFrom = "Bone_015", stiff = false }) {
-  const { g } = f, node = g.nodes.find((n) => n.mesh != null), mesh = g.meshes[node.mesh], skin = g.skins[node.skin], own = mesh.primitives.filter((q) => parts.test(g.materials[q.material].name)), head = skin.joints.find((j) => g.nodes[j].name === hangsFrom);
-  const world = (i) => { const up = g.nodes.findIndex((n) => n.children?.includes(i)), n = g.nodes[i], m = new THREE.Matrix4().compose(new THREE.Vector3(...(n.translation || [0, 0, 0])), new THREE.Quaternion(...(n.rotation || [0, 0, 0, 1])), new THREE.Vector3(...(n.scale || [1, 1, 1]))); return up < 0 ? m : world(up).multiply(m); };
-  const COUNT = stiff ? 2 : 4, inverse = [...f.acc(skin.inverseBindMatrices)], joints = [...skin.joints], first = joints.length, headJoint = joints.indexOf(head);
-  const chains = lines.map((l, c) => {
-    const curve = new THREE.CatmullRomCurve3(l.map(toRestPoint), false, "centripetal"); let parent = head, from = world(head);
-    for (let i = 0; i < COUNT; i++) {
-      const here = new THREE.Matrix4().setPosition(curve.getPointAt(i / COUNT)), t = new THREE.Vector3(), r = new THREE.Quaternion(), s = new THREE.Vector3(); from.clone().invert().multiply(here).decompose(t, r, s);
-      const id = g.nodes.push({ name: `Sway_${name}${lines.length > 1 ? c : ""}_${i}`, translation: t.toArray(), rotation: r.toArray(), scale: s.toArray(), ...(i ? {} : { extras: { snow360Sway: JSON.stringify(settings) } }) }) - 1;
-      (g.nodes[parent].children ??= []).push(id); joints.push(id); inverse.push(...here.clone().invert().toArray()); parent = id; from = here;
-    }
-    return Array.from({ length: 81 }, (_, i) => curve.getPointAt(i / 80));
-  });
-  const both = g.skins.push({ joints, inverseBindMatrices: f.add(Float32Array.from(inverse), "MAT4") }) - 1, P = new THREE.Vector3();
-  for (const q of own) {
-    const p = f.acc(q.attributes.POSITION), n = p.length / 3, J = new Uint8Array(4 * n), W = new Uint8Array(4 * n);
-    for (let i = 0; i < n; i++) {
-      if (stiff) { J[4 * i] = first; W[4 * i] = 255; continue; }
-      P.set(p[3 * i], p[3 * i + 1], p[3 * i + 2]); const share = new Map(), beside = lines.length > 1 ? clamp(across(fromRest(P)), 0, lines.length - 1) : 0, c = Math.min(Math.max(0, lines.length - 2), Math.floor(beside));
-      for (const [chain, part] of [[c, 1 - beside + c], [c + 1, beside - c]]) {
-        if (part < 0.002) continue;
-        let best = 0, near = 9; chains[chain].forEach((d, k) => { const e = d.distanceTo(P); if (e < near) { near = e; best = k / 80; } });
-        const x = best * COUNT - 0.5, a = Math.floor(x), k = smooth(0, 1, x - a), bone = (b) => (b < 0 ? headJoint : first + chain * COUNT + Math.min(COUNT - 1, b));
-        for (const [b, w] of [[bone(a), 1 - k], [bone(a + 1), k]]) share.set(b, (share.get(b) || 0) + w * part);
-      }
-      const list = [...share].filter(([, w]) => w > 0.002).sort((a, b) => b[1] - a[1]), sum = list.reduce((a, [, w]) => a + w, 0); let left = 255;
-      list.forEach(([b, w], k) => { const x = Math.min(left, Math.round((255 * w) / sum)); J[4 * i + k] = b; W[4 * i + k] = x; left -= x; }); W[4 * i] += left;
-    }
-    q.attributes.JOINTS_0 = f.add(J, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(W, "VEC4", { target: 34962, normalized: true });
-  }
-  mesh.primitives = mesh.primitives.filter((q) => !own.includes(q)); const id = g.nodes.push({ name: `${node.name}_${name}`, mesh: g.meshes.push({ name: `${node.name}_${name}`, primitives: own, ...(mesh.weights && { weights: [...mesh.weights], extras: { ...mesh.extras } }) }) - 1, skin: both }) - 1; g.nodes.find((n) => n.children?.includes(g.nodes.indexOf(node))).children.push(id);
-}
-const toRestPoint = (p) => V(-p.z / SCALE, p.y / SCALE, (p.x - 0.16) / SCALE);
-
-const argv = process.argv.slice(2), cut = argv.indexOf("--out"), OUT = cut >= 0 ? path.resolve(argv.splice(cut, 2)[1]) : path.join(REPO, "public/models"), ids = argv.length ? argv : Object.keys(ITEMS);
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), "snow360-maiden-"));
-process.on("exit", () => fs.rmSync(temp, { recursive: true, force: true }));
-for (const id of ids) {
-  const item = ITEMS[id], began = Date.now();
-  if (!item) { console.error(`Unknown item "${id}". Use: ${Object.keys(ITEMS).join(", ")}`); process.exit(1); }
-  const raw = path.join(temp, `${id}.glb`), boned = path.join(temp, `${id}-bones.glb`), materials = item.make(), report = await writeShapes(raw, item.node, materials), done = await prepareItem(raw, item.slot, boned);
-  const file = path.join(OUT, `${id}.glb`); fs.mkdirSync(path.dirname(file), { recursive: true }); finish(done.file, file, materials, item);
-  console.log(`${id}: ${(fs.statSync(file).size / 1e6).toFixed(2)} MB, ${done.triangles} triangles, ${((Date.now() - began) / 1000).toFixed(1)} s\n   ${report.join("\n   ")}${done.notes.concat(done.problems).map((x) => `\n   ${x}`).join("")}`);
-}
+await makeItems(ITEMS);

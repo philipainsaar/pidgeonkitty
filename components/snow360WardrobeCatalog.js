@@ -94,7 +94,7 @@ export const WARDROBE_LEGWEAR_FIT_MORPHS = Object.freeze({});
  * fluffy collars and wings instead of sinking in.
  */
 export const WARDROBE_THICK_CLOTHES = Object.freeze({
-  "top:star-fleece": [0.2, 1], "suit:snow-suit": [0.2, 1],
+  "top:star-fleece": [0.2, 1], "suit:snow-suit": [0.2, 1], "top:jackfruit-hoodie": [1.35, 1.4], "top:chameleon-spike-top": [0.5, 0.5],
   "top:rainbow-jacket": [1.2, 1], "top:panda-jacket": [1.2, 1], "top:biker-jacket": [0.3, 1], "top:candy-vest": [0.9, 0.5],
   "top:strawberry-hoodie": [0.5, 1.4], "top:rainbow-hoodie": [1.2, 1.8], "top:icecream-hoodie": [0.5, 1.4], "top:halloween-hoodie": [0.3, 1.4], "top:leopard-hoodie": [0.3, 0.7],
   "top:strawberry-dress-top": [0.5, 0.8], "top:cherry-bow-bolero": [0.4, 0.8], "top:cherry-cardigan": [0.2, 0.6], "top:puffbeard-coat": [0.2, 0.6],
@@ -221,6 +221,9 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       piece("panda-jacket", "Panda Jacket", ["Panda_Jacket", "Panda_ZipperTab"], { hides: ["skirt"] }),
       // Starlight set and Cloud set (tools/wardrobe/new_looks.mjs): one GLB each for all characters; their fluff is grown by the game (snow360GarmentFur.js).
       garment("star-fleece", "Starlight Fleece", { morphs: { ShirtOn_Fit: 1 } }),
+      // Durian Candy outfit (tools/wardrobe/durian_candy.mjs): every piece by itself; the spikes lie down under skirts and bags.
+      garment("jackfruit-hoodie", "Jackfruit Hoodie", { morphs: { ShirtOn_Fit: 1 } }),
+      garment("chameleon-spike-top", "Chameleon Spike Top", { morphs: { ShirtOn_Fit: 1 } }),
       // Golden Maiden set (tools/wardrobe/golden_maiden.mjs): loose pieces that go with every other style.
       garment("golden-maiden-top", "Golden Maiden Top", { morphs: { ShirtOn_Fit: 1 } }),
     ],
@@ -246,6 +249,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("leopard-shorts", "Leopard Cargo Shorts", { morphs: { ShortsOn_Fit: 1, UnderShorts_Fit: 1, OverShorts_Fit: 1, PantsOn_Fit: 1 } }),
       garment("halloween-shorts", "Halloween Chain Shorts", { morphs: { ShortsOn_Fit: 1, UnderShorts_Fit: 1, OverShorts_Fit: 1, PantsOn_Fit: 1 } }),
       garment("hawaiian-shorts", "Hawaiian Flower Shorts", { morphs: { ShortsOn_Fit: 1, UnderShorts_Fit: 1, OverShorts_Fit: 1, PantsOn_Fit: 1 } }),
+      garment("jackfruit-shorts", "Jackfruit Shorts", { morphs: { ShortsOn_Fit: 1, UnderShorts_Fit: 1, OverShorts_Fit: 1, PantsOn_Fit: 1 } }),
       garment("puffbeard-pants", "Puffbeard Pirate Pants", { morphs: { PantsOn_Fit: 1 } }),
     ],
   },
@@ -290,6 +294,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       fittedGarment("sweet-treats-leggings", "Sweet Treats Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("sleepy-sky-leggings", "Sleepy Sky Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("bows-flowers-leggings", "Bows & Flowers Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
+      fittedGarment("durian-leggings", "Durian Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("fishnet-tights", "Net Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       // One GLB for all characters; Feet_Tuck keeps the penguin's flipper feet inside.
       garment("rose-ribbon-leggings", "Rose Ribbon Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over", morphs: { Feet_Tuck: 1 } }),
@@ -334,6 +339,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       fittedGarment("puffbeard-boots", "Puffbeard Pirate Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"] }),
       // Low fluffy sneakers on snow-puff soles, built round the real feet (one file for all characters).
       garment("snow-sneakers", "Snow Sneakers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.012 }),
+      garment("durian-shoes", "Durian Shoes", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.012 }),
     ],
   },
   {
@@ -375,6 +381,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       ownFittedGarment("rose-ribbon-hair", "Rose Ribbon Twin-Tail Hair"),
       // One file for everyone: the locks leave room for all ears, the braid swings (Sway_Braid).
       garment("golden-maiden-hair", "Golden Maiden Braid Hair"),
+      garment("tropical-fruit-hair", "Tropical Fruit Hair"),
       // Demonette Princess hair: long black and violet hair with two bows; swings through its Sway_ bones (snow360HairSway.js). One file per character.
       ownFittedGarment("demonette-princess-hair", "Demonette Princess Long Hair"),
       fittedGarment("sun-visor", "Sun Visor Cap"),
@@ -463,10 +470,11 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("marshmallow-berry-scarf", "Berry Marshmallow Scarf"),
       garment("marshmallow-puff-scarf", "Marshmallow Puff Scarf"),
       // Scarlet Rose cape with folded cowl, rose brooch and two bat wings (one GLB for all characters).
-      garment("scarlet-rose-cape", "Scarlet Rose Bat-Wing Cape"),
+      // CapeOn_Fit: spikes on the back of a top lie down under a cape.
+      garment("scarlet-rose-cape", "Scarlet Rose Bat-Wing Cape", { morphs: { CapeOn_Fit: 1 } }),
       // Crusader cape: mint cowl and long back cape with a winged heart; swings through its Sway_ bones (snow360HairSway.js). One GLB for all characters.
-      garment("crusader-cape", "Crusader Heart Cape"),
-      garment("golden-maiden-cape", "Golden Maiden Cape"),
+      garment("crusader-cape", "Crusader Heart Cape", { morphs: { CapeOn_Fit: 1 } }),
+      garment("golden-maiden-cape", "Golden Maiden Cape", { morphs: { CapeOn_Fit: 1 } }),
       // Plush white V-neck fur collar from the Raven Gown set (one GLB for all characters).
       garment("raven-gown-fur-collar", "Raven Gown Fur Collar"),
       garment("frost-scarf", "Frost Knit Scarf"),
@@ -512,6 +520,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("demonette-princess-wings", "Demonette Princess Bat Wings", { slot: "wings", note: "Wings layer · worn with everything else in Extras" }),
       garment("star-glasses", "Star Glasses"),
       garment("heart-glasses", "Heart Glass Glasses"),
+      garment("durian-sunglasses", "Durian Sunglasses"),
       // On the back: a puffy heart with cloud wings, and a satin bow with a sash round the waist.
       // Worn together, the bow's knot and star make room for the heart (BackpackOn_Fit).
       garment("heart-backpack", "Heart Backpack", { slot: "bag", morphs: { BackpackOn_Fit: 1 }, note: "Bag layer · worn with everything else in Extras" }),
@@ -611,7 +620,7 @@ export const WARDROBE_NODE_NAMES = Object.freeze([...new Set(
 export const WARDROBE_MORPH_NAMES = Object.freeze([...new Set([
   ...Object.keys(WARDROBE_MORPH_DEFAULTS),
   ...WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => Object.keys(item.morphs || {}))),
-  ...Object.values(WARDROBE_LEGWEAR_FIT_MORPHS).flatMap(Object.keys), "BulkyOn_Fit", "CollarOn_Fit", "BackOn_Fit",
+  ...Object.values(WARDROBE_LEGWEAR_FIT_MORPHS).flatMap(Object.keys), "BulkyOn_Fit", "CollarOn_Fit", "BackOn_Fit", "SkirtOn_Fit",
   ...WARDROBE_BELT_MORPHS, ...WARDROBE_ARM_MORPHS, ...WARDROBE_CAPE_MORPHS,
 ])]);
 
@@ -637,6 +646,7 @@ function fitMorphs(worn) {
     morphs.BulkyOn_Fit = Math.max(morphs.BulkyOn_Fit, body);
     morphs.CollarOn_Fit = Math.max(morphs.CollarOn_Fit, neck);
     morphs.BackOn_Fit = Math.max(morphs.BackOn_Fit, back);
+    if (slot === "skirt") morphs.SkirtOn_Fit = 1; // tops make room for any skirt
   }
   for (const group of WARDROBE_EXCLUSIVE_MORPHS) {
     const winner = group.find(name => morphs[name]);
