@@ -30,6 +30,7 @@ const STUDIO_VIEW_DIRS = Object.freeze({
 });
 const STUDIO_HEADROOM = 1.12; // hoods, hats and antenna bounce
 const STUDIO_WIDTH_RATIO = .74; // idle-pose width relative to height
+const STUDIO_LOW_SCREEN = 560; // sideways phones: the header is one slim row up to this height (as in the panel's CSS)
 /** Pixels the Style Studio header and category orbit cover, top and bottom. */
 function studioUiInsets(width, height) {
   const top = width <= 620 ? 108 : 140;
@@ -37,7 +38,8 @@ function studioUiInsets(width, height) {
     : width <= 900 ? Math.min(234, Math.max(164, height * .23))
       : Math.min(252, Math.max(180, height * .24));
   const landscapeShort = height <= 650 && width > height;
-  return { top: Math.min(top, height * .2), bottom: (landscapeShort ? 138 : orbit) + 14 };
+  const slimHeader = height <= STUDIO_LOW_SCREEN && width >= height;
+  return { top: slimHeader ? 60 : Math.min(top, height * .2), bottom: (landscapeShort ? 138 : orbit) + 14 };
 }
 
 function findWaveBone(root) {

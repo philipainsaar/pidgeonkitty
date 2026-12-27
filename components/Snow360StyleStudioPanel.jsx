@@ -339,6 +339,17 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-gallery-controls{gap:7px}
         .s360-v5-tools{top:58px;max-height:68dvh;padding:14px}
       }
+      /* An upright phone: the names under the faces, so all six friends fit side by side. */
+      @media(max-width:620px) and (orientation:portrait){
+        .s360-v5-characters{display:flex;gap:1px;width:calc(100vw - 24px);padding:3px;border-radius:22px}
+        .s360-v5-char{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:2px;padding:4px 1px;min-height:40px;font-size:10.5px;line-height:1.1;border-radius:19px}
+      }
+      @media(max-width:350px) and (orientation:portrait){
+        .s360-v5-eyebrow{display:none}
+        .s360-v5-head-actions{flex-wrap:nowrap;gap:3px}
+        .s360-v5-pill{padding:9px 8px;font-size:10.5px}
+        .s360-v5-characters{margin-top:14px}
+      }
       /* Small phones, or a browser with its bars showing: everything fits without scrolling. */
       @media(max-width:620px) and (max-height:805px){
         .s360-v5-popup{max-height:66dvh}
@@ -353,16 +364,46 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-screen{padding:8px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom))}
         .s360-v5-popuphead h2{font-size:23px}
       }
-      /* A phone held sideways: the colour bar next to the buttons. */
-      @media(max-height:460px) and (orientation:landscape){
-        .s360-v5-popup{max-height:88dvh;padding:6px 0}
-        .s360-v5-card{height:170px;padding:7px 10px}
-        .s360-v5-card .s360-v5-art{height:68%}
-        .s360-v5-actions{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:5px}
-        .s360-v5-actions>*{margin:0}
-        .s360-v5-actions>.s360-v5-colours,.s360-v5-actions>.s360-v5-popup-foot{flex:0 1 310px;min-width:0}
-        .s360-v5-actions>.s360-v5-gallery-controls{flex:0 0 auto;padding:0 10px}
-        .s360-v5-actions .s360-v5-equip{min-width:130px}
+      /* A phone held sideways: names and buttons in one slim row, the clothes beside the friend.
+         The camera leaves room for that row (STUDIO_LOW_SCREEN in Snow64StartCeremony). */
+      @media(max-height:560px) and (orientation:landscape){
+        .s360-v5-header{top:max(8px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));align-items:center}
+        .s360-v5-heading{display:flex;align-items:center;gap:16px;max-width:none}
+        .s360-v5-eyebrow{display:none}
+        .s360-v5-title{font-size:26px;margin:0;white-space:nowrap}
+        .s360-v5-characters{margin-top:0}
+        .s360-v5-char{padding:6px 10px;min-height:36px;font-size:12px;gap:5px}
+        .s360-v5-char .long{display:none}
+        .s360-v5-char .tiny{display:inline}
+        .s360-v5-head-actions{flex-wrap:nowrap;gap:5px}
+        .s360-v5-pill{min-height:40px;padding:9px 12px}
+        .s360-v5-tools{top:62px;max-height:calc(100dvh - 72px)}
+        .s360-v5-screen{align-items:flex-end;justify-content:flex-end;padding:58px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) 12px}
+        .s360-v5-popup{width:clamp(240px,39vw,390px);max-height:100%;padding:0}
+        .s360-v5-popuphead{padding:0 4px 0 12px}
+        .s360-v5-popuphead h2{font-size:21px;margin:0}
+        .s360-v5-x{flex-basis:36px;width:36px;height:36px}
+        .s360-v5-gallery{padding:4px calc(50% - 100px);scroll-padding-inline:calc(50% - 100px);-webkit-mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+        .s360-v5-card{flex-basis:200px;height:clamp(92px,calc(100dvh - 226px),210px);padding:6px 10px}
+        .s360-v5-card .s360-v5-art{flex:1 1 0;height:auto;min-height:0}
+        .s360-v5-card strong{font-size:14px;margin-top:3px}
+        .s360-v5-card small{margin-top:1px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+        .s360-v5-dots{margin-top:3px}
+        .s360-v5-colours,.s360-v5-popup-foot{height:38px;margin-top:4px}
+        .s360-v5-gallery-controls{margin-top:4px}
+        .s360-v5-arrow{flex-basis:40px;width:40px;height:40px}
+        .s360-v5-equip{min-width:140px;min-height:42px;padding:7px 18px}
+        /* The friend stands beside the cards here, so they can stay while a colour is chosen. */
+        .s360-v5-popup.is-colouring .s360-v5-popuphead,.s360-v5-popup.is-colouring .s360-v5-gallery,.s360-v5-popup.is-colouring .s360-v5-dots{opacity:1}
+      }
+      @media(max-height:560px) and (max-width:1220px) and (orientation:landscape){
+        .s360-v5-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+      }
+      /* Narrower still: only the chosen friend's name is written out. */
+      @media(max-height:560px) and (max-width:800px) and (orientation:landscape){
+        .s360-v5-characters{gap:1px}
+        .s360-v5-char{padding:6px 8px}
+        .s360-v5-char:not(.chosen) .tiny{display:none}
       }
       @media(prefers-reduced-motion:reduce){.s360-v5-root *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
     `}</style>
