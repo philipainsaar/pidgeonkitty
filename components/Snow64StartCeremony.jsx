@@ -8,6 +8,7 @@ import { useSnow64Texture } from "./snow64VisualMaterials";
 import { resolveSnow360Rider } from "./snow360RiderConfig";
 import useSnow360Character from "./useSnow360Character";
 import { STUDIO_MOMENTS, WELCOME_MOMENTS, createFriendMoments } from "./snow360FriendMoments";
+import { frameFriend, slideView } from "./snow360StudioFrame";
 import { WARDROBE_SLOTS } from "./snow360WardrobeCatalog";
 import Snow360SkinnedWardrobe, { preloadSnow360Outfit } from "./Snow360SkinnedWardrobe";
 import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
@@ -28,19 +29,6 @@ const STUDIO_VIEW_DIRS = Object.freeze({
   back: new THREE.Vector3(.65, 1.13, 4.05).normalize(),
   mirror: new THREE.Vector3(1.3, 1.05, -4.35).normalize(),
 });
-const STUDIO_HEADROOM = 1.12; // hoods, hats and antenna bounce
-const STUDIO_WIDTH_RATIO = .74; // idle-pose width relative to height
-const STUDIO_LOW_SCREEN = 560; // sideways phones: the header is one slim row up to this height (as in the panel's CSS)
-/** Pixels the Style Studio header and category orbit cover, top and bottom. */
-function studioUiInsets(width, height) {
-  const top = width <= 620 ? 108 : 140;
-  const orbit = width <= 620 ? Math.min(190, Math.max(157, height * .24))
-    : width <= 900 ? Math.min(234, Math.max(164, height * .23))
-      : Math.min(252, Math.max(180, height * .24));
-  const landscapeShort = height <= 650 && width > height;
-  const slimHeader = height <= STUDIO_LOW_SCREEN && width >= height;
-  return { top: slimHeader ? 60 : Math.min(top, height * .2), bottom: (landscapeShort ? 138 : orbit) + 14 };
-}
 
 function findWaveBone(root) {
   let best = null, score = -1;
@@ -164,9 +152,8 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     const frame = character.userData.snow360Frame; // from tools/character/split_friends.mjs
     return frame ? new THREE.Box3(new THREE.Vector3(...frame.min), new THREE.Vector3(...frame.max)) : new THREE.Box3().setFromObject(character);
   }, [character]);
-  const studioCenter = useMemo(() => new THREE.Vector3(), []), studioAim = useMemo(() => new THREE.Vector3(), []);
-  const studioCam = useMemo(() => new THREE.Vector3(), []), studioUp = useMemo(() => new THREE.Vector3(), []);
-  const worldUp = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  const studioCam = useMemo(() => new THREE.Vector3(), []), studioAim = useMemo(() => new THREE.Vector3(), []);
+  const studioShot = useRef(null);
   const aim = useMemo(() => new THREE.Vector3(), []), goal = useMemo(() => new THREE.Vector3(), []);
   const matchingGameCamera = useMemo(() => new THREE.Vector3(), []), gameAim = useMemo(() => new THREE.Vector3(), []);
 
@@ -299,31 +286,28 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     aim.lerp(gameAim, returnP);
 
     // Cinematic welcome-to-wardrobe camera dolly: same scene, same character.
-    // Frame the whole character (feet to antenna/hood) centered horizontally,
-    // in the band between the Studio header and the category orbit.
+    // Frame the whole character (feet to antenna/hood) in the room the panel leaves free.
     const studioFov = mobile ? 43 : 38;
     if (studioBlend.current > .0001) {
       const s = profile.scale;
-      const height = Math.max(.5, (characterBounds.max.y - characterBounds.min.y) * s) * STUDIO_HEADROOM;
-      const width = height * STUDIO_WIDTH_RATIO;
-      // Rider group sits at the ground; local Y bounds are scaled by profile.scale.
-      const baseY = y + .12 + (-.12 - .013 * s);
-      studioCenter.set(0, baseY + characterBounds.min.y * s + height / 2, z);
       const vw = Math.max(1, size.width), vh = Math.max(1, size.height);
-      const ui = studioUiInsets(vw, vh);
-      const bandV = Math.max(.35, (vh - ui.top - ui.bottom) / vh);
       const tanV = Math.tan(THREE.MathUtils.degToRad(studioFov / 2));
-      const aspect = vw / vh;
-      const distance = Math.max(height / (2 * bandV * tanV), width / (2 * .9 * tanV * aspect))
-        * Math.max(.7, Math.min(1.7, styleStudio?.zoom || 1));
+      const room = styleStudio?.room || null;
       const dir = STUDIO_VIEW_DIRS[styleStudio?.view] || STUDIO_VIEW_DIRS.front;
-      studioCam.copy(dir).multiplyScalar(distance).add(studioCenter);
-      // Shift the look target along the camera's up axis so the character's
-      // center lands at the middle of the free band, not the screen middle.
-      const bandCenterPx = ui.top + (vh - ui.top - ui.bottom) / 2;
-      const ndcY = 1 - 2 * bandCenterPx / vh;
-      studioUp.copy(dir).negate().cross(worldUp).normalize().cross(dir).negate().normalize();
-      studioAim.copy(studioCenter).addScaledVector(studioUp, -ndcY * distance * tanV);
+      const outline = character.userData.snow360Outline;
+      const wantedShot = frameFriend({ vw, vh, room, tanV, dir,
+        stored: Math.max(.5, (characterBounds.max.y - characterBounds.min.y) * s),
+        outline: room && outline?.map(([x, y, z]) => [x * s, y * s, -z * s]) }); // the friend stands with its face to -z
+      // Opening the clothes or a taller hat lets the camera glide; a turned phone or another view is right at once.
+      const layout = `${vw}x${vh} ${styleStudio?.view}`;
+      const shot = studioShot.current;
+      if (shot?.layout === layout && studioBlend.current > .02)
+        for (const key of ["middle", "distance", "x", "y"]) shot[key] = THREE.MathUtils.damp(shot[key], wantedShot[key], 6, dt);
+      else studioShot.current = { ...wantedShot, layout };
+      const { middle, distance } = studioShot.current;
+      // Rider group sits at the ground; local Y bounds are scaled by profile.scale.
+      studioAim.set(0, y + .12 + (-.12 - .013 * s) + characterBounds.min.y * s + middle, z);
+      studioCam.copy(dir).multiplyScalar(distance * Math.max(.7, Math.min(1.7, styleStudio?.zoom || 1))).add(studioAim);
       goal.lerp(studioCam, studioBlend.current);
       aim.lerp(studioAim, studioBlend.current);
     }
@@ -331,6 +315,7 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     camera.lookAt(aim);
     camera.fov = lerp(lerp(mobile ? 55 : 50, mobile ? 43 : 42, returnP),
       studioFov, studioBlend.current);
+    slideView(camera, studioShot.current, size.width, size.height, studioBlend.current > .0001 ? studioBlend.current : 0);
     camera.updateProjectionMatrix();
 
     if (playing && t >= INTRO_END && !finished.current) {
