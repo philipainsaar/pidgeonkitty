@@ -3,6 +3,10 @@
  * other. No words, so everybody can read it. The characters are drawn as lines like the faces on the glasses (snow360CupFaces.js), never typed,
  * so they look the same on every phone. Only lines and numbers: Node can test it, and Snow360MeadowTreats.jsx puts it on the sign.
  *
+ * Every character, face and pearl is painted once, all on one sheet (signSheet), and the graphics chip gets that sheet once. A picture of the sign is
+ * then only a list of which piece goes where (laySign). Before, each picture was painted anew and handed over: 11 ms for every picture of the game on a
+ * vivo while the café was in view, and that was not the painting but the handing over.
+ *
  * The sign is WIDE x HIGH characters. A scene is { id, sec, draw(p, { t, beat }) }: `t` seconds since it began (below 0 while it slides in),
  * `beat` 0 or 1 in turns. `p` can: text(lines, column, row, colour), face(what, column, row, size), pearl(column, row, look), wash(colour, corners).
  */
@@ -36,34 +40,35 @@ export const CHARACTERS = new Set([" ", ...Object.keys(LINES), ...Object.keys(SH
 const SIP = (p) => { brackets(p, 53); EYES.calm(p, -21, -5); EYES.calm(p, 21, -5); MOUTHS.kiss(p, 12); cheeks(p, 36); };
 const MORE = { sip: SIP };
 
-/** Faces and pearls come again and again: each is drawn once and then only stamped, which is much quicker. Without a page (Node) it is drawn each time. */
-const kept = new Map();
-function stamp(c, pen, first, key, [w, h], draw) {
-  if (typeof document === "undefined") return draw(c, pen);
-  const name = `${key} ${first}`; let one = kept.get(name);
-  if (!one) { one = document.createElement("canvas"); one.width = w * 2; one.height = h * 2; const k = one.getContext("2d"); k.translate(w, h); draw(k, pens(k)[first ? 0 : 1]); kept.set(name, one); }
-  c.drawImage(one, -w, -h);
-}
-/** Puts the two pens of the faces to work on characters. */
-function writer(c, pen, first, beat) {
-  const at = (column, row, more) => { c.save(); c.translate(round(FROM[0] + column * W), round(FROM[1] + row * H)); more(); c.restore(); };
+const AIR = [19, 17], BOX = [60, 68]; // around a character: its edge, and the moon is larger than the others
+/** Every piece there is: { key, wide, high, draw(c) }, drawn from its upper left corner. They come in while the stories are looked through once. */
+const pieces = new Map();
+function piece(key, wide, high, draw) { let one = pieces.get(key); if (!one) pieces.set(key, one = { key, wide, high, draw }); return one; }
+
+/** Says where the pieces of a scene go. `put(piece, x, y, colour)`; without a piece it is a plain field, `put(null, x, y, colour, wide, high)`. `first`: the white edges, which lie below everything else. */
+function writer(put, first, beat, by) {
+  const at = (column, row) => [round(FROM[0] + column * W) + by, round(FROM[1] + row * H)], own = (c) => pens(c)[first ? 0 : 1];
   return {
-    text(lines, column, row, colour) { 
-      const kinds = new Map(); // all of one colour in one go: that is much quicker
-      (Array.isArray(lines) ? lines : [lines]).forEach((all, y) => [...all].forEach((one, x) => { if (one === " ") return; const key = `${FILLS[one] ? "fill" : "line"} ${colour ?? COLOURS[one] ?? INK}`; if (!kinds.has(key)) kinds.set(key, []); kinds.get(key).push([FILLS[one] ?? SHAPES[one] ?? line(...LINES[one]), column + x, row + y]); }));
-      for (const [key, list] of kinds) { const all = () => { for (const [path, x, y] of list) at(x, y, () => path(c)); }; if (key.startsWith("fill")) pen.fill(key.slice(5), all); else pen.line(key.slice(5), 4.6, all); }
+    text(lines, column, row, colour) {
+      (Array.isArray(lines) ? lines : [lines]).forEach((all, k) => [...all].forEach((one, i) => { if (one === " ") return; const [x, y] = at(column + i, row + k);
+        put(piece(`${one} ${first}`, ...BOX, (c) => { c.translate(...AIR); const path = FILLS[one] ?? SHAPES[one] ?? line(...LINES[one]); if (FILLS[one]) own(c).fill(WHITE, path); else own(c).line(WHITE, 4.6, path); }), x - AIR[0], y - AIR[1], first ? WHITE : colour ?? COLOURS[one] ?? INK); }));
     },
     /** `what`: one of the faces on the glasses, or of MORE. Its middle is at (column, row). */
-    face(what, column, row, size = 1, turn = beat) { at(column, row, () => stamp(c, pen, first, `${what} ${size} ${turn}`, [96 * size, 52 * size].map(Math.ceil), (k, ink) => { k.save(); k.scale(size, size); (MORE[what] ?? FACES[named(what)].draw)(ink, turn); k.restore(); })); },
+    face(what, column, row, size = 1, turn = beat) { const [x, y] = at(column, row), w = Math.ceil(96 * size), h = Math.ceil(52 * size);
+      put(piece(`${what} ${size} ${turn} ${first}`, 2 * w, 2 * h, (c) => { c.translate(w, h); c.scale(size, size); (MORE[what] ?? FACES[named(what)].draw)(own(c), turn); }), x - w, y - h, WHITE); },
     /** Half of the pearls have a face of their own. `look`: "smile", "sleep" or nothing; `big`: how much larger than usual. */
-    pearl(column, row, look, big = 1) { at(column, row, () => stamp(c, pen, first, `pearl ${look} ${big}`, [18, 18], (k, pen) => {
-      const r = 10.4 * big; pen.fill(PEARL, disc(0, 0, r)); if (first) return;
+    pearl(column, row, look, big = 1) { const [x, y] = at(column, row); put(piece(`pearl ${look} ${big} ${first}`, 36, 36, (c) => { c.translate(18, 18);
+      const pen = own(c), r = 10.4 * big; pen.fill(PEARL, disc(0, 0, r)); if (first) return;
       pen.fill("rgba(255,255,255,.75)", disc(-r * 0.4, -r * 0.46, r * 0.17)); if (!look) return;
       for (const side of [-1, 1]) { if (look === "sleep") pen.line(CREAM, 1.3, line([side * r * 0.2, r * 0.08], [side * r * 0.56, r * 0.08])); else pen.fill(CREAM, disc(side * r * 0.38, r * 0.02, r * 0.15)); pen.fill("rgba(255,150,190,.95)", disc(side * r * 0.62, r * 0.36, r * 0.15)); }
       pen.line(CREAM, 1.3, (k) => { k.moveTo(-r * 0.18, r * 0.32); k.quadraticCurveTo(0, r * 0.52, r * 0.18, r * 0.32); });
-    })); },
+    }), x - 18, y - 18, WHITE); },
     /** A soft colour below everything. Corners in characters. */
-    wash(colour, corners) { if (!first) return; c.fillStyle = colour; c.beginPath(); corners.forEach(([x, y], i) => c[i ? "lineTo" : "moveTo"](FROM[0] + x * W, FROM[1] + y * H)); c.closePath(); c.fill(); },
+    wash(colour, corners) { if (!first) return;
+      const spots = corners.map(([x, y]) => [FROM[0] + x * W, FROM[1] + y * H]), xs = spots.map(([x]) => x), ys = spots.map(([, y]) => y), left = floor(min(...xs)), top = floor(min(...ys)), right = Math.ceil(max(...xs)), low = Math.ceil(max(...ys));
+      if (spots.length === 4 && spots.every(([x, y], i) => { const [a, b] = spots[(i + 1) % 4]; return x === a || y === b; })) { put(null, left + by, top, colour, right - left, low - top); return; }
+      const path = spots.map(([x, y]) => [Math.round((x - left) * 4) / 4, Math.round((y - top) * 4) / 4]);
+      put(piece(`wash ${path.join(" ")}`, right - left, low - top, (c) => { c.fillStyle = WHITE; c.beginPath(); path.forEach(([x, y], i) => c[i ? "lineTo" : "moveTo"](x, y)); c.closePath(); c.fill(); }), left + by, top, colour); },
   };
 }
 
@@ -126,8 +131,23 @@ export function onSign(time) {
 }
 /** Which picture it is: a new number, a new picture. While one scene slides to the next there are more of them, so that it glides. */
 export const pictureAt = (time) => (onSign(time).length > 1 ? floor(time * 24) + 0.5 : floor(time * TICKS));
-export function paintSign(c, time) {
-  const hop = (s) => floor(s * TICKS + 1e-6) / TICKS, t = hop(time), beat = floor(t * 2.6) % 2, both = pens(c);
-  c.clearRect(0, 0, ...SIGN_DOTS); c.fillStyle = "rgba(255,255,255,.012)"; c.fillRect(0, 0, ...SIGN_DOTS);
-  for (const { scene, t: since, by } of onSign(time)) { c.save(); c.translate(round(by * SIGN_DOTS[0]), 0); both.forEach((pen, i) => scene.draw(writer(c, pen, i === 0, beat), { t: hop(since), beat })); c.restore(); }
+/** The pieces of a picture, those below first: see writer for `put`. */
+export function laySign(time, put) {
+  const hop = (s) => floor(s * TICKS + 1e-6) / TICKS, beat = floor(hop(time) * 2.6) % 2;
+  for (const { scene, t, by } of onSign(time)) for (const first of [true, false]) scene.draw(writer(put, first, beat, round(by * SIGN_DOTS[0])), { t: hop(t), beat });
+}
+
+const SHEET = 1024, GAP = 2;
+let sheet = null;
+/** Where everything is on the sheet: { wide, high, spots: Map(piece -> [x, y]), most }. `most`: pieces in the fullest picture. The first few dots are plain white. */
+export function signSheet() {
+  if (sheet) return sheet; let most = 0; // looks through all the stories, in both beats, as they come later in another one
+  for (const scene of SCENES) for (let k = -Math.ceil(SLIDE * TICKS); k <= scene.sec * TICKS; k++) for (const beat of [0, 1]) { let n = 0; for (const first of [true, false]) scene.draw(writer(() => { n++; }, first, beat, 0), { t: k / TICKS, beat }); most = max(most, n); }
+  const spots = new Map(); let x = 4 + GAP, y = 0, high = 4;
+  for (const one of [...pieces.values()].sort((a, b) => b.high - a.high)) { if (x + one.wide > SHEET) { x = 0; y += high + GAP; high = 0; } spots.set(one, [x, y]); x += one.wide + GAP; high = max(high, one.high); }
+  return (sheet = { wide: SHEET, high: 4 * Math.ceil((y + high) / 4), spots, most: most * 2 }); // two scenes while one slides to the next
+}
+export function paintSheet(c) {
+  c.fillStyle = WHITE; c.fillRect(0, 0, 4, 4);
+  for (const [{ wide, high, draw }, [x, y]] of signSheet().spots) { c.save(); c.beginPath(); c.rect(x, y, wide, high); c.clip(); c.translate(x, y); draw(c); c.restore(); }
 }
