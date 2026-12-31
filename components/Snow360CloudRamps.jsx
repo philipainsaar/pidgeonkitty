@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, Suspense } from "react";
+import { useEffect, useMemo, useRef, Suspense, useLayoutEffect } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF, useTexture } from "@react-three/drei";
 import * as THREE from "three";
@@ -12,11 +12,23 @@ import * as THREE from "three";
  * V2: farther apart, geometry-derived AO and softly translucent view-dependent edges.
  * The four pastel cloud GLBs are built from the user's separate Cloud/Gems meshes.
  */
-const FLEECE_TEXTURES = [
+export const FLEECE_TEXTURES = [
   "/textures/snow360-cloud-blue.jpg",
   "/textures/snow360-cloud-yellow.jpg",
   "/textures/snow360-cloud-pink.jpg",
 ];
+
+/** Once for each picture and not for each ramp: after every change the graphics card gets the whole picture again, and a phone stops for that. */
+export function readyFleece(texture) {
+  if (texture.userData.snow360Fleece) return texture;
+  texture.userData.snow360Fleece = true;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 const SKY_CLOUDS = [
   "/models/snow360-sky-cloud-1.glb",
@@ -311,13 +323,7 @@ export default function Snow360CloudRamp({
     [height, length, superAir],
   );
 
-  useEffect(() => {
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 4;
-    texture.needsUpdate = true;
-  }, [texture]);
+  useLayoutEffect(() => { readyFleece(texture); }, [texture]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   const trimColor = styleIndex === 2 ? "#ffd4ee" : styleIndex === 1 ? "#fff3ce" : "#daf1ff";

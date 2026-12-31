@@ -2,12 +2,18 @@
 
 import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useGLTF } from "@react-three/drei";
+import { useGLTF, useTexture } from "@react-three/drei";
 import Snow360PerformanceRecorder from "./Snow360PerformanceRecorder";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { classifySnowGesture } from "./snow64Gestures";
 import { judgeSnowLanding, recoveryStage, recoveryDuration } from "./snow64Landing";
 import { SNOW_GRAVITY, startSnowJump, stepSnowJump, rampTakeoffSpeed, crossedRampLip } from "./snow64Physics";
+import { picturesOf, sendsEarly } from "./snow360EarlyPictures";
+import { REACH, push } from "./snow360Thumbs";
+import Snow360SlopeMenu, { Way } from "./Snow360SlopeMenu";
+import Snow360SlopeThumbs from "./Snow360SlopeThumbs";
+import { farPoints, farPointsKnown, reach } from "./snow360FarPoints";
 import { createSnow360PlushResponse, snow360GripResponse } from "./snow360PlushPhysics";
 import { snowSurfaceAt, sweptRockHit, sweptRampSideHit, sweptAirRampContact } from "./snow64Collision";
 import { recordSnowPoints, maybeSpawnIcecreamPower, icecreamPowerCollision, activateIcecreamPower, ICECREAM_DURATION } from "./snow64Powerup";
@@ -33,7 +39,7 @@ import Snow360SkinnedWardrobe, { preloadSnow360Outfit } from "./Snow360SkinnedWa
 import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
 import { Snow64ExplosionVFX } from "./snow64ExplosionVFX";
 import { useSnow64Obstacles, Snow64ObstacleField, Snow64ObstacleShatterVFX, getSnow64ObstacleParams, getSnow64ObstacleBaseY, snow64ObstacleHit } from "./snow64Obstacles";
-import Snow360CloudRamp from "./Snow360CloudRamps";
+import Snow360CloudRamp, { FLEECE_TEXTURES, readyFleece } from "./Snow360CloudRamps";
 import Snow64CloudLayer from "./Snow64CloudLayer";
 import Snow64SundaeTrees from "./Snow64SundaeTrees";
 import Snow64StarTokens from "./Snow64StarTokens";
@@ -439,10 +445,41 @@ function makeSnow360DreamyPoleTexture(){
   return t;
 }
 
+let markerSkinCache=null;
+const markerSkins=()=>markerSkinCache??={
+  poles:new THREE.MeshStandardMaterial({map:makeSnow360DreamyPoleTexture(),color:"#ffffff",roughness:.74,metalness:0}),
+  pearls:new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78}),
+  caps:new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}),
+  flags:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.82,side:THREE.DoubleSide}),
+};
+const markerShapeCache=new Map();
+/** What stands still of a row of signs, put together: four things to draw instead of twenty. All rows on one side of the slope are alike. */
+function markerShapes(positions,side,mobile){
+  const key=`${side>0} ${mobile} ${positions.map(({dy})=>dy.toFixed(3)).join()}`;
+  if(markerShapeCache.has(key))return markerShapeCache.get(key);
+  const painted=(shape,colour)=>{
+    const {r,g,b}=new THREE.Color(colour),count=shape.attributes.position.count,colours=new Float32Array(3*count);
+    for(let i=0;i<count;i++)colours.set([r,g,b],3*i);
+    shape.setAttribute("color",new THREE.BufferAttribute(colours,3));return shape;
+  };
+  const together=(shapes)=>{const all=mergeGeometries(shapes);for(const shape of shapes)shape.dispose();return all;};
+  const caps=['#ffcee6','#ffebd2','#e6dcff','#d8faf6','#ffdbef'],flags=['#ffcce6','#d7f6ed','#ffefca','#e6d6ff'];
+  const shapes={
+    poles:together(positions.map(({step,dy})=>new THREE.CylinderGeometry(.125,.155,1.76,mobile?8:10,1).translate(0,dy+.88,step))),
+    pearls:together([
+      ...positions.map(({step,dy})=>painted(new THREE.SphereGeometry(.21,mobile?8:12,7).translate(0,dy+.16,step),"#fff8f4")),
+      painted(new THREE.BoxGeometry(.045,.045,CANDY_MARKER_SPACING*(CANDY_MARKER_COUNT-1)).translate(0,1.08,0),"#fff6f1"),
+    ]),
+    caps:together(positions.map(({step,dy},i)=>painted(new THREE.SphereGeometry(.16,10,7).translate(0,dy+1.79,step),caps[i]))),
+    flags:together(Array.from({length:CANDY_MARKER_COUNT-1},(_,i)=>painted(new THREE.ConeGeometry(.20,.27,3)
+      .rotateZ(Math.PI).rotateY(side>0?Math.PI/2:-Math.PI/2).translate(0,.95,(1.5-i)*CANDY_MARKER_SPACING),flags[i]))),
+  };
+  markerShapeCache.set(key,shapes);return shapes;
+}
+
 function CourseMarker({z,side,mobile=false}){
   const x=side*COURSE_MARKER_SIDE_X;
   const markerZ=z+COURSE_MARKER_UPHILL_SHIFT;
-  const poleTexture=useMemo(makeSnow360DreamyPoleTexture,[]);
   const arrowTextures=useMemo(()=>Array.from({length:CANDY_MARKER_COUNT},(_,i)=>({
     core:makeSnow360DreamyArrowTexture(mobile,i,false),
     halo:makeSnow360DreamyArrowTexture(mobile,i,true),
@@ -473,20 +510,19 @@ function CourseMarker({z,side,mobile=false}){
       if(core)core.opacity=.91+.09*wave;
     }
   });
+  const still=useMemo(()=>markerShapes(positions,side,mobile),[positions,side,mobile]),skins=useMemo(markerSkins,[]);
   return <group name="Snow360 Dreamy Neon Chevron Markers"
     position={[x,groundY(x,markerZ),markerZ]}>
+    {/* V11: opaque candy poles end WELL BELOW the glowing arrows.
+        Their matching pearl caps are fixed to the top of the poles, not the bobbing arrows. */}
+    <mesh geometry={still.poles} material={skins.poles} dispose={null}/>
+    {/* The feet of the poles, and the small satin bunting between them. */}
+    <mesh geometry={still.pearls} material={skins.pearls} dispose={null}/>
+    <mesh geometry={still.caps} material={skins.caps} dispose={null}/>
+    <mesh geometry={still.flags} material={skins.flags} dispose={null}/>
     {positions.map(({step,dy},i)=><group key={i} position={[0,dy,step]}>
-      {/* V11: opaque candy pole ends WELL BELOW the glowing arrow.
-          Its matching pearl cap is fixed to the top of the pole, not the bobbing arrow. */}
-      <mesh position={[0,.88,0]} castShadow={false} receiveShadow={false}>
-        <cylinderGeometry args={[.125,.155,1.76,mobile?8:10,1]}/>
-        <meshStandardMaterial map={poleTexture} color="#ffffff" roughness={.74} metalness={0}/>
-      </mesh>
-      <mesh position={[0,.16,0]}>
-        <sphereGeometry args={[.21,mobile?8:12,7]}/>
-        <meshStandardMaterial color="#fff8f4" roughness={.78}/>
-      </mesh>
-      {/* No rectangular sign mesh anywhere. Just the luminous chevron. */}
+      {/* No rectangular sign mesh anywhere. Just the luminous chevron.
+          It is flat: drawing its back and its front one after the other would only be work. */}
       <group ref={el=>{signFaces.current[i]=el;}}
         name="Floating pastel neon chevron" position={[side*CANDY_MARKER_SIGN_X_OFFSET,2.80,0]}>
         <group scale={[side>0?-1:1,1,1]}>
@@ -494,39 +530,19 @@ function CourseMarker({z,side,mobile=false}){
             <planeGeometry args={[3.65,3.05]}/>
             <meshBasicMaterial ref={el=>{haloMaterials.current[i]=el;}}
               map={arrowTextures[i].halo} transparent opacity={.48}
-              blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide}
+              blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} forceSinglePass
               toneMapped={false}/>
           </mesh>
           <mesh position={[0,0,.016]} renderOrder={4}>
             <planeGeometry args={[3.55,2.99]}/>
             <meshBasicMaterial ref={el=>{coreMaterials.current[i]=el;}}
               map={arrowTextures[i].core} transparent opacity={.96}
-              alphaTest={.005} depthWrite={false} side={THREE.DoubleSide}
+              alphaTest={.005} depthWrite={false} side={THREE.DoubleSide} forceSinglePass
               toneMapped={false}/>
           </mesh>
         </group>
       </group>
-      {/* Pearl cap sits directly on the opaque pole, never inside the arrow. */}
-      <mesh position={[0,1.79,0]}>
-        <sphereGeometry args={[.16,10,7]}/>
-        <meshBasicMaterial color={['#ffcee6','#ffebd2','#e6dcff','#d8faf6','#ffdbef'][i]}
-          toneMapped={false}/>
-      </mesh>
     </group>)}
-    {/* The small satin bunting between poles is decorative, not a billboard. */}
-    <mesh position={[0,1.08,0]}>
-      <boxGeometry args={[.045,.045,CANDY_MARKER_SPACING*(CANDY_MARKER_COUNT-1)]}/>
-      <meshStandardMaterial color="#fff6f1" roughness={.78}/>
-    </mesh>
-    {Array.from({length:CANDY_MARKER_COUNT-1},(_,i)=>{
-      const at=(1.5-i)*CANDY_MARKER_SPACING;
-      return <mesh key={i} position={[0,.95,at]}
-        rotation={[0,side>0?Math.PI/2:-Math.PI/2,Math.PI]}>
-        <coneGeometry args={[.20,.27,3]}/>
-        <meshBasicMaterial color={['#ffcce6','#d7f6ed','#ffefca','#e6d6ff'][i]}
-          transparent opacity={.82} side={THREE.DoubleSide}/>
-      </mesh>;
-    })}
   </group>;
 }
 
@@ -1388,7 +1404,6 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
     return meshes;
   },[character]);
   const recoveryBounds=useMemo(()=>new THREE.Box3(),[]);
-  const recoveryScratch=useMemo(()=>new THREE.Box3(),[]);
   const plushSpringBones=useMemo(()=>{
     // Use names only; never edit geometry, skin weights or existing animation clips.
     const springs=[];
@@ -2261,14 +2276,10 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
       root.current.updateMatrixWorld(true);
       recoveryBounds.makeEmpty();
       for(const mesh of [...recoverySkinned,...(character.userData.snow360Pieces||[])]){
-        if(!mesh.visible)continue;
+        // The layers of fur are the same points as the skin below them.
+        if(!mesh.visible || mesh.userData.plushLayer!==undefined)continue;
         // AnimationMixer already updated the bones earlier this frame.
-        mesh.skeleton?.update();
-        mesh.computeBoundingBox();
-        if(mesh.boundingBox && !mesh.boundingBox.isEmpty()){
-          recoveryScratch.copy(mesh.boundingBox).applyMatrix4(mesh.matrixWorld);
-          recoveryBounds.union(recoveryScratch);
-        }
+        reach(mesh,recoveryBounds);
       }
       const contactX=recoveryBounds.isEmpty()?s.x+riderCarrier.current.position.x:
         (recoveryBounds.min.x+recoveryBounds.max.x)*.5;
@@ -2290,6 +2301,11 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
         // Only correct snow penetration during flight and remount jumps.
         riderCarrier.current.position.y+=groundAdjust;
       }
+    }
+    // Before the first fall: look for the points it takes to measure the friend, one piece at a time.
+    if(!s.recovery){
+      const next=[...recoverySkinned,...(character.userData.snow360Pieces||[])].find(mesh=>mesh.userData.plushLayer===undefined && !farPointsKnown(mesh.geometry));
+      if(next)farPoints(next.geometry);
     }
     // The friend is in its place for this frame: the antennae follow.
     if (phaseRef.current !== "paused") animator.swing(dt);
@@ -2681,6 +2697,18 @@ function Snow360IcecreamShatterEffects({stateRef,mobile}){
   return <Snow64ExplosionVFX stateRef={stateRef} mobile={mobile}/>;
 }
 
+/** While the start screen is still up: the graphics card gets what comes later on the slope, so that nothing stops the ride when it is seen first. */
+function ReadyBeforehand(){
+  const {gl,scene,camera}=useThree(),obstacles=useSnow64Obstacles(),fleece=useTexture(FLEECE_TEXTURES);
+  useEffect(()=>{
+    if(!obstacles)return; let done=false;
+    const coming=[...obstacles.variants.values()].flatMap(({parts=[],shards=[]})=>[...parts,...shards]).flatMap(({material})=>[material].flat());
+    gl.compileAsync(scene,camera).catch(()=>{}).then(()=>sendsEarly(gl,new Set([...picturesOf(scene,...coming),...fleece.map(readyFleece)]),()=>done,40));
+    return ()=>{done=true;};
+  },[gl,scene,camera,obstacles,fleece]);
+  return null;
+}
+
 function Scene({rider,assetAttempt,onRiderReady,onRiderError,mobile,phase,runKey,gameMode,keyRef,queueRef,cameraOrbitRef,onHud,onFinish,onSound,collectedRef,stateRef,distance,tokenOmitVersion}){
   return <Snow64ModelProvider><Snow64TextureProvider mobile={mobile}>
     <Snow360PerformanceRecorder phase={phase} stateRef={stateRef}/>
@@ -2688,7 +2716,7 @@ function Scene({rider,assetAttempt,onRiderReady,onRiderError,mobile,phase,runKey
     <fog attach="fog" args={["#bfd9e6",30,138]}/>
     {/* V86: HDRI panorama or the original blue fallback while it loads. */}
     <Suspense fallback={null}>
-      <Snow64HDRSky stateRef={stateRef} mobile={mobile}/>
+      <Snow64HDRSky stateRef={stateRef} mobile={mobile} last/>
     </Suspense>
     <ambientLight intensity={1.7}/>
     <hemisphereLight args={["#e6f6ff","#597988",1.3]}/>
@@ -2701,6 +2729,7 @@ function Scene({rider,assetAttempt,onRiderReady,onRiderError,mobile,phase,runKey
     <Snow360RiderBoundary key={`${rider}:${mobile}:${assetAttempt}`} onError={onRiderError}>
     <Suspense fallback={null}>
       <Rider rider={rider} onReady={onRiderReady} mobile={mobile} phase={phase} runKey={runKey} gameMode={gameMode} keyRef={keyRef} queueRef={queueRef} stateRef={stateRef} collectedRef={collectedRef} cameraOrbitRef={cameraOrbitRef} onHud={onHud} onFinish={onFinish} onSound={onSound}/>
+      <ReadyBeforehand/>
     </Suspense>
     </Snow360RiderBoundary>
     <Snowfall mobile={mobile} stateRef={stateRef}/>
@@ -2719,7 +2748,7 @@ function formatTime(s){const m=Math.floor(s/60);const sec=(s%60).toFixed(2).padS
 
 /** Two independent touch zones allow true two-thumb multi-touch: steering with the
  * left finger while drawing tricks on the right. No WebGL raycasting required. */
-function MobileTouchControls({ inputRef, stateRef, act, phase, runKey, onTuckChange, trickMode, gameMode }) {
+function MobileTouchControls({ inputRef, stateRef, act, phase, runKey, onTuckChange, trickMode, gameMode, ring }) {
   const steering = useRef(null);
   const drawing = useRef(null);
   const strokePath = useRef(null);
@@ -2734,18 +2763,21 @@ function MobileTouchControls({ inputRef, stateRef, act, phase, runKey, onTuckCha
     lastTuck.current = false;
     steering.current = null;
     drawing.current = null;
+    const { current: shown } = ring;
     return () => {
+      shown?.off();
       inputRef.current.steerAnalog = 0;
       inputRef.current.touchTuck = false;
       onTuckChange?.(false);
       clearTimeout(strokeTimeout.current);
     };
-  }, [inputRef, phase, runKey]);
+  }, [inputRef, phase, runKey, ring]);
 
   function startSteer(e) {
     if (phase !== "playing" || steering.current) return;
     e.preventDefault();
     steering.current = {id:e.pointerId, x:e.clientX, y:e.clientY};
+    ring.current?.at(e.clientX, e.clientY);
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function moveSteer(e) {
@@ -2754,6 +2786,8 @@ function MobileTouchControls({ inputRef, stateRef, act, phase, runKey, onTuckCha
     const dx = e.clientX - steering.current.x;
     const dy = e.clientY - steering.current.y;
     inputRef.current.steerAnalog = clamp(dx / 68, -1, 1);
+    const knob = push([0, 0], [dx * REACH / 68, Math.min(0, dy) * REACH / 68]);
+    ring.current?.push(knob.dx, knob.dy);
     const isTuck = dy < -43;
     inputRef.current.touchTuck = isTuck;
     if (lastTuck.current !== isTuck) {
@@ -2764,6 +2798,7 @@ function MobileTouchControls({ inputRef, stateRef, act, phase, runKey, onTuckCha
   function endSteer(e) {
     if (!steering.current || steering.current.id !== e.pointerId) return;
     steering.current = null;
+    ring.current?.off();
     inputRef.current.steerAnalog = 0;
     inputRef.current.touchTuck = false;
     if (lastTuck.current) {
@@ -3284,6 +3319,22 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
   },[]);
   const pause=useCallback(()=>setPhase(p=>p==="playing"?"paused":p==="paused"?"playing":p),[]);
   const act=useCallback((command)=>{queue.current.push(command);},[]);
+  // The menu: while riding it is a little break, and closing it goes on.
+  const ring=useRef(null);
+  const [endMenu,setEndMenu]=useState(false),menuShut=useRef(-Infinity); // after the run; the touch that closes it must not start the next one
+  useEffect(()=>{if(phase!=="finished")setEndMenu(false);},[phase]);
+  const onMenu=useCallback(yes=>{if(lastPhase.current==="finished"){if(!yes)menuShut.current=performance.now();setEndMenu(yes);}else pause();},[pause]);
+  const turnSound=useCallback(()=>{
+    const next=!soundRef.current;soundRef.current=next;setSoundOn(next);setSnow64AudioEnabled(next);
+    if(next){unlockSnow64Audio();playSnow64Sound("pickup");}
+  },[]);
+  // Another camera: for a moment nothing lies over the course, so that one sees it.
+  const [looks,setLooks]=useState(false),looking=useRef(null);
+  useEffect(()=>()=>clearTimeout(looking.current),[]);
+  const nextCamera=useCallback(()=>{
+    act({type:"camera"});setHud(h=>({...h,cameraMode:((h.cameraMode??1)+1)%SNOW360_CAMERA_VIEW_NAMES.length}));
+    setLooks(true);clearTimeout(looking.current);looking.current=setTimeout(()=>setLooks(false),1600);
+  },[act]);
   useEffect(()=>{
     const down=e=>{
       // A focused gameplay trick icon must NOT disable keyboard carving/tricks.
@@ -3324,8 +3375,11 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
     return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener("blur",blur);};
   },[act,start,pause,gameMode]);
   const currentBest=Math.max(best,hud.peakScore);
+  const trickPad=phase==="playing" && gameMode!=="token" && trickMode==="buttons" ? <Snow64TrickButtonPad
+    act={act} mobile={mobile===true} activeTrickKey={hud.activeTrickKey}
+    ollieActive={hud.ollieActive}/> : null;
   const friendFinish=phase==="finished" && rider!=="pidgeonkitty"; // the friend stands beside the results
-  return <main data-rider={rider} data-game-mode={gameMode} data-rider-ready={riderReady} data-game-phase={phase} data-colorama={retro?"on":"off"}
+  return <><main data-rider={rider} data-game-mode={gameMode} data-rider-ready={riderReady} data-game-phase={phase} data-colorama={retro?"on":"off"}
     onClickCapture={e=>{
       // Desktop pointer clicks leave native buttons focused, which causes the
       // global key handler to ignore its subsequent keydown events. Remove
@@ -3369,6 +3423,14 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
       .snow64-magic-star{animation:snow64MagicTwinkle 1.65s ease-in-out infinite}
       .snow64-magic-title{animation:snow64MagicReveal 1.65s ease-out both}
       @media (prefers-reduced-motion:reduce){.snow64-magic-halo,.snow64-magic-star,.snow64-magic-title{animation:none!important}}
+      /* The break: the menu's card stands above it on a phone. With another camera one looks at the course for a moment. */
+      .snow360-break>*{transition:opacity .25s}.snow360-break[data-looks]>*{opacity:0}
+      @media (orientation:portrait) and (max-width:720px){
+        .snow360-break .snow360-finish-card{margin:auto auto 13dvh!important}.snow360-break .snow360-finish-logo{display:none}
+      }
+      @media (orientation:portrait) and (max-width:720px) and (max-height:710px){
+        .snow360-break .snow360-finish-card{margin-bottom:5dvh!important}.snow360-break :is(.snow360-finish-title,.snow360-finish-logo + div){display:none}
+      }
       @keyframes snow64RushLayer{from{transform:scale(.94);opacity:.4}to{transform:scale(1.13);opacity:1}}
       .snow64-rush-layer{animation:snow64RushLayer .35s linear infinite;transform-origin:50% 50%;}
       @media (prefers-reduced-motion: reduce){.snow64-speedfx{display:none!important}}
@@ -3465,8 +3527,7 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
         font-size:7px!important;
         letter-spacing:.02em!important;
       }
-      .snow360-start-glass > div:first-child > button:not(:disabled):active,
-      .snow360-mini-pause:active {transform:scale(.96)!important;}
+      .snow360-start-glass > div:first-child > button:not(:disabled):active {transform:scale(.96)!important;}
       @media(max-width:720px) {
         .snow360-start-glass > div:first-child > button:first-child {font-size:18px!important;}
         .snow360-start-glass > div:first-child > button:nth-child(2) {
@@ -3585,8 +3646,9 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
       <div
         role="dialog"
         aria-label={phase==="paused" ? "Game paused" : "Game over"}
-        className={friendFinish ? "snow360-finish-friend" : undefined}
-        onClick={()=>{ if(phase==="paused")pause(); else start(); }}
+        className={friendFinish ? "snow360-finish-friend" : phase==="paused" ? "snow360-break" : undefined}
+        data-looks={looks || undefined}
+        onClick={()=>{ if(phase==="paused")pause(); else if(!endMenu && performance.now()-menuShut.current>600)start(); }}
         style={{
           position:"absolute",inset:0,zIndex:8,
           display:"flex",alignItems:"center",justifyContent:"center",
@@ -3641,7 +3703,7 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
               {newBest?"★ NEW PERSONAL BEST ★ ":"PERSONAL BEST  "}{currentBest.toLocaleString()} PTS
             </div>
           </> : null}
-          <button type="button"
+          <button type="button" data-snow360-resume={phase==="paused" ? "" : undefined}
             onClick={e=>{e.stopPropagation();if(phase==="paused")pause();else start();}}
             style={{marginTop:mobile?12:20,minWidth:mobile?192:244,
               padding:mobile?"13px 28px":"15px 38px",borderRadius:999,
@@ -3653,8 +3715,8 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
               cursor:"pointer",touchAction:"manipulation"}}>
             {phase==="paused" ? "RESUME" : "RESTART"}
           </button>
-          {/* Side by side where there is room, so that a phone held sideways shows both. */}
-          <div className="snow360-finish-more" style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:"inherit",maxWidth:"100%"}}>
+          {/* Side by side where there is room, so that a phone held sideways shows both. During a break they are in the menu. */}
+          {phase==="finished" && <div className="snow360-finish-more" style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:"inherit",maxWidth:"100%"}}>
           <button type="button" className="snow360-change-game-mode"
             aria-label="Change game mode" title="Return to the Welcome screen to select game mode 1 or 2"
             onClick={e=>{e.stopPropagation();window.location.reload();}}>
@@ -3665,7 +3727,7 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
             onClick={e=>{e.stopPropagation();window.location.assign("/#snowboard");}}>
             <span>SNOW MEADOW</span>
           </button>
-          </div>
+          </div>}
           <div style={{fontSize:mobile?10:12,fontWeight:800,letterSpacing:".045em",
             color:"#f4faff",textShadow:"0 2px 8px rgba(26,36,69,.55)"}}>
             {phase==="paused" ? "TAP / CLICK ANYWHERE TO RESUME" : "TAP / CLICK ANYWHERE TO RESTART"}
@@ -3727,47 +3789,22 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
       </div>
     </div>}
     {phase==="playing" && <FollowCameraDragArea cameraOrbitRef={cameraOrbit} mobile={mobile} />}
-    {mobile && phase==="playing" ? <MobileTouchControls inputRef={input} stateRef={state} act={act} phase={phase} runKey={runKey} trickMode={trickMode} gameMode={gameMode} onTuckChange={setTouchTuckFx} /> : null}
-    {phase==="playing" && gameMode!=="token" && trickMode==="buttons" && <Snow64TrickButtonPad
-      act={act} mobile={mobile===true} activeTrickKey={hud.activeTrickKey}
-      ollieActive={hud.ollieActive}/>}
-    {/* Keep the downhill view clean. The bottom BEST/TOKENS and keyboard hint
-        lines are hidden; values and keyboard shortcuts still work normally. */}
-    {mobile && phase==="playing" &&
-      <div aria-label="Pause and camera controls" style={{
-        position:"absolute",left:"max(10px, env(safe-area-inset-left))",
-        bottom:"max(12px, env(safe-area-inset-bottom))",zIndex:10,
-        display:"flex",alignItems:"center",gap:6,pointerEvents:"auto",
-      }}>
-        <button type="button" className="snow360-mini-pause"
-          aria-label="Pause Snow360" title="Pause"
-          onPointerDown={e=>e.stopPropagation()}
-          onClick={e=>{e.stopPropagation();pause();}}
-          style={{width:34,height:34,padding:0,display:"grid",placeItems:"center",
-            borderRadius:"50%",border:"1.5px solid rgba(255,255,255,.91)",
-            background:"linear-gradient(125deg,rgba(255,237,200,.91),rgba(255,212,227,.93),rgba(211,231,255,.94))",
-            color:"#425676",boxShadow:"0 3px 12px rgba(38,62,101,.22),inset 0 1px 0 #ffffffaa",
-            cursor:"pointer",touchAction:"manipulation",WebkitTapHighlightColor:"transparent"}}>
-          <svg aria-hidden="true" width="12" height="13" viewBox="0 0 12 13" fill="currentColor">
-            <rect x="1.1" y="1.4" width="3.2" height="10.2" rx="1"/>
-            <rect x="7.7" y="1.4" width="3.2" height="10.2" rx="1"/>
-          </svg>
-        </button>
-        <button type="button" className="snow360-mini-pause snow360-mini-camera"
-          aria-label={`Change camera view. Current: ${SNOW360_CAMERA_VIEW_NAMES[hud.cameraMode ?? 1]}.`}
-          title={`Camera: ${SNOW360_CAMERA_VIEW_NAMES[hud.cameraMode ?? 1]} (${(hud.cameraMode ?? 1)+1}/7)`}
-          onPointerDown={e=>e.stopPropagation()}
-          onClick={e=>{e.stopPropagation();act({type:"camera"});}}
-          style={{width:34,height:34,padding:0,display:"grid",placeItems:"center",
-            borderRadius:"50%",border:"1.5px solid rgba(255,255,255,.91)",
-            background:"linear-gradient(125deg,rgba(255,237,200,.91),rgba(255,212,227,.93),rgba(211,231,255,.94))",
-            color:"#425676",boxShadow:"0 3px 12px rgba(38,62,101,.22),inset 0 1px 0 #ffffffaa",
-            cursor:"pointer",touchAction:"manipulation",WebkitTapHighlightColor:"transparent"}}>
-          <span aria-hidden="true" style={{fontFamily:'"Segoe UI Symbol","Noto Sans Symbols 2",Arial,sans-serif',
-            fontSize:23,fontWeight:800,lineHeight:1,display:"block",color:"inherit",
-            transform:"translateY(-1px)",pointerEvents:"none",userSelect:"none"}}>⌗</span>
-        </button>
-      </div>}
-  </main>;
+    {mobile && phase==="playing" ? <MobileTouchControls inputRef={input} stateRef={state} act={act} phase={phase} runKey={runKey} trickMode={trickMode} gameMode={gameMode} onTuckChange={setTouchTuckFx} ring={ring} /> : null}
+    {/* On a phone or a tablet the controls only show while a finger is on the glass. */}
+    {mobile && phase!=="ready" ? <Snow360SlopeThumbs ring={ring} starts={phase!=="finished"} rests={phase!=="playing"} jump={phase==="playing" && (gameMode==="token"||trickMode!=="buttons")}>
+      {trickPad}
+    </Snow360SlopeThumbs> : trickPad}
+  </main>
+  {phase!=="ready" && <Snow360SlopeMenu place={phase==="finished"?"end":"ride"} name={phase==="playing"?"Break and menu":"Menu"} touch={mobile===true}
+    open={phase==="paused"||endMenu} stays={phase==="paused"} onOpen={onMenu}
+    pad={gameMode==="token"?null:trickMode==="buttons"} onPad={yes=>setTrickMode(yes?"buttons":"draw")}
+    loud={soundOn} onLoud={turnSound} candy={retro} onCandy={()=>setRetro(v=>!v)}
+    above={phase==="paused" && <Way picture="camera" does={nextCamera}>{`Camera: ${SNOW360_CAMERA_VIEW_NAMES[hud.cameraMode??1]}`}</Way>}>
+    {phase==="paused" && <>
+      <Way picture="games" does={()=>window.location.reload()}>Change the game</Way>
+      <Way picture="meadow" does={()=>window.location.assign("/#snowboard")}>Snow meadow</Way>
+    </>}
+  </Snow360SlopeMenu>}
+  </>;
 }
 

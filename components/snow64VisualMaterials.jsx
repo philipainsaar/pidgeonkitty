@@ -215,6 +215,7 @@ export function Snow64TextureProvider({ children, mobile = false }) {
     const baseCompile = material.onBeforeCompile;
     edge.name = "SNOW360 V84 / Snowbanks dissolve into sky";
     edge.transparent = true;
+    edge.forceSinglePass = true; // snow is seen from above only: its underside need not be drawn first
     edge.depthWrite = false;
     edge.depthTest = true;
     edge.onBeforeCompile = shader => {

@@ -1,37 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect } from "react";
+import { BARE, useSwitch } from "./snow360Switches";
 
 /**
- * Visual-only Snow360 cinematic / Hide UI mode.
- * - Adds a sixth Unicode-only option to the EXISTING Welcome Settings grid.
- * - ON hides the game HUD, trick icons, notifications and mobile pause button.
- * - Leaves the logo, rendered scene, music, controls and gameplay untouched.
- * - H (desktop) or a tap on the logo (mobile) restores UI during gameplay.
- * No changes to Snow64Welcome.jsx or the large SnowboardGame.jsx are needed.
+ * Only the picture while riding: no numbers, no signs, no buttons. It is turned on in the menu of the slope (Snow360SlopeMenu.jsx) or with H.
+ * The logo, the course, the music and the steering stay. H, or a tap on the logo on a phone, brings everything back.
  */
 export default function Snow360HideUI() {
-  const [settingsGrid, setSettingsGrid] = useState(null);
-  const [hidden, setHidden] = useState(false);
-
-  // The Welcome screen mounts its own React subtree. A portal makes our
-  // sixth option a genuine accessible React button inside the same grid.
-  useEffect(() => {
-    const findGrid = () => {
-      const grid = document.querySelector(
-        '#snow360-intro-settings .snow360-settings-icon-grid'
-      );
-      if (grid) {
-        setSettingsGrid(grid);
-        observer.disconnect();
-      }
-    };
-    const observer = new MutationObserver(findGrid);
-    observer.observe(document.body, { childList: true, subtree: true });
-    findGrid();
-    return () => observer.disconnect();
-  }, []);
+  const [hidden] = useSwitch(BARE);
 
   useEffect(() => {
     document.documentElement.setAttribute(
@@ -47,7 +24,7 @@ export default function Snow360HideUI() {
       if (!document.querySelector('main[data-game-phase="playing"]')) return;
       if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       event.preventDefault();
-      setHidden((value) => !value);
+      BARE.turn(!BARE.on);
     };
 
     // The HUD logo becomes the one unobtrusive way to restore mobile controls.
@@ -61,7 +38,7 @@ export default function Snow360HideUI() {
       if (!logo || !logo.contains(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
-      setHidden(false);
+      BARE.turn(false);
     };
 
     window.addEventListener("keydown", onKeyDown, true);
@@ -72,17 +49,5 @@ export default function Snow360HideUI() {
     };
   }, []);
 
-  return settingsGrid ? createPortal(
-    <button
-      type="button"
-      className={`snow360-settings-icon-btn ${hidden ? "is-on" : "is-off"}`}
-      aria-label={`Hide UI: ${hidden ? "on" : "off"}`}
-      aria-pressed={hidden}
-      title={hidden ? "Hide UI ON: logo only while riding" : "Hide UI OFF: show all game controls"}
-      onClick={() => setHidden((value) => !value)}
-    >
-      <span className="snow360-settings-icon-glyph" aria-hidden="true">◉</span>
-    </button>,
-    settingsGrid
-  ) : null;
+  return null;
 }

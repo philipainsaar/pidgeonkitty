@@ -36,6 +36,7 @@ const SKY_FRAGMENT = /* glsl */ `
   uniform float uTime;
   uniform float uNightMix;
   uniform float uDeep;
+  uniform vec4 uClouds[8]; // where the clouds are now (x, y) and how wide and high (z, w)
 
   #define PI 3.141592653589793
   #define TWO_PI 6.283185307179586
@@ -51,11 +52,7 @@ const SKY_FRAGMENT = /* glsl */ `
 
   // A single fluffy cloud has an irregular scalloped top and an almost flat base.
   // Soft union of overlapping rounded puffs; no sharp rectangles or texture seams.
-  float whippedCloud(vec2 uv, float id, float drift, out float cloudHeight) {
-    float cx = fract(0.074 + id * 0.173 + drift * (0.60 + 0.12 * sin(id * 3.1)));
-    float cy = 0.585 + 0.075 * sin(id * 2.34 + 0.4);
-    float w = 0.77 + 0.17 * sin(id * 4.3);
-    float h = 0.82 + 0.15 * cos(id * 1.8);
+  float whippedCloud(vec2 uv, float cx, float cy, float w, float h, out float cloudHeight) {
     float a = puff(uv, vec2(cx - 0.047*w, cy - 0.009*h), vec2(0.031*w, 0.032*h));
     float b = puff(uv, vec2(cx - 0.025*w, cy + 0.013*h), vec2(0.039*w, 0.052*h));
     float c = puff(uv, vec2(cx + 0.007*w, cy + 0.023*h), vec2(0.044*w, 0.057*h));
@@ -79,13 +76,13 @@ const SKY_FRAGMENT = /* glsl */ `
     vec2 id = floor(cells);
     vec2 f = fract(cells) - 0.5;
     float seed = hash21(id);
+    if (seed < 0.956) return 0.0; // no star in this piece of the sky, as in nearly all
     vec2 center = vec2(hash21(id + 2.9),hash21(id + 8.2)) * 0.60 - 0.30;
     f -= center;
     float cross = exp(-abs(f.x)*65.0) * exp(-abs(f.y)*9.0)
                 + exp(-abs(f.y)*65.0) * exp(-abs(f.x)*9.0);
     float twinkle = 0.40 + 0.60 * pow(0.5 + 0.5*sin(time * 1.7 + seed * 24.0), 2.0);
-    float shown = step(0.956, seed);
-    return min(1.0, cross) * twinkle * shown;
+    return min(1.0, cross) * twinkle;
   }
 
   void main() {
@@ -115,10 +112,12 @@ const SKY_FRAGMENT = /* glsl */ `
     color = mix(color, bankColor, bank * 0.47);
 
     // Small distinct whipped-cream clouds with pastel lavender undersides.
-    float drift = uTime * 0.000013;
     for (int i = 0; i < 8; i++) {
+      vec4 cloud = uClouds[i];
+      // Most of the sky is far from any cloud: nothing to work out there.
+      if (abs(wrapDiff(uv.x, cloud.x)) > 0.1 * cloud.z || abs(uv.y - cloud.y) > 0.1 * cloud.w) continue;
       float cloudHeight;
-      float mask = whippedCloud(uv, float(i), drift, cloudHeight);
+      float mask = whippedCloud(uv, cloud.x, cloud.y, cloud.z, cloud.w, cloudHeight);
       vec3 shadow = vec3(0.902, 0.836, 0.967);
       vec3 cream = vec3(1.000, 0.990, 0.997);
       vec3 cloudColor = mix(shadow, cream, cloudHeight);
@@ -146,6 +145,16 @@ const SKY_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** Where each cloud is after so many seconds, and its size: the same for every dot of the sky, so it is worked out once for each picture. */
+export function placeClouds(clouds, seconds) {
+  const drift = seconds * 0.000013;
+  clouds.forEach((cloud, id) => {
+    const x = 0.074 + id * 0.173 + drift * (0.60 + 0.12 * Math.sin(id * 3.1));
+    cloud.set(x - Math.floor(x), 0.585 + 0.075 * Math.sin(id * 2.34 + 0.4), 0.77 + 0.17 * Math.sin(id * 4.3), 0.82 + 0.15 * Math.cos(id * 1.8));
+  });
+  return clouds;
+}
+
 function fadeValue(seconds) {
   const t = THREE.MathUtils.clamp(
     (seconds - SNOW360_NIGHT_START_SECONDS) / SNOW360_NIGHT_FADE_SECONDS,
@@ -170,6 +179,7 @@ export default function Snow64HDRSky({ stateRef, mobile = false, last = false })
       uTime: { value: 0 },
       uNightMix: { value: 0 },
       uDeep: { value: 0 },
+      uClouds: { value: placeClouds(Array.from({ length: 8 }, () => new THREE.Vector4()), 0) },
     },
     vertexShader: last ? SKY_VERTEX.replace(/}\s*$/, "gl_Position.z = gl_Position.w; }") : SKY_VERTEX, // as far away as can be
     fragmentShader: SKY_FRAGMENT,
@@ -192,7 +202,7 @@ export default function Snow64HDRSky({ stateRef, mobile = false, last = false })
       dome.current.position.copy(camera.position);
       dome.current.rotation.y = -TWO_PI * ((seconds % SNOW360_SKY_ROTATION_SECONDS) / SNOW360_SKY_ROTATION_SECONDS);
     }
-    material.uniforms.uTime.value = seconds;
+    material.uniforms.uTime.value = seconds; placeClouds(material.uniforms.uClouds.value, seconds);
     const nightMix = stateRef?.current?.night ?? fadeValue(seconds); // a world with days of its own says how dark it is
     material.uniforms.uNightMix.value = nightMix; material.uniforms.uDeep.value = stateRef?.current?.night ?? 0;
     if (scene.fog) scene.fog.color.lerpColors(DAY_FOG, NIGHT_FOG, nightMix);

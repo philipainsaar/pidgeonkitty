@@ -7,8 +7,8 @@
  * Passes both current score and current-run peak score to the six-track engine.
  * No visible player, overlays, or extra gameplay UI.
  */
-import {useEffect,useRef,useState} from 'react';
-import {createPortal} from 'react-dom';
+import {useEffect,useRef} from 'react';
+import {MUSIC} from './snow360Switches';
 import {
   startSnow64Music,pauseSnow64Music,resumeSnow64Music,
   stopSnow64Music,updateSnow64MusicFrame,playSnow64MusicEvent,
@@ -56,24 +56,22 @@ function snapshot(){
 }
 
 export default function Snow64ReactiveMusic(){
-  const [menuNode,setMenuNode]=useState(null);
-  const [enabled,setEnabled]=useState(true);
-  const enabledRef=useRef(true);
   const snapshotRef=useRef(null);
   const started=useRef(false);
   const peakScoreRef=useRef(BASE_SCORE);
 
   useEffect(()=>{
     const begin=()=>{
-      if(!enabledRef.current||started.current)return;
+      if(!MUSIC.on||started.current)return;
       peakScoreRef.current=BASE_SCORE;
       started.current=true;
       void startSnow64Music();
     };
-    const resume=()=>{if(enabledRef.current)void resumeSnow64Music();};
+    const resume=()=>{if(MUSIC.on)void resumeSnow64Music();};
     const onClick=e=>{
       const current=snapshot()||snapshotRef.current;
-      if(!current||e.target?.closest?.('button, [data-snow64-settings="true"]'))return;
+      // RESUME is a button, too, but one that goes on riding; the menu is not.
+      if(!current||e.target?.closest?.('button:not([data-snow360-resume]), [data-snow64-settings="true"], .s360-m-menu'))return;
       if(current.phase==='ready'||current.phase==='finished')begin();
       else if(current.phase==='paused')resume();
     };
@@ -99,17 +97,18 @@ export default function Snow64ReactiveMusic(){
       const next=snapshot();
       if(!next)return;
       snapshotRef.current=next;
-      setMenuNode(old=>old===next.settings?old:next.settings);
       if(last?.phase!==next.phase){
         if(next.phase==='paused')pauseSnow64Music();
         if(next.phase==='ready'||next.phase==='finished'){
           stopSnow64Music();started.current=false;
         }
-        if(next.phase==='playing'&&enabledRef.current&&!started.current){
-          started.current=true;void startSnow64Music();
+        if(next.phase==='playing'&&MUSIC.on){
+          // Whatever ended the break (the menu, RESUME, a key): the music goes on.
+          if(!started.current){started.current=true;void startSnow64Music();}
+          else if(last?.phase==='paused')void resumeSnow64Music();
         }
       }
-      if(next.phase==='playing'&&enabledRef.current&&getSnow64Music()?.isPlaying){
+      if(next.phase==='playing'&&MUSIC.on&&getSnow64Music()?.isPlaying){
         peakScoreRef.current=Math.max(peakScoreRef.current,next.score);
         updateSnow64MusicFrame({
           playing:true,speed:next.speed,score:next.score,peakScore:peakScoreRef.current,
@@ -136,23 +135,10 @@ export default function Snow64ReactiveMusic(){
     return()=>{window.clearInterval(timer);unsubscribe();stopSnow64Music();void disposeSnow64Music();};
   },[]);
 
-  const toggle=()=>{
-    enabledRef.current=!enabledRef.current;
-    setEnabled(enabledRef.current);
-    if(!enabledRef.current){stopSnow64Music();started.current=false;}
-  };
-  return menuNode?createPortal(
-    <div data-snow64-reactive-music="true" style={{display:'flex',flexDirection:'column',alignItems:'center',gap:4}}>
-      <button type="button" aria-pressed={enabled} aria-label="Include adaptive Bubble soundtrack"
-        onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();toggle();}}
-        style={{padding:'9px 15px',border:'2px solid #d7f4ff',borderRadius:9,
-          background:enabled?'#f7cc8d':'#163d59',color:enabled?'#20394d':'#f3fbff',
-          font:'900 11px system-ui,sans-serif',letterSpacing:'.055em',cursor:'pointer',touchAction:'manipulation'}}>
-        {enabled?'♫ REACTIVE MUSIC: ON':'♫ REACTIVE MUSIC: OFF'}
-      </button>
-      <div style={{font:'700 10px system-ui,sans-serif',color:'#b3dbe9'}}>
-        Bubble Candy · Surf · Speed · adapts to score and snowboard speed
-      </div>
-    </div>,menuNode
-  ):null;
+  // The menu turns it off and on (Snow360SlopeMenu.jsx). During a break it only begins again with the ride.
+  useEffect(()=>MUSIC.listen(yes=>{
+    if(!yes){stopSnow64Music();started.current=false;return;}
+    if(snapshot()?.phase==='playing'&&!started.current&&document.querySelector('main')?.dataset.gamePhase==='playing'){started.current=true;void startSnow64Music();}
+  }),[]);
+  return null;
 }

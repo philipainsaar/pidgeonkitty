@@ -20,8 +20,8 @@ test("the list holds pictures and no words; an own image, a sign with its colour
 
 test("every name that is used stands in the list, and the pages have no emoji of their own", () => {
   const emoji = /[\u{1F000}-\u{1FAFF}\u2B50\u26C4\u26F8\u2600]/u;
-  for (const file of ["Snow360Meadow.jsx", "Snow360MeadowMenu.jsx", "Snow360TrickOverlay.jsx", "snow360SlopePictures.js", "snow360TrickStars.js"]) assert.doesNotMatch(read(file), emoji, file);
-  for (const file of ["Snow360Meadow.jsx", "Snow360MeadowMenu.jsx", "Snow360TrickOverlay.jsx", "Snow64Welcome.jsx"]) for (const [, name] of read(file).matchAll(/<Snow360Picture name="([^"]+)"/g)) assert.ok(PICTURES[name], `${file}: ${name}`);
+  for (const file of ["Snow360Meadow.jsx", "Snow360MeadowMenu.jsx", "Snow360Menu.jsx", "Snow360SlopeMenu.jsx", "Snow360SlopeThumbs.jsx", "Snow360TrickOverlay.jsx", "snow360SlopePictures.js", "snow360TrickStars.js"]) assert.doesNotMatch(read(file), emoji, file);
+  for (const file of ["Snow360Meadow.jsx", "Snow360MeadowMenu.jsx", "Snow360TrickOverlay.jsx", "Snow64Welcome.jsx", "SnowboardGame.jsx", "Snow360SlopeMenu.jsx"]) for (const [, name] of read(file).matchAll(/<(?:Snow360Picture name|Way picture)="([^"]+)"/g)) assert.ok(PICTURES[name], `${file}: ${name}`);
   for (const line of read("snow360SlopePictures.js").matchAll(/(?:row|icon): \[([^\]]*)\]/g)) for (const [, name] of line[1].matchAll(/"([^"]+)"/g)) assert.ok(PICTURES[name], name);
   for (const name of Object.values(TRICK_PICTURES)) assert.ok(PICTURES[name], name);
 });
