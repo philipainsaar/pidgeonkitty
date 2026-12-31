@@ -26,3 +26,18 @@
 @media (min-aspect-ratio: 5/4), (min-height: 700px) {
   .snow360-finish-friend .snow360-finish-logo { display: none; }
 }
+
+/* A phone held sideways: everything a little smaller, so that all three buttons are on the screen. */
+@media (max-height: 480px) {
+  main[data-game-phase] .snow360-finish-card { gap: 5px !important; }
+  main[data-game-phase] .snow360-finish-title { font-size: 46px !important; }
+  main[data-game-phase] .snow360-finish-logo { width: 78px !important; }
+  main[data-game-phase] .snow360-finish-card > button { width: 226px !important; min-width: 0 !important; height: 76px !important; min-height: 0 !important; margin: 0 !important; padding: 0 20px !important; font-size: 19px !important; }
+  main[data-game-phase] .snow360-finish-more { flex-wrap: nowrap !important; }
+  main[data-game-phase] .snow360-finish-more button.snow360-change-game-mode { width: 168px !important; height: 56px !important; padding: 0 8px !important; flex: 0 1 auto !important; }
+  main[data-game-phase] .snow360-finish-more button.snow360-change-game-mode > span { font-size: 10.5px !important; }
+}
+@media (max-height: 365px) {
+  main[data-game-phase] .snow360-finish-card > button { height: 62px !important; }
+  main[data-game-phase] .snow360-finish-card > :last-child { display: none; }
+}

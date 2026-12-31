@@ -270,17 +270,6 @@ export default function Snow360IcecreamSkyScene({remaining=0,mobile=false,speed=
       style={{position:"absolute",inset:0,width:"100%",height:"100%",display:"block"}}/>}
     {/* Mobile Scene 2's sprinkles are now REAL 3D particles emitted by the
         snowboard inside SnowboardGame's Three.js Canvas. Keep sky motes,
-        cameras, cloud GLBs and title fully intact. */}
-    {remaining>7.5&&<div className="snow360-sky-title" style={{position:"absolute",left:"50%",top:"32%",
-      transform:"translateX(-50%)",whiteSpace:"nowrap",maxWidth:"94vw",pointerEvents:"none",
-      color:"#fff9ff",font:"1000 clamp(17px,3.9vw,33px) Fredoka,system-ui,sans-serif",
-      textShadow:"0 1px 0 #9e80bb,0 3px 19px #9dc9ef",letterSpacing:".06em"}}>
-      ✦ BIG AIR SKY SURF! ✦
-    </div>}
-    <style>{`
-      @keyframes snow360SkyTitle {0%{opacity:0;transform:translate(-50%,17px) scale(.8)}23%{opacity:1;transform:translate(-50%,0) scale(1.06)}75%{opacity:1}100%{opacity:0;transform:translate(-50%,-10px) scale(1)}}
-      .snow360-sky-title{animation:snow360SkyTitle 1.55s ease both}
-      @media(prefers-reduced-motion:reduce){.snow360-sky-title{animation:none!important}}
-    `}</style>
+        cameras and cloud GLBs fully intact. */}
   </div>;
 }

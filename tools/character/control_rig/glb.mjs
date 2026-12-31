@@ -12,6 +12,7 @@ export function openGlb(file) {
   if (g.extensionsRequired?.includes("KHR_draco_mesh_compression")) throw new Error("This file uses Draco compression. Please export it again without Draco (Blender: Export glTF, Compression off).");
   if ((g.buffers || []).some((b, i) => i > 0 && !b.extensions || b.uri)) throw new Error("This file keeps its data in other files. Please export it as one .glb.");
   const view = i => { if (cache[i]) return cache[i]; const v = g.bufferViews[i], e = v.extensions?.EXT_meshopt_compression;
+    if (v.new !== undefined) return cache[i] = [new Uint8Array(extra[v.new].buffer, extra[v.new].byteOffset, extra[v.new].length), v.byteStride]; // added a moment ago
     if (!e) { const o = v.byteOffset || 0; return cache[i] = [new Uint8Array(bin.subarray(o, o + v.byteLength)), v.byteStride]; }
     const d = new Uint8Array(e.count * e.byteStride), o = e.byteOffset || 0; MeshoptDecoder.decodeGltfBuffer(d, e.count, e.byteStride, new Uint8Array(bin.subarray(o, o + e.byteLength)), e.mode, e.filter || "NONE"); return cache[i] = [d, v.byteStride || e.byteStride]; };
   const acc = i => { const a = g.accessors[i], n = N[a.type], [get, bs, div] = C[a.componentType], r = new Float64Array(a.count * n);
@@ -45,8 +46,8 @@ export const local = n => n.matrix ? new THREE.Matrix4().fromArray(n.matrix) : n
 export const parentsOf = g => { const p = {}; g.nodes.forEach((n, i) => (n.children || []).forEach(c => p[c] = i)); return p; };
 
 /** A shipped character: its GLB, its bones in rest space (SmartRigArmature, metres) and how a skin maps into that space. */
-export function openCharacter(character) {
-  const main = openGlb(path.join(REPO, `public/models/${character}-wardrobe.glb`)), { g, acc } = main;
+export function openCharacter(character, folder = path.join(REPO, "public/models")) {
+  const main = openGlb(path.join(folder, `${character}-wardrobe.glb`)), { g, acc } = main;
   // Bind pose of the shipped skeleton: world(bone) = D * inverse(IBM), D = the mesh dequantization. The clips never move the root bone away from its rest position, so that one fixes D.
   const rest = JSON.parse(fs.readFileSync(path.join(REPO, "art/character/game_motion.json"))).restNodes, root = local(rest.find(n => n.name === "Bone_000")), bind = {};
   const dequant = (G, A, skin) => { const k = skin.joints.findIndex(j => G.nodes[j].name === "Bone_000"); return k < 0 ? null : root.clone().multiply(new THREE.Matrix4().fromArray(A(skin.inverseBindMatrices), k * 16)); };

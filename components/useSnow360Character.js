@@ -20,7 +20,7 @@ export default function useSnow360Character(profile, mobile) {
     assertSnow360Clips(clips);
     return clips;
   }, [base, moves, profile]);
-  const character = useMemo(() => cloneSnow360Character(base, profile.wardrobe ? moves : null), [base, moves, profile]);
+  const character = useMemo(() => cloneSnow360Character(base, profile.wardrobe ? moves : null, profile.id), [base, moves, profile]);
   const animator = useMemo(() => createSnow360RiderAnimator(character, animations), [character, animations]);
   return { character, animations, animator };
 }

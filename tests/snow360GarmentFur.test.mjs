@@ -45,3 +45,10 @@ test("clothes without fluff get no extra layers", () => {
   const [mesh, skeleton] = garment(undefined);
   assert.deepEqual(createFurShells(mesh, skeleton), []);
 });
+
+test("fluff gets shorter where other clothes press on it", () => {
+  const [mesh, skeleton] = garment({ shells: 1, length: 0.02 });
+  const { vertexShader } = compiled(createFurShells(mesh, skeleton)[0].material);
+  assert.match(vertexShader, /attribute float plushPressed;/);
+  assert.match(vertexShader, /uFurLength \* \( 1\.0 - plushPressed \)/);
+});

@@ -1,7 +1,6 @@
 /* SNOW360 x THPS4-inspired pastel arcade trick typography.
    Keeps the original Fredoka Bold UI and Lilita One trick font.
-   The overlay is visual only: original .snow64-trick DOM text remains intact
-   for React and the reactive audio listener.
+   What pops up while riding is pictures only, see .snow360-trick-overlay below.
 */
 html,
 body,
@@ -19,73 +18,82 @@ body .snow64-trick {
   text-shadow: 2px 3px 0 #17293c, 0 4px 9px #10283f88 !important;
 }
 
-/* Only hide the old rendering when the replacement is running.
-   Preserve the original text node and layout for gameplay/music. */
-html.snow360-trick-overlay-ready body main .snow64-trick {
-  color: transparent !important;
-  -webkit-text-fill-color: transparent !important;
-  -webkit-text-stroke: 0 transparent !important;
-  text-shadow: none !important;
+/* The words of the game are told in pictures (components/Snow360TrickOverlay.jsx).
+   They stay in the page, unseen, for screen readers and for the music. */
+html.snow360-trick-overlay-ready body main .snow360-air-notices {
+  opacity: 0 !important;
 }
 
 .snow360-trick-overlay {
   position: fixed;
-  display: none;
   z-index: 42;
+  left: 50%;
+  top: max(14px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 3px;
   pointer-events: none;
   user-select: none;
-  text-align: center;
-  line-height: 1.13;
-  letter-spacing: .01em;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  width: max-content;
-  max-width: min(92vw, 900px);
-  transform: translateX(-50%);
-  color: #f4fcff;
-  font-family: var(--snow360-lilita), Impact, sans-serif !important;
-  font-weight: 400 !important;
-  font-style: normal !important;
-  -webkit-text-stroke: clamp(1.5px, .22vw, 2.7px) #192d42;
-  paint-order: stroke fill;
-  text-shadow: 2px 3px 0 #132c42, 0 4px 9px #10283f88;
+  white-space: nowrap;
+  line-height: 1.15;
+  font-size: 15px;
+  filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 7px #ffffffcc);
 }
-.snow360-trick-overlay * {
-  font-family: inherit !important;
-  font-weight: 400 !important;
-  font-style: normal !important;
-  -webkit-text-stroke: inherit;
-  paint-order: stroke fill;
-  text-shadow: inherit;
+/* The start says its pictures in the same place, until the ride has something to tell. */
+html:has(.snow360-trick-overlay:not(.snow360-pop-start)) .snow360-pop-start { display: none; }
+.snow360-pop-start .snow360-mode-picker { display: none; } /* it stays in the same box when the start begins */
+.snow360-pop-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.snow360-trick-overlay p { margin: 0; }
+.snow360-trick-overlay .snow360-pop-icon {
+  position: relative;
+  font-size: 34px;
+  line-height: 1.1;
+  animation: snow360Pop .34s cubic-bezier(.2, 1.5, .4, 1) both;
 }
-.snow360-trick-overlay .snow360-trick-plain { color: #f7fdff; }
-.snow360-trick-overlay .snow360-trick-points { color: #ffe5a3; }
-.snow360-trick-overlay .snow360-trick-name {
-  color: #abeafb;
-  animation: snow360TrickPastel 12s ease-in-out infinite;
+.snow360-trick-overlay .snow360-pop-icon small {
+  position: absolute;
+  left: calc(100% + 5px);
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  opacity: .85;
 }
-@keyframes snow360TrickPastel {
-  0%, 100% { color: #aeeaff; }
-  20% { color: #ffc4df; }
-  40% { color: #c1f5e0; }
-  60% { color: #e1caff; }
-  80% { color: #ffe7b5; }
+.snow360-trick-overlay .snow360-pop-row { letter-spacing: .06em; }
+.snow360-trick-overlay .snow360-pop-stars { animation: snow360Pop .34s .06s cubic-bezier(.2, 1.5, .4, 1) both; }
+.snow360-trick-overlay .snow360-pop-clouds { font-size: 12px; opacity: .85; }
+.snow360-trick-overlay .snow360-pop-bar { display: flex; align-items: center; gap: 6px; font-size: 17px; }
+/* The power starts: its picture swells up and settles beside the bar. */
+.snow360-trick-overlay .snow360-pop-bar > :first-child { display: inline-block; transform-origin: 100% 0; animation: snow360Swell 1.5s ease both; }
+@keyframes snow360Swell { from { opacity: 0; transform: scale(.4) rotate(-14deg); } 22% { opacity: 1; transform: scale(2.5) rotate(8deg); } 40% { transform: scale(2.2) rotate(-6deg); } 62% { transform: scale(2.3) rotate(3deg); } to { transform: none; } }
+.snow360-trick-overlay .snow360-pop-bar i {
+  width: 92px;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #ffffffb3;
 }
-@media (max-width: 680px) {
-  .snow360-trick-overlay {
-    font-size: clamp(16px, 4.4vw, 23px) !important;
-    line-height: 1.17;
-    letter-spacing: 0;
-    max-width: 92vw;
-    -webkit-text-stroke-width: 1.5px;
-    text-shadow: 1px 2px 0 #14283a, 0 3px 6px #12283980;
-  }
+.snow360-trick-overlay .snow360-pop-bar b {
+  display: block;
+  height: 100%;
+  border-radius: 9px;
+  background: linear-gradient(90deg, #ffb3d9, #d9b8ff, #a9d8ff);
+  transition: width .4s linear;
+}
+@keyframes snow360Pop {
+  0% { transform: scale(.3) rotate(-14deg); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .snow360-trick-overlay { font-size: 13px; }
+  .snow360-trick-overlay .snow360-pop-icon { font-size: 28px; }
+}
+/* Held upright, speed, time and score fill the top: right below them. */
+@media (max-width: 720px) {
+  .snow360-trick-overlay { top: calc(max(8px, env(safe-area-inset-top)) + 54px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .snow360-trick-overlay .snow360-trick-name {
-    animation: none !important;
-    color: #bcecff;
-  }
+  .snow360-trick-overlay * { animation: none !important; }
 }
 
 /* In-game HUD: keep only the clean heart logo, with no surrounding labels or shadow.

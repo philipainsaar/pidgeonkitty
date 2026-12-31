@@ -55,10 +55,12 @@ test("goggles get the bare-head fit unless a hood is worn", () => {
   assert.equal(resolveWardrobe({ accessory: "panda-goggles", hat: "rainbow-hood" }, "alien-bear").morphs.NoHood_Fit, 0);
 });
 
-test("all 14 in-GLB wardrobe nodes are known to the catalog", () => {
+test("all in-GLB wardrobe nodes are known to the catalog, and the Rainbow boots have a file of their own", () => {
   for (const style of ["Rainbow", "Panda"]) for (const part of ["Jacket", "ZipperTab", "Hood", "Glasses", "Gloves", "Pants", "Boots"]) {
-    assert.ok(WARDROBE_NODE_NAMES.includes(`${style}_${part}`), `${style}_${part}`);
+    if (`${style}_${part}` !== "Rainbow_Boots") assert.ok(WARDROBE_NODE_NAMES.includes(`${style}_${part}`), `${style}_${part}`);
   }
+  assert.ok(!WARDROBE_NODE_NAMES.includes("Rainbow_Boots"), "sewn anew by tools/wardrobe/rainbow_boots.mjs");
+  assert.ok(resolveWardrobe({ shoes: "rainbow-boots" }, "alien-koala").urls.includes("/models/rainbow-boots.glb"));
 });
 
 test("per-character and url wear forms resolve", () => {
@@ -114,7 +116,7 @@ test("Cherry Chalet: suit covers top/bottom/skirt, boots tuck it, per-head balac
   assert.equal(resolveWardrobe({ suit: "cherry-chalet-suit" }, "alien-cat").morphs.BootsOn_Tuck, 0);
 });
 
-const PRINTED = ["strawberry-leggings", "sweet-treats-leggings", "sleepy-sky-leggings", "bows-flowers-leggings"]; // tools/wardrobe/leggings.mjs
+const PRINTED = ["strawberry-leggings", "sweet-treats-leggings", "sleepy-sky-leggings", "bows-flowers-leggings"]; // tools/wardrobe/soft_legs.mjs
 const LEGWEAR = { legs: ["pastel-leggings", ...PRINTED, "fishnet-tights"], socks: ["knit-socks"], legwarmers: ["leg-warmers"] };
 const legwearUrls = (urls) => urls.filter(url => /leggings|fishnet|socks|warmers/.test(url)).sort();
 
@@ -170,8 +172,8 @@ test("the Starry Plush Shorts sink tights and socks under them and lift the warm
   }
 });
 
-test("printed leggings: the shape of the Pastel Leggings with their own picture, for every character", () => {
-  const start = (url) => { const bytes = fs.readFileSync(new URL(`../public${url}`, import.meta.url)); assert.ok(bytes.length < 0.95e6, `${url} is ${bytes.length} bytes`); return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()); };
+test("embroidered leggings: soft knit with their own motifs, for every character", () => {
+  const start = (url) => { const bytes = fs.readFileSync(new URL(`../public${url}`, import.meta.url)); assert.ok(bytes.length < 1e6, `${url} is ${bytes.length} bytes`); return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()); };
   for (const id of PRINTED) {
     for (const { id: character } of WARDROBE_CHARACTERS) {
       const urls = legwearUrls(resolveWardrobe({ legs: id }, character).urls), c = character.replace("alien-", "");
@@ -179,8 +181,9 @@ test("printed leggings: the shape of the Pastel Leggings with their own picture,
     }
     for (const c of ["cat", "bear", "penguin"]) {
       const url = `/models/${id}-${c}.glb`, { images, materials } = start(url);
-      assert.equal(images.length, 1, url);
-      assert.match(materials[0].name, new RegExp(id.replaceAll("-", ""), "i"), url);
+      assert.equal(images.length, 9, `${url}: colour, relief and shine of the knit, the ribs and the motifs`);
+      for (const { name } of materials) assert.match(name, new RegExp(id.replaceAll("-", ""), "i"), url);
+      assert.equal(materials.filter((m) => m.extras.patch).length, 1, `${url}: the motifs lie flat on the knit`);
       assert.deepEqual(glbTargetNames(url), glbTargetNames(`/models/pastel-leggings-${c}.glb`), url);
     }
   }
@@ -431,6 +434,7 @@ test("platform shoes raise the character (catalog lift)", () => {
   assert.equal(resolveWardrobe({}, "alien-cat").lift, 0);
   assert.equal(resolveWardrobe({ shoes: "galaxy-star-boots" }, "alien-cat").lift, 0);
   assert.equal(resolveWardrobe({ shoes: "candy-heart-boots" }, "alien-bear").lift, 0.09);
+  assert.equal(resolveWardrobe({ shoes: "rainbow-boots" }, "alien-tiger").lift, 0.0365);
   assert.equal(resolveWardrobe({ shoes: "scarlet-rose-boots" }, "alien-koala").lift, 0.16);
   assert.equal(resolveWardrobe({ shoes: "candy-bead-sandals", legwarmers: "candy-leg-spirals" }, "alien-penguin").lift, 0.05);
 });
@@ -576,6 +580,107 @@ test("Durian Candy set: seven loose pieces that make room for each other", () =>
   assert.deepEqual(glbTargetNames("/models/jackfruit-shorts.glb"), ["ShirtOn_Fit", "Feet_Tuck"]);
   assert.deepEqual(glbTargetNames("/models/durian-shoes.glb"), ["UnderShorts_Fit"]);
   for (const body of ["cat", "bear", "penguin"]) assert.ok(glbTargetNames(`/models/durian-leggings-${body}.glb`).includes("SkirtOn_Fit"), body);
+});
+
+const CRIMSON_RIBBON = { hat: "crimson-ribbon-hair", top: "crimson-ribbon-top", skirt: "crimson-ribbon-skirt", gloves: "crimson-ribbon-sleeves", shoes: "crimson-ribbon-shoes" };
+
+test("Crimson Ribbon Maid set: five loose pieces, tails of hair and a skirt that swing", () => {
+  for (const { id: character } of WARDROBE_CHARACTERS) {
+    const { urls, morphs } = resolveWardrobe(CRIMSON_RIBBON, character);
+    assert.deepEqual([...urls].sort(), Object.values(CRIMSON_RIBBON).map((id) => `/models/${id}.glb`).sort(), character);
+    assert.deepEqual([morphs.Feet_Tuck, morphs.ShirtOn_Fit, morphs.SkirtOn_Fit, morphs.CapeOn_Fit], [1, 1, 1, 0], character);
+    const mixed = resolveWardrobe({ top: "base-tee", skirt: "crimson-ribbon-skirt", hat: "golden-maiden-hair" }, character).urls;
+    assert.deepEqual(["crimson-ribbon-skirt", "golden-maiden-hair"].map((id) => mixed.includes(`/models/${id}.glb`)), [true, true], character);
+  }
+  for (const id of Object.values(CRIMSON_RIBBON)) {
+    assert.ok(fs.statSync(new URL(`../public/models/${id}.glb`, import.meta.url)).size < (id === "crimson-ribbon-skirt" ? 1.3e6 : 1.2e6), id); // the skirt has two large embroidered cloths with bumps and shadow
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
+  }
+  assert.deepEqual(glbTargetNames("/models/crimson-ribbon-top.glb"), ["PantsOn_Fit", "SkirtOn_Fit", "BackpackOn_Fit", "CapeOn_Fit"]);
+  assert.deepEqual(glbTargetNames("/models/crimson-ribbon-skirt.glb"), ["ShirtOn_Fit", "SnowPantsOn_Fit", "ShortsOn_Fit"]);
+  assert.deepEqual(glbTargetNames("/models/crimson-ribbon-shoes.glb"), ["UnderShorts_Fit"]);
+  const nodesOf = (id) => { const bytes = fs.readFileSync(new URL(`../public/models/${id}.glb`, import.meta.url)); return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()).nodes; };
+  const swing = nodesOf("crimson-ribbon-hair").filter(({ name }) => /^Sway_\w+_0$/.test(name)), named = (way) => swing.filter(({ name }) => way.test(name)).length;
+  assert.equal(named(/^Sway_Tail[LR](front|back)_0$/), 4, "both tails of hair swing, front and back by themselves");
+  assert.ok(named(/Ribbon/) === 4 && named(/Side/) === 2 && named(/Curl/) === 1, "so do the ribbons, the side locks and the curl");
+  assert.ok(swing.every(({ extras }) => JSON.parse(extras.snow360Sway).breeze > 0), "and they are never quite still");
+  const skirt = nodesOf("crimson-ribbon-skirt"), hips = skirt.find(({ name }) => name === "Bone_001").children.map((i) => skirt[i]).filter(({ name }) => /^Sway_Skirt\d_0$/.test(name));
+  assert.equal(hips.length, 8, "the skirt hangs from the hips on eight chains");
+  assert.ok(hips.every(({ extras }) => JSON.parse(extras.snow360Sway).legs > 0), "and knees and shoes push it out");
+});
+
+const DAYDREAM_SPORTS = { hat: "daydream-hair", top: "daydream-hoodie", legs: "daydream-leggings", legwarmers: "daydream-socks", shoes: "daydream-sneakers" };
+
+test("Pastel Daydream Sports set: five loose pieces, gel bubbles in the print and hair that swings", () => {
+  for (const { id: character } of WARDROBE_CHARACTERS) {
+    const { urls, morphs } = resolveWardrobe(DAYDREAM_SPORTS, character), legs = urls.filter((url) => url.includes("daydream-leggings"));
+    assert.equal(legs.length, 1, character);
+    assert.match(legs[0], /^\/models\/daydream-leggings-(cat|bear|penguin)\.glb$/, character);
+    assert.deepEqual(urls.filter((url) => url !== legs[0]).sort(), Object.values(DAYDREAM_SPORTS).filter((id) => id !== "daydream-leggings").map((id) => `/models/${id}.glb`).sort(), character);
+    assert.deepEqual([morphs.Feet_Tuck, morphs.ShirtOn_Fit, morphs.CapeOn_Fit], [1, 1, 0], character);
+    assert.ok(resolveWardrobe({ ...DAYDREAM_SPORTS, legs: undefined, skirt: "candy-skirt" }, character).urls.includes("/models/daydream-socks.glb"), `${character}: the socks go with skirts too`);
+  }
+  const jsonOf = (id) => { const bytes = fs.readFileSync(new URL(`../public/models/${id}.glb`, import.meta.url)); return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()); };
+  for (const id of ["daydream-hair", "daydream-hoodie", "daydream-socks", "daydream-sneakers", ...["cat", "bear", "penguin"].map((body) => `daydream-leggings-${body}`)]) {
+    assert.ok(fs.statSync(new URL(`../public/models/${id}.glb`, import.meta.url)).size < (id === "daydream-hoodie" ? 1.6e6 : 1.2e6), id); // the hoodie carries the huge print
+    const full = jsonOf(id).materials.filter((one) => one.occlusionTexture);
+    assert.ok(full.length >= 2 && full.every((one) => one.normalTexture && one.extras.relief.light > 0), `${id}: raised fabrics`);
+  }
+  for (const id of ["daydream-hair", "daydream-hoodie", "daydream-leggings-cat", "daydream-socks", "daydream-sneakers"]) assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
+  assert.deepEqual(glbTargetNames("/models/daydream-hoodie.glb"), ["PantsOn_Fit", "SkirtOn_Fit", "CapeOn_Fit", "BackpackOn_Fit"]);
+  assert.equal(resolveWardrobe({ top: "daydream-hoodie", scarf: "golden-maiden-cape" }, "alien-cat").morphs.CapeOn_Fit, 1, "the hood lies flat under a cape");
+  const swing = jsonOf("daydream-hair").nodes.filter(({ name }) => /^Sway_\w+_0$/.test(name)).map(({ name }) => name).sort();
+  assert.deepEqual(swing, ["Sway_Back0_0", "Sway_Back1_0", "Sway_Back2_0", "Sway_FrontL_0", "Sway_FrontR_0", "Sway_SideL_0", "Sway_SideR_0"]);
+});
+
+const SUGAR_PUNK = { hat: "sugar-punk-hair", accessory: "sugar-punk-goggles", necklace: "sugar-punk-choker", top: "sugar-punk-top", scarf: "sugar-punk-jacket", gloves: "sugar-punk-gloves", bottom: "sugar-punk-pants", shoes: "sugar-punk-boots" };
+
+test("Neon Sugar Punk set: eight loose pieces and a shark to hold, spikes that lie down under a jacket", () => {
+  for (const { id: character } of WARDROBE_CHARACTERS) {
+    const { urls, helds, morphs, lift } = resolveWardrobe({ ...SUGAR_PUNK, held: "held-hammerhead" }, character);
+    assert.deepEqual(urls.slice().sort(), Object.values(SUGAR_PUNK).map((id) => `/models/${id}.glb`).sort(), character);
+    assert.deepEqual(helds, ["/models/held/held-hammerhead.glb"], character);
+    assert.deepEqual([morphs.Feet_Tuck, morphs.CardiganOn_Fit, lift], [1, 1, 0.0625], character);
+  }
+  assert.ok(!resolveWardrobe({ ...SUGAR_PUNK, scarf: undefined }, "alien-cat").morphs.CardiganOn_Fit, "without the jacket the choker's spikes stand up");
+  const jsonOf = (id) => { const bytes = fs.readFileSync(new URL(`../public/models/${id}.glb`, import.meta.url)); return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()); };
+  const heavy = { "sugar-punk-jacket": 2e6, "sugar-punk-pants": 1.6e6, "sugar-punk-top": 1.4e6 }; // patches, clear vinyl and the huge print
+  for (const [id, file] of [...Object.values(SUGAR_PUNK).map((one) => [one, one]), ["held-hammerhead", "held/held-hammerhead"]]) {
+    assert.ok(fs.statSync(new URL(`../public/models/${file}.glb`, import.meta.url)).size < (heavy[id] ?? 1e6), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
+  }
+  assert.deepEqual(glbTargetNames("/models/sugar-punk-choker.glb"), ["CardiganOn_Fit"]);
+  assert.deepEqual(jsonOf("sugar-punk-hair").nodes.filter(({ name }) => /^Sway_\w+_0$/.test(name)).map(({ name }) => name).sort(), ["Sway_Back_0", "Sway_Low_0", "Sway_Top_0"], "its spikes swing");
+});
+
+const CYBERDREAM = { hat: "cyberdream-hair", necklace: "cyberdream-choker", top: "cyberdream-top", scarf: "cyberdream-sleeves", gloves: "cyberdream-gloves", bottom: "cyberdream-shorts", shoes: "cyberdream-sneakers" };
+
+test("Pastel Cyberdream set: seven loose pieces, clear sleeves that go over any top", () => {
+  for (const { id: character } of WARDROBE_CHARACTERS) {
+    const { urls, morphs, lift } = resolveWardrobe(CYBERDREAM, character);
+    assert.deepEqual(urls.slice().sort(), Object.values(CYBERDREAM).map((id) => `/models/${id}.glb`).sort(), character);
+    assert.deepEqual([morphs.Feet_Tuck, lift], [1, 0.0625], character);
+    assert.ok(resolveWardrobe({ ...CYBERDREAM, top: "golden-maiden-top" }, character).urls.includes("/models/cyberdream-sleeves.glb"), character);
+  }
+  const jsonOf = (id) => { const bytes = fs.readFileSync(new URL(`../public/models/${id}.glb`, import.meta.url)); return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()); };
+  for (const id of Object.values(CYBERDREAM)) {
+    assert.ok(fs.statSync(new URL(`../public/models/${id}.glb`, import.meta.url)).size < (id === "cyberdream-sneakers" ? 1.5e6 : 1e6), id);
+    assert.ok(fs.existsSync(new URL(`../public/style-studio/previews/${id}.webp`, import.meta.url)), id);
+  }
+  const clear = jsonOf("cyberdream-sleeves").materials.find(({ name }) => name === "CyberdreamSleeves_Clear");
+  assert.equal(clear.alphaMode, "BLEND");
+  assert.ok(clear.extras.foil.clear[0] < 1, "the fur shows through between the pixels");
+  assert.ok(jsonOf("cyberdream-hair").nodes.some(({ name }) => /^Sway_\w+_0$/.test(name)), "the bob swings");
+});
+
+test("the loose older skirts swing too, every layer from the same eight chains", () => {
+  for (const id of ["pink-midnight-skirt", "strawberry-frill-skirt", "rose-ribbon-skirt", "demonette-princess-skirt", "scarlet-rose-skirt", "golden-maiden-skirt"]) {
+    const bytes = fs.readFileSync(new URL(`../public/models/${id}.glb`, import.meta.url)), { nodes, skins } = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
+    const chains = nodes.find(({ name }) => name === "Bone_001").children.map((i) => nodes[i]).filter(({ name }) => /^Sway_Skirt\d_0$/.test(name));
+    assert.equal(chains.length, 8, id);
+    assert.ok(chains.every(({ extras }) => JSON.parse(extras.snow360Sway).legs > 0), id);
+    for (const { joints } of skins) assert.equal(joints.filter((i) => /^Sway_Skirt\d_\d$/.test(nodes[i].name)).length, 32, id);
+  }
 });
 
 test("the golden cape makes room for wide skirts, and the golden top lies flat under tight ones", () => {

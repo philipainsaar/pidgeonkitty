@@ -19,6 +19,7 @@ import Snow360StyleStudioPanel from "./Snow360StyleStudioPanel";
 import Snow360WelcomeStudioMirror from "./Snow360WelcomeStudioMirror";
 import { readSnow360Outfit, writeSnow360Outfit, EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
 import { getSnow360Rider } from "./snow360RiderConfig";
+import Snow360Picture from "./Snow360Picture";
 import { WARDROBE_CHARACTERS } from "./snow360WardrobeCatalog";
 
 // The original gameplay scene loads behind the welcome. The intro camera and
@@ -334,12 +335,9 @@ export default function Snow64Welcome(){
             ❄
           </button>
         </div>
-      </div> : <div style={{position:"absolute",left:"50%",bottom:"min(12vh,110px)",
-        transform:"translateX(-50%)",color:"#fff7e3",
-        font:"1000 clamp(21px,4vw,43px) Fredoka,system-ui,sans-serif",letterSpacing:".10em",
-        textShadow:"2px 3px 0 #285a7a,0 4px 15px #173e59",
-        whiteSpace:"nowrap",pointerEvents:"none"}}>
-        {stage==="intro"?"GET READY! ❄":"LET'S RIDE!"}
+      </div> : <div className="snow360-trick-overlay snow360-pop-start">
+        <span className="snow360-pop-said">{stage==="intro"?"GET READY! ❄":"LET'S RIDE!"}</span>
+        <p key={stage} className="snow360-pop-icon">{(stage==="intro"?["sparkle","board","sparkle"]:["rainbow","board","rainbow"]).map((name,i)=><Snow360Picture key={i} name={name} />)}</p>
       </div>}
       {stage==="ready"&&!studioOpen&&<button type="button"
         aria-label="Open Style Studio" onClick={startStudio}
@@ -349,6 +347,14 @@ export default function Snow64Welcome(){
           border:"2px solid white",background:"linear-gradient(115deg,#ffe4f1,#e7d7ff,#d1edff)",
           color:"#6b4c80",font:"900 13px Fredoka,system-ui,sans-serif",
           cursor:"pointer",boxShadow:"0 8px 22px #2c436d35"}}>♡ STYLE STUDIO</button>}
+      {/* Back to the first page, beside the snowboard. A plain link on purpose: the slope gives its memory back. */}
+      {stage==="ready"&&!studioOpen&&<a href="/#snowboard" className="snow360-to-meadow"
+        style={{position:"absolute",zIndex:10,right:mobile?"10px":"clamp(12px,3vw,38px)",
+          top:mobile?"calc(max(72px,env(safe-area-inset-top)) + 46px)":"calc(clamp(18px,3vw,36px) + 54px)",
+          padding:mobile?"9px 12px":"12px 17px",borderRadius:999,
+          border:"2px solid white",background:"linear-gradient(115deg,#d1f4ea,#d9e9ff,#ffe4f1)",
+          color:"#6b4c80",font:"900 13px Fredoka,system-ui,sans-serif",textDecoration:"none",
+          cursor:"pointer",boxShadow:"0 8px 22px #2c436d35"}}>❀ SNOW MEADOW</a>}
       {stage==="ready"&&studioOpen&&<Snow360StyleStudioPanel
         outfit={studioOutfit} setOutfit={setStudioOutfit}
         clip={studioAnimation} setClip={setStudioAnimation}

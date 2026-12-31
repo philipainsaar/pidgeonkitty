@@ -35,5 +35,12 @@ export function capeShares(p) {
   const round = TURNS.map((t, i) => (a <= t ? (i ? smooth(TURNS[i - 1], t, a) : 1) : i < 4 ? smooth(TURNS[i + 1], t, a) : 1)), back = smooth(0.8, 0.88, p.y), high = [1, 1, 1 - smooth(95, 120, a) * smooth(0.82, 0.74, p.y), back, back];
   return [...round.map((v, i) => v * high[i] * (1 - neck)), neck * smooth(8, 65, a) * smooth(180, 110, a), neck * smooth(110, 180, a), smooth(112, 138, a) * smooth(0.915, 0.86, p.y) * smooth(0.46, 0.64, p.y)];
 }
+// The Bubblegum Tied Hoodie: round the waist (the knot in front, sides, back), the ends of its sleeves in front, what hangs behind, and the place over the tail.
+export const HOODIE_PARTS = ["HoodieKnot_Room", "HoodieSide_Room", "HoodieBack_Room", "HoodieSleeves_Room", "HoodieHem_Room", "HoodieTail_Room"];
+/** Which way a point of the hoodie goes with each part, times how much it belongs to it. */
+export function hoodieMoves(p) {
+  const way = beltWay(p), a = Math.abs(Math.atan2(p.z, p.x - C)), low = smooth(0.54, 0.4, p.y), front = smooth(1.05, 0.55, a), back = smooth(1.75, 2.45, a), tail = 1.2 * Math.exp(-(((Math.PI - a) / 0.5) ** 2) - ((p.y - 0.36) / 0.14) ** 2);
+  return [front * (1 - low), (1 - front - back) * (1 - low), back * (1 - low), front * low, (1 - front) * low, tail > 0.02 ? tail : 0].map((k) => way.clone().multiplyScalar(k));
+}
 /** Away from the body, and a little upwards over the shoulders. */
 export const capeWay = (p) => { const x = p.x - C, r = Math.hypot(x, p.z) || 1, side = 1 - (x / r) ** 2; return V(x / r, 0.12 + 0.45 * side * smooth(0.78, 0.9, p.y), p.z / r).normalize(); };

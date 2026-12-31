@@ -35,6 +35,7 @@ const SKY_FRAGMENT = /* glsl */ `
   varying vec2 vSkyUv;
   uniform float uTime;
   uniform float uNightMix;
+  uniform float uDeep;
 
   #define PI 3.141592653589793
   #define TWO_PI 6.283185307179586
@@ -131,9 +132,11 @@ const SKY_FRAGMENT = /* glsl */ `
     color += vec3(0.085,0.058,0.062) * glow;
 
     // After five minutes it becomes an equally cute lavender twilight.
+    // A world with whole nights gets a deeper one (uDeep), so that its lamps can glow.
     vec3 dusk = mix(vec3(0.652,0.535,0.781), vec3(0.316,0.407,0.666),
                     smoothstep(0.45,0.94,h));
     color = mix(color, dusk, twilight * 0.84);
+    color = mix(color, mix(vec3(0.330,0.215,0.480), vec3(0.052,0.074,0.255), smoothstep(0.44,0.80,h)) * (0.86 + 0.5 * dot(color, vec3(0.333))), uDeep * 0.80);
     float stars = candyStars(uv, uTime);
     color += vec3(0.89,0.96,1.0) * stars * (0.18 + 0.82 * twilight);
     color = clamp(color, 0.0, 1.0);
@@ -165,6 +168,7 @@ export default function Snow64HDRSky({ stateRef, mobile = false }) {
     uniforms: {
       uTime: { value: 0 },
       uNightMix: { value: 0 },
+      uDeep: { value: 0 },
     },
     vertexShader: SKY_VERTEX,
     fragmentShader: SKY_FRAGMENT,
@@ -188,8 +192,8 @@ export default function Snow64HDRSky({ stateRef, mobile = false }) {
       dome.current.rotation.y = -TWO_PI * ((seconds % SNOW360_SKY_ROTATION_SECONDS) / SNOW360_SKY_ROTATION_SECONDS);
     }
     material.uniforms.uTime.value = seconds;
-    const nightMix = fadeValue(seconds);
-    material.uniforms.uNightMix.value = nightMix;
+    const nightMix = stateRef?.current?.night ?? fadeValue(seconds); // a world with days of its own says how dark it is
+    material.uniforms.uNightMix.value = nightMix; material.uniforms.uDeep.value = stateRef?.current?.night ?? 0;
     if (scene.fog) scene.fog.color.lerpColors(DAY_FOG, NIGHT_FOG, nightMix);
   });
 

@@ -2,10 +2,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { CHARACTERS, REPO, openGlb } from "../tools/character/control_rig/glb.mjs";
+import { hasHeadShape } from "../components/snow360HeadShape.js";
 import { WRONG_SHADOWS } from "../tools/character/control_rig/shapes.mjs";
+import { reshapeHead } from "../tools/character/head_shape.mjs";
 import { friendFile, isPieceFile, pieceFile } from "../components/snow360FriendFiles.js";
 import { WARDROBE_CATEGORIES, WARDROBE_NODE_NAMES, resolveWardrobe, wardrobeFitIds } from "../components/snow360WardrobeCatalog.js";
 import { getSnow360Rider } from "../components/snow360RiderConfig.js";
@@ -17,6 +20,19 @@ const onDisk = (url) => path.join(REPO, "public", url);
 const pieces = WARDROBE_CATEGORIES.flatMap(({ items }) => items).filter((item) => item.wear?.nodes);
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 const fail = "run: node tools/character/split_friends.mjs";
+
+/** The wardrobe file with the friend's own head shape: the friend itself wears it in the small file (tests/snow360HeadShape.test.mjs). */
+function withHeadShape(file, id) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "snow360-head-"));
+  try {
+    const shaped = openGlb(file), out = path.join(folder, "shaped.glb");
+    reshapeHead(shaped, id, (node) => !WARDROBE_NODE_NAMES.includes(node.name) && !node.extras?.wardrobeSlot);
+    shaped.pack(out);
+    return openGlb(out);
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
 
 /** Everything that makes up one mesh, with its material's pictures. */
 function look({ g, acc, bin }, name) {
@@ -59,13 +75,14 @@ for (const friend of CHARACTERS) {
     const file = path.join(REPO, `public/models/${id}-wardrobe.glb`);
     const stamp = hash(fs.readFileSync(file)).slice(0, 16);
     const whole = openGlb(file);
+    const shaped = hasHeadShape(id) ? withHeadShape(file, id) : whole;
     const own = openGlb(onDisk(friendFile(id)));
     assert.equal(own.g.asset.extras.snow360Source, stamp, fail);
     const names = own.g.nodes.filter((node) => node.mesh !== undefined).map((node) => node.name);
     assert.deepEqual(names.sort(), ["BlinkCrease_L", "BlinkCrease_R", "Eye_L", "Eye_R", "Eyelids", "QuadMesh"]);
     assert.ok(!names.some((name) => WARDROBE_NODE_NAMES.includes(name)));
     for (const name of names) {
-      const before = look(whole, name);
+      const before = look(shaped, name);
       const after = look(own, name);
       // The skin pictures of the cat and the bear are made smaller; everything else is the same.
       for (const list of [before.parts, after.parts]) for (const { maps } of list) for (const map of Object.values(maps)) if (name === "QuadMesh") delete map.picture;
@@ -134,7 +151,7 @@ for (const id of ["alien-cat", "alien-penguin"]) {
     const fit = JSON.parse(fs.readFileSync(onDisk("/models/snow360-clothes-fit.json")));
     const entry = fitSnow360Outfit(character, { characterId: id, outfit, resolved, garments, fit });
     const wearing = wearSnow360Outfit(character, entry, await entry.final, garments);
-    const worn = character.userData.snow360Pieces.map((mesh) => mesh.name).sort();
+    const worn = [...new Set(character.userData.snow360Pieces.map((mesh) => mesh.name.replace(/_\d+$/, "")))].sort(); // a piece of several cloths has a numbered mesh for each
     assert.deepEqual(worn, ["Panda_Boots", "Rainbow_Jacket", "Rainbow_ZipperTab"]);
     wearing.takeOff();
     assert.equal(character.userData.snow360Pieces, null);

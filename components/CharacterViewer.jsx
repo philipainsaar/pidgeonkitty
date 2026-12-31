@@ -14,8 +14,10 @@ export const CHARACTER_MODEL_MOBILE = getSnow360Rider("alien-cat").mobile;
 export const CHARACTER_ANIMATIONS = [...SNOW360_GAME_CLIPS,
   "Idle_Breathe", "Wave_Hello", "Hop_Soft", "HeadTilt_Curious", "Dance_Happy",
   "Antenna_Wiggle", "Tail_Swish", "Blink_Natural",
-  "Happy_Jump", "Happy_Twirl", "Victory_Cheer", "Big_Hug", "Giggle",
-  "Shy_Wiggle", "Look_Around", "Sleepy_Yawn"];
+  "Happy_Jump", "Happy_Twirl", "Victory_Cheer", "Clap_Hands", "Headstand", "Roll_Over", "Big_Hug", "Giggle",
+  "Shy_Wiggle", "Look_Around", "Sleepy_Yawn",
+  "Walk", "Trot", "Scamper", "Jump_Start", "Jump_Air", "Jump_Land", "Crouch_Idle", "Crouch_Walk", "Crawl", "Climb_Wall", "Ledge_Hold", "Ledge_Up",
+  "Sit_Down", "Sit_Idle", "Stand_Up", "Pick_Up", "Carry_Idle", "Carry_Walk", "Carry_Run", "Carry_Low", "Carry_Jump_Start", "Carry_Jump_Air", "Carry_Jump_Land", "Carry_Glide", "Carry_Swim", "Carry_Float", "Ring_Climb", "Ring_Sit", "Ring_Paddle", "Ring_Carry", "Ring_Whee", "Swim_Fast", "Dive_Down", "Dive_Swim", "Dive_Dash", "Dive_Idle", "Water_Pop", "Skate", "Skate_Glide", "Skate_Spin", "Put_Down", "Push", "Push_Low", "Push_Trot", "Push_Run", "Push_Heavy", "Pull_Idle", "Pull_Walk", "Pull_Run", "Pull_Low", "Give_Gift", "Get_Gift", "Hug_Gift", "Slide_Down", "Swing", "Sledge_Sit", "Bounce_Air", "Swim", "Float_Idle", "Glide"];
 
 /** The same exported model and animation controller used in the game. */
 export function AnimatedCharacter({animation="SnowboardIdle",mobile=false,playing=true,speed=1,...props}){

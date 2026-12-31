@@ -1,7 +1,10 @@
 import { AnimationMixer, LoopOnce, LoopRepeat } from "three";
 import { applyPoseLayers, undoPoseLayers } from "./snow360PoseLayers.js";
 import { createAntennaSpring } from "./snow360AntennaSpring.js";
+import { createSnowPlay } from "./snow360SnowFold.js";
 import { createLids } from "./snow360PoseShapes.js";
+import { NEEDS_PAWS } from "./snow360OpenMoves.js";
+import { createArmLayer } from "./snow360ArmLayer.js";
 
 const DEFAULT_FADE_SECONDS = 0.13;
 
@@ -16,7 +19,11 @@ export function createSnow360RiderAnimator(character, animations) {
   const cache = new Map();
   const live = new Set();
   const antennae = createAntennaSpring(character);
+  const snow = createSnowPlay(character);
   const fitLids = createLids(character);
+  const arms = createArmLayer(character, clips);
+  const playing = () => Array.from(live, (record) => [record.name, record.action.getEffectiveWeight(), record.action.time]);
+  const all = (moves) => (arms?.playing.length ? [...moves, ...arms.playing] : moves);
   let active = null;
   let transition = null;
   let disposed = false;
@@ -68,6 +75,7 @@ export function createSnow360RiderAnimator(character, animations) {
     next.action.clampWhenFinished = oneShot;
     next.action.setEffectiveTimeScale(timeScale);
     next.action.setEffectiveWeight(0).play();
+    if (options.startAt > 0) next.action.time = Math.min(1, options.startAt) * next.action.getClip().duration; // begins later in the move
     live.add(next);
     active = { name, identity };
 
@@ -95,25 +103,38 @@ export function createSnow360RiderAnimator(character, animations) {
         transition = null;
       }
     }
+    snow?.undo();
     undoPoseLayers(character);
+    arms?.undo();
     antennae?.undo();
     mixer.update(dt);
     fitLids();
     // Clips write all shape keys of the body, also the ones an outfit sets (boots tuck the penguin's feet in).
     for (const [mesh, index, value] of character.userData?.snow360OutfitMorphs || []) mesh.morphTargetInfluences[index] = value;
-    applyPoseLayers(character, Array.from(live, (record) => [record.name, record.action.getEffectiveWeight()]));
+    const now = playing();
+    arms?.apply();
+    applyPoseLayers(character, now, arms?.playing);
+    snow?.update(all(now));
+    if (character.userData) character.userData.snow360PawsBusy = now.reduce((sum, [move, weight]) => sum + (NEEDS_PAWS.has(move) ? weight : 0), 0);
   }
 
   /** The antennae swing along. Call it at the end of the frame, when the character stands where it will be drawn. */
   function swing(dt) {
-    if (!disposed) antennae?.follow(dt);
+    if (disposed) return;
+    snow?.undo();
+    antennae?.follow(dt);
+    snow?.update(all(playing()), dt);
   }
 
+  /** Waves or claps while the playing move goes on: see snow360ArmLayer.js. Call it before update(). */
+  function setArms(list, look) { if (!disposed) arms?.set(list, look); }
+
+  /** Below 0 a move that goes round and round plays backwards, such as climbing down. */
   function setSpeed(name, speed) {
-    if (disposed || !Number.isFinite(speed) || speed < 0) return false;
+    if (disposed || !Number.isFinite(speed)) return false;
     const entries = cache.get(name);
     if (!entries) return false;
-    for (const record of entries) record.action.setEffectiveTimeScale(speed);
+    for (const { action } of entries) action.setEffectiveTimeScale(action.loop === LoopOnce ? Math.max(0, speed) : speed);
     return true;
   }
 
@@ -121,7 +142,11 @@ export function createSnow360RiderAnimator(character, animations) {
     // React development effects may mount again after cleanup. Explicit reset
     // safely rebuilds cached actions after dispose without restoring stale time.
     disposed = false;
+    snow?.undo();
+    snow?.forget();
     undoPoseLayers(character);
+    arms?.undo();
+    arms?.set();
     antennae?.reset();
     mixer.stopAllAction();
     mixer.time = 0;
@@ -138,5 +163,5 @@ export function createSnow360RiderAnimator(character, animations) {
     disposed = true;
   }
 
-  return { setPose, update, swing, setSpeed, reset, dispose };
+  return { setPose, setArms, update, swing, setSpeed, reset, dispose };
 }

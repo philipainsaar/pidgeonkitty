@@ -86,10 +86,11 @@ function makeFurMaterial(source, fur, level) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform float uShellT;\nuniform float uFurLength;\nuniform float uDroop;")
+      .replace("#include <common>", "#include <common>\nuniform float uShellT;\nuniform float uFurLength;\nuniform float uDroop;\nattribute float plushPressed;")
       .replace("#include <skinning_vertex>", `#include <skinning_vertex>
-        transformed += normalize( objectNormal ) * ( uFurLength * uShellT );
-        transformed.y -= uDroop * uFurLength * uShellT * uShellT;`);
+        float furLength = uFurLength * ( 1.0 - plushPressed ); // other clothes press it flat (snow360LayerRoom.js)
+        transformed += normalize( objectNormal ) * ( furLength * uShellT );
+        transformed.y -= uDroop * furLength * uShellT * uShellT;`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
         uniform float uShellT;
@@ -111,7 +112,7 @@ function makeFurMaterial(source, fur, level) {
           diffuseColor.rgb *= mix( uRoot, 1.15, uShellT ) * mix( 1.0 - uVary, 1.0 + uVary, furHash( cell + 41.9 ) );
         }`);
   };
-  material.customProgramCacheKey = () => `snow360-garment-fur-v5${fur.full ? "-full" : ""}`;
+  material.customProgramCacheKey = () => `snow360-garment-fur-v6${fur.full ? "-full" : ""}`;
   return material;
 }
 

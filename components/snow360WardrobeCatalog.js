@@ -17,6 +17,9 @@
  *   cropped     a top whose hem ends above the waist: its morphs don't fit `waist` items.
  *   waist       a garment GLB worn on the waist (belt): fitted ignoring `cropped` tops.
  *   hides       optional slot names this item covers; their items aren't shown.
+ *   overGoggles a cap: goggles worn over the eyes go under its edge (snow360Goggles.js).
+ *   aboveGoggles a wide hat: goggles are worn under it, never on it.
+ *   overBoots   wide, long trousers: high boots end inside them, this many metres above the ground.
  *   morphs      optional { MorphName: value } applied to every *visible*
  *               wardrobe mesh that has that morph while this item is worn.
  *               Values when no item sets them: WARDROBE_MORPH_DEFAULTS, else 0.
@@ -39,7 +42,8 @@
  */
 
 import { pieceFile } from "./snow360FriendFiles.js";
-import { WARDROBE_ARM_MORPHS, WARDROBE_BELT_MORPHS, WARDROBE_CAPE_MORPHS, WARDROBE_ROOM } from "./snow360WardrobeRoom.js";
+import { WARDROBE_ARM_MORPHS, WARDROBE_BELT_MORPHS, WARDROBE_CAPE_MORPHS, WARDROBE_HOODIE_MORPHS, WARDROBE_ROOM } from "./snow360WardrobeRoom.js";
+import { gogglesFit } from "./snow360Goggles.js";
 
 export const WARDROBE_CHARACTERS = Object.freeze([
   Object.freeze({ id: "alien-cat", label: "Alien Cat", short: "Cat", icon: "🐱" }),
@@ -73,7 +77,7 @@ export const DEFAULT_WARDROBE_CHARACTER = "alien-cat";
  * sets it to 0, so the glasses sit on the hood when one is worn. Until the
  * shape key exists in the GLB this does nothing.
  */
-export const WARDROBE_MORPH_DEFAULTS = Object.freeze({ BootsOn_Tuck: 0, Feet_Tuck: 0, NoHood_Fit: 1 });
+export const WARDROBE_MORPH_DEFAULTS = Object.freeze({ BootsOn_Tuck: 0, Feet_Tuck: 0, NoHood_Fit: 1, OverEyes_Fit: 0 });
 
 /**
  * Fit morphs where only the outermost worn garment counts: the first name in a group
@@ -195,6 +199,8 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("raven-gown-corset", "Raven Gown Corset", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
       // Rose Ribbon dress top (rose lace print, off-shoulder frill, ribbon bow): one GLB for all characters (fitted to the cat).
       garment("rose-ribbon-top", "Rose Ribbon Dress Top", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Crimson Ribbon Maid set (tools/wardrobe/crimson_ribbon.mjs), after the user's model: one GLB each for all characters.
+      garment("crimson-ribbon-top", "Crimson Ribbon Maid Top", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
       // Demonette Princess top (purple lace, frills, ribbon bow): one GLB for all characters (fitted to the cat).
       garment("demonette-princess-top", "Demonette Princess Top", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
       // Clear yellow vinyl raincoat, hood up (alpha-blended film, mushroom + raindrop print).
@@ -225,6 +231,39 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("jackfruit-hoodie", "Jackfruit Hoodie", { morphs: { ShirtOn_Fit: 1 } }),
       garment("chameleon-spike-top", "Chameleon Spike Top", { morphs: { ShirtOn_Fit: 1 } }),
       // Golden Maiden set (tools/wardrobe/golden_maiden.mjs): loose pieces that go with every other style.
+      // Floating Bubblegum Streetwear: short tee with soft spikes; it ends above the waist of the wide pants.
+      garment("bubblegum-top", "Bubblegum Flower Tee", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Pastel Ribbon Doll (tools/wardrobe/ribbon_doll.mjs): corset with a lace yoke; the cardigan of the set is a scarf, so it goes over any top.
+      garment("ribbon-doll-top", "Ribbon Doll Corset", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Pastel Daydream Sports (tools/wardrobe/daydream_sports.mjs): a huge glass bubble print on the hoodie and the leggings.
+      garment("daydream-hoodie", "Daydream Bubble Hoodie", { morphs: { ShirtOn_Fit: 1 } }),
+      // Neon Sugar Punk (tools/wardrobe/neon_sugar_punk.mjs): rainbow foil, graffiti patches, neon straps, silver spikes and chains.
+      garment("sugar-punk-top", "Sugar Punk Neon Tank", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Pastel Cyberdream (tools/wardrobe/pastel_cyberdream.mjs): the clear sleeves of the set are a scarf, so they go over any top.
+      garment("cyberdream-top", "Cyberdream Pixel Tank", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Neon Daydream in three looks (tools/wardrobe/neon_daydream.mjs): Cloud Dream, Glass Candy, Neon Signs, each with eight loose items; the shoulder pads are a scarf, so they go over any top.
+      garment("dream-cloud-top", "Cloud Dream Armour Top", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("dream-candy-top", "Glass Candy Armour Top", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("dream-neon-top", "Neon Signs Armour Top", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Pastel Prism Guardian in six looks (tools/wardrobe/pastel_prism.mjs): pastel Rainbow Crystal, Stained Glass, Magic Jewel and strong Aurora Crystal, Ruby Glass, Royal Jewel, each with eight loose items; the shoulder guards are a scarf, so they go over any top.
+      garment("prism-crystal-top", "Crystal Armour", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("prism-aurora-top", "Aurora Armour", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("prism-glass-top", "Stained Glass Armour", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("prism-ruby-top", "Ruby Glass Armour", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("prism-jewel-top", "Magic Jewel Armour", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("prism-royal-top", "Royal Jewel Armour", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Pink Tide Graffiti in three looks (tools/wardrobe/pink_tide.mjs): Pink Wave Mural, Bubble Graffiti, Sea Monster Party.
+      garment("tide-wave-tee", "Pink Wave Tee", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("tide-bubble-tee", "Bubble Graffiti Tee", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("tide-monster-tee", "Sea Monster Tee", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Pink Surf Daydream in three looks (tools/wardrobe/surf_daydream.mjs).
+      garment("surfdream-dolphin-tee", "Dolphin Dream Tee", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("surfdream-flamingo-tee", "Flamingo Pool Tee", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("surfdream-pearl-tee", "Mermaid Pearl Tee", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      // Pink Graffiti Pop Girl in three looks (tools/wardrobe/pop_girl.mjs).
+      garment("popgirl-art-jacket", "Pop Art Jacket", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("popgirl-stage-jacket", "Pop Star Jacket", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
+      garment("popgirl-tuft-jacket", "Tufted Graffiti Jacket", { morphs: { ShirtOn_Fit: 1 }, cropped: true }),
       garment("golden-maiden-top", "Golden Maiden Top", { morphs: { ShirtOn_Fit: 1 } }),
     ],
   },
@@ -250,6 +289,22 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("halloween-shorts", "Halloween Chain Shorts", { morphs: { ShortsOn_Fit: 1, UnderShorts_Fit: 1, OverShorts_Fit: 1, PantsOn_Fit: 1 } }),
       garment("hawaiian-shorts", "Hawaiian Flower Shorts", { morphs: { ShortsOn_Fit: 1, UnderShorts_Fit: 1, OverShorts_Fit: 1, PantsOn_Fit: 1 } }),
       garment("jackfruit-shorts", "Jackfruit Shorts", { morphs: { ShortsOn_Fit: 1, UnderShorts_Fit: 1, OverShorts_Fit: 1, PantsOn_Fit: 1 } }),
+      // Wide shimmering denim with folds that pile up on the shoes.
+      garment("bubblegum-pants", "Bubblegum Shimmer Pants", { morphs: { SnowPantsOn_Fit: 1, UnderSnowPants_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.1 }),
+      garment("sugar-punk-pants", "Sugar Punk Cargo Pants", { morphs: { SnowPantsOn_Fit: 1, UnderSnowPants_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("cyberdream-shorts", "Cyberdream Biker Shorts", { morphs: { PantsOn_Fit: 1 } }),
+      garment("tide-wave-shorts", "Pink Wave Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("tide-bubble-shorts", "Bubble Graffiti Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("tide-monster-shorts", "Sea Monster Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("surfdream-dolphin-shorts", "Dolphin Dream Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("surfdream-flamingo-shorts", "Flamingo Pool Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("surfdream-pearl-shorts", "Mermaid Pearl Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("popgirl-art-shorts", "Pop Art Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("popgirl-stage-shorts", "Pop Star Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("popgirl-tuft-shorts", "Tufted Graffiti Shorts", { morphs: { ShortsOn_Fit: 1, PantsOn_Fit: 1 }, overBoots: 0.15 }),
+      garment("dream-cloud-shorts", "Cloud Dream Shorts", { morphs: { PantsOn_Fit: 1 } }),
+      garment("dream-candy-shorts", "Glass Candy Shorts", { morphs: { PantsOn_Fit: 1 } }),
+      garment("dream-neon-shorts", "Neon Signs Shorts", { morphs: { PantsOn_Fit: 1 } }),
       garment("puffbeard-pants", "Puffbeard Pirate Pants", { morphs: { PantsOn_Fit: 1 } }),
     ],
   },
@@ -273,11 +328,20 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("raven-gown-skirt", "Raven Gown Strap Skirt", { morphs: { TightSkirtOn_Fit: 1 } }),
       // Rose Ribbon dress skirt with its petticoat, side bows and 3D roses.
       garment("rose-ribbon-skirt", "Rose Ribbon Dress Skirt"),
+      // Crimson Ribbon Maid skirt: rose brocade, embroidered apron, petticoat and blue ribbons.
+      garment("crimson-ribbon-skirt", "Crimson Ribbon Maid Skirt"),
+      garment("ribbon-doll-skirt", "Ribbon Doll Ruffle Skirt"),
       // Demonette Princess pleated skirt with its gem belt and petticoat.
       garment("demonette-princess-skirt", "Demonette Princess Skirt", { morphs: { TightSkirtOn_Fit: 1 } }),
       // Crusader skirt (pink lace scallops): one GLB for all characters (fitted to the cat).
       garment("crusader-skirt", "Crusader Lace Skirt", { morphs: { TightSkirtOn_Fit: 1 } }),
       garment("golden-maiden-skirt", "Golden Maiden Skirt"),
+      garment("prism-crystal-skirt", "Crystal Skirt"),
+      garment("prism-aurora-skirt", "Aurora Skirt"),
+      garment("prism-glass-skirt", "Stained Glass Skirt"),
+      garment("prism-ruby-skirt", "Ruby Glass Skirt"),
+      garment("prism-jewel-skirt", "Magic Jewel Skirt"),
+      garment("prism-royal-skirt", "Royal Jewel Skirt"),
     ],
   },
   {
@@ -295,6 +359,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       fittedGarment("sleepy-sky-leggings", "Sleepy Sky Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("bows-flowers-leggings", "Bows & Flowers Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("durian-leggings", "Durian Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
+      fittedGarment("daydream-leggings", "Daydream Bubble Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       fittedGarment("fishnet-tights", "Net Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over" }),
       // One GLB for all characters; Feet_Tuck keeps the penguin's flipper feet inside.
       garment("rose-ribbon-leggings", "Rose Ribbon Leggings", { slot: "legs", note: "Tights layer · socks & warmers go over", morphs: { Feet_Tuck: 1 } }),
@@ -308,6 +373,23 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       // Crusader leg guards (mint quilted wraps): one GLB for all characters; they sit over tights and meet the Crusader boots.
       garment("crusader-leg-guards", "Crusader Leg Guards", { slot: "legwarmers", note: "Top layer · over socks & tights", morphs: { Feet_Tuck: 1 } }),
       fittedGarment("candy-leg-spirals", "Candy Bead Leg Spirals", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("ribbon-doll-cuffs", "Ribbon Doll Frill Cuffs", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("daydream-socks", "Daydream Slouch Socks", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("surf-wave-leg-pads", "Neon Wave Leg Pads", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("surf-jelly-leg-pads", "Jelly Aquarium Leg Pads", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("surf-sunset-leg-pads", "Sunset Surf Leg Pads", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("dream-cloud-leg-guards", "Cloud Dream Shin Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("dream-candy-leg-guards", "Glass Candy Shin Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("dream-neon-leg-guards", "Neon Signs Shin Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("prism-crystal-leg-guards", "Crystal Leg Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("prism-aurora-leg-guards", "Aurora Leg Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("prism-glass-leg-guards", "Stained Glass Leg Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("prism-ruby-leg-guards", "Ruby Glass Leg Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("prism-jewel-leg-guards", "Magic Jewel Leg Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("prism-royal-leg-guards", "Royal Jewel Leg Guards", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("tide-wave-ankles", "Pink Wave Ankle Straps", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("tide-bubble-ankles", "Bubble Ankle Straps", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
+      garment("tide-monster-ankles", "Sea Monster Ankle Straps", { slot: "legwarmers", note: "Top layer · over socks & tights" }),
     ],
   },
   {
@@ -317,7 +399,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       none("Bare paws"),
       // Boots tuck the pant legs in (pants morph BootsOn_Tuck) and the penguin's
       // flipper feet into the boots (penguin body morph Feet_Tuck).
-      piece("rainbow-boots", "Rainbow Snow Boots", ["Rainbow_Boots"], { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 } }),
+      garment("rainbow-boots", "Rainbow Snow Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0365 }),
       piece("panda-boots", "Panda Boots", ["Panda_Boots"], { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 } }),
       garment("cherry-chalet-boots", "Cherry Chalet Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 } }),
       // `lift` (metres): platform soles sit under the feet, so the game raises the character by that much.
@@ -332,8 +414,33 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("festive-demon-boots", "Festive Demon Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.012 }),
       // Rose Ribbon Shoes: low lilac shoes with lace and rose bows (soles about 3 cm under the paw).
       garment("rose-ribbon-shoes", "Rose Ribbon Shoes", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.032 }),
+      // Crimson Ribbon platforms: patent toe caps, block heels, red bows.
+      garment("crimson-ribbon-shoes", "Crimson Ribbon Platforms", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.103 }),
+      garment("ribbon-doll-shoes", "Ribbon Doll Strap Shoes", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.03 }),
+      garment("daydream-sneakers", "Daydream Gel Sneakers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.045 }),
+      garment("sugar-punk-boots", "Sugar Punk Buckle Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("cyberdream-sneakers", "Cyberdream Chunky Runners", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("surfdream-dolphin-sneakers", "Dolphin Dream Sneakers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("surfdream-flamingo-sneakers", "Flamingo Pool Sneakers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("surfdream-pearl-sneakers", "Mermaid Pearl Sneakers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("popgirl-art-slippers", "Pop Art Slippers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.033 }),
+      garment("popgirl-stage-slippers", "Pop Star Slippers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.033 }),
+      garment("popgirl-tuft-slippers", "Tufted Graffiti Slippers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.033 }),
+      garment("surf-wave-boots", "Neon Wave Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("surf-jelly-boots", "Jelly Aquarium Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("surf-sunset-boots", "Sunset Surf Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("dream-cloud-shoes", "Cloud Dream Shoes", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0456 }),
+      garment("dream-candy-shoes", "Glass Candy Shoes", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0456 }),
+      garment("dream-neon-shoes", "Neon Signs Shoes", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0456 }),
+      garment("prism-crystal-shoes", "Crystal Heels", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("prism-aurora-shoes", "Aurora Heels", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("prism-glass-shoes", "Stained Glass Heels", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("prism-ruby-shoes", "Ruby Glass Heels", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("prism-jewel-shoes", "Magic Jewel Heels", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
+      garment("prism-royal-shoes", "Royal Jewel Heels", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, lift: 0.0625 }),
       // Crusader boots: low sky blue boots; the leg guards stay visible above them.
       garment("crusader-boots", "Crusader Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 } }),
+      garment("bubblegum-shoes", "Bubblegum Platform Sneakers", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.07 }),
       garment("golden-maiden-boots", "Golden Maiden Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"], lift: 0.012 }),
       fittedGarment("candy-bead-sandals", "Candy Bead Platform Sandals", { morphs: { Feet_Tuck: 1 }, lift: 0.05 }),
       fittedGarment("puffbeard-boots", "Puffbeard Pirate Boots", { morphs: { BootsOn_Tuck: 1, Feet_Tuck: 1 }, hides: ["legwarmers"] }),
@@ -380,15 +487,44 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       // Rose Ribbon hair: violet fringe hair with two buns and curled twin tails; ears and antennas pass through. One file per character.
       ownFittedGarment("rose-ribbon-hair", "Rose Ribbon Twin-Tail Hair"),
       // One file for everyone: the locks leave room for all ears, the braid swings (Sway_Braid).
+      // Floating Bubblegum Streetwear (tools/wardrobe/floating_bubblegum.mjs): cap with goggles; ears and antennas come through. One file for everyone.
+      garment("bubblegum-cap", "Bubblegum Cap", { morphs: { NoHood_Fit: 0 }, overGoggles: true }),
       garment("golden-maiden-hair", "Golden Maiden Braid Hair"),
       garment("tropical-fruit-hair", "Tropical Fruit Hair"),
+      // Crimson Ribbon hair: black and white twin tails that swing (Sway_Tail), bows and a crossed clip. One file for everyone.
+      garment("crimson-ribbon-hair", "Crimson Ribbon Twin Tails"),
+      garment("ribbon-doll-hair", "Ribbon Doll Long Hair"),
+      garment("daydream-hair", "Daydream Wavy Hair"),
+      garment("sugar-punk-hair", "Sugar Punk Spiky Hair"),
+      garment("cyberdream-hair", "Cyberdream Bob & Visor Band"),
+      garment("dream-cloud-hair", "Cloud Dream Long Hair"),
+      garment("dream-candy-hair", "Glass Candy Long Hair"),
+      garment("dream-neon-hair", "Neon Signs Long Hair"),
+      garment("prism-crystal-hair", "Crystal Wavy Hair"),
+      garment("prism-aurora-hair", "Aurora Wavy Hair"),
+      garment("prism-glass-hair", "Stained Glass Wavy Hair"),
+      garment("prism-ruby-hair", "Ruby Glass Wavy Hair"),
+      garment("prism-jewel-hair", "Magic Jewel Wavy Hair"),
+      garment("prism-royal-hair", "Royal Jewel Wavy Hair"),
+      garment("tide-wave-hair", "Pink Wave Hair"),
+      garment("tide-bubble-hair", "Bubble Graffiti Hair"),
+      garment("tide-monster-hair", "Sea Monster Hair"),
+      garment("surfdream-dolphin-hair", "Dolphin Dream Hair"),
+      garment("surfdream-flamingo-hair", "Flamingo Pool Hair"),
+      garment("surfdream-pearl-hair", "Mermaid Pearl Hair"),
+      garment("popgirl-art-hair", "Pop Art Hair", { morphs: { NoHood_Fit: 0 }, overGoggles: true }),
+      garment("popgirl-stage-hair", "Pop Star Hair", { morphs: { NoHood_Fit: 0 }, overGoggles: true }),
+      garment("popgirl-tuft-hair", "Tufted Graffiti Hair", { morphs: { NoHood_Fit: 0 }, overGoggles: true }),
+      garment("surf-wave-helmet", "Neon Wave Helmet"),
+      garment("surf-jelly-helmet", "Jelly Aquarium Helmet"),
+      garment("surf-sunset-helmet", "Sunset Surf Helmet"),
       // Demonette Princess hair: long black and violet hair with two bows; swings through its Sway_ bones (snow360HairSway.js). One file per character.
       ownFittedGarment("demonette-princess-hair", "Demonette Princess Long Hair"),
       fittedGarment("sun-visor", "Sun Visor Cap"),
       fittedGarment("star-headset", "Star Headset"),
       fittedGarment("bow-diadem", "Bow Star Diadem"),
       fittedGarment("flower-hairpin", "Flower Hair Ornament"),
-      fittedGarment("puffbeard-hat", "Captain Puffbeard Hat"),
+      fittedGarment("puffbeard-hat", "Captain Puffbeard Hat", { aboveGoggles: true }),
       // Roomy enough for every head; all ears and the antennae stay out.
       garment("star-beanie", "Star Beanie"),
       garment("cloud-earflap", "Cloud Earflaps"),
@@ -404,11 +540,29 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("cherry-chalet-gloves", "Cherry Chalet Mittens"),
       // Rose Ribbon sleeves: short puffy rose sleeves with lace frills, worn with the Rose Ribbon dress.
       garment("rose-ribbon-sleeves", "Rose Ribbon Sleeves"),
+      garment("crimson-ribbon-sleeves", "Crimson Ribbon Puff Sleeves"),
       // Demonette Princess wristbands: puffy purple cuffs with small bows.
       garment("demonette-princess-wristbands", "Demonette Princess Wristbands"),
       // Crusader arm guards: white and pink guards with a flared elbow.
       garment("crusader-arm-guards", "Crusader Arm Guards"),
       garment("golden-maiden-arm-guards", "Golden Maiden Arm Guards"),
+      garment("sugar-punk-gloves", "Sugar Punk Fingerless Gloves"),
+      garment("cyberdream-gloves", "Cyberdream Fingerless Gloves"),
+      garment("surf-wave-gloves", "Neon Wave Hand Pads"),
+      garment("surf-jelly-gloves", "Jelly Aquarium Hand Pads"),
+      garment("surf-sunset-gloves", "Sunset Surf Hand Pads"),
+      garment("dream-cloud-gloves", "Cloud Dream Arm Guards"),
+      garment("dream-candy-gloves", "Glass Candy Arm Guards"),
+      garment("dream-neon-gloves", "Neon Signs Arm Guards"),
+      garment("prism-crystal-gloves", "Crystal Arm Guards"),
+      garment("prism-aurora-gloves", "Aurora Arm Guards"),
+      garment("prism-glass-gloves", "Stained Glass Arm Guards"),
+      garment("prism-ruby-gloves", "Ruby Glass Arm Guards"),
+      garment("prism-jewel-gloves", "Magic Jewel Arm Guards"),
+      garment("prism-royal-gloves", "Royal Jewel Arm Guards"),
+      garment("tide-wave-cuffs", "Pink Wave Cuffs"),
+      garment("tide-bubble-cuffs", "Bubble Graffiti Cuffs"),
+      garment("tide-monster-cuffs", "Sea Monster Cuffs"),
     ],
   },
   {
@@ -445,14 +599,18 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("coral-seashell-sundress", "Coral Seashell Sundress", { hides: ["top", "bottom", "skirt"] }),
       // Nautical Doll Dress: navy sailor dress with lace cuffs, ship-wheel belt and boat charms, fitted to cat, bear and penguin.
       fittedGarment("nautical-doll-dress", "Nautical Doll Dress", { hides: ["top", "bottom", "skirt"] }),
-      // Butterfly Princess Ballgown: lavender tiered ballgown with laced bodice and rosette sleeves, fitted to cat, bear and penguin (skirt goes over the tail).
-      fittedGarment("butterfly-ballgown", "Butterfly Princess Ballgown", { hides: ["top", "bottom", "skirt"] }),
+      // Butterfly Princess Ballgown (tools/wardrobe/butterfly_ballgown.mjs): embroidered lilac silk, puffed sleeves and a swinging bell skirt with swags; one file for all six friends.
+      garment("butterfly-ballgown", "Butterfly Princess Ballgown", { hides: ["top", "bottom", "skirt"] }),
       // Crimson Blossom Kimono Dress: red silk kimono dress with blossom print, gold neck cord, obi with front bow and gold flower, tassels and cream ruffles (one file, fitted to the cat).
       garment("crimson-blossom-kimono-dress", "Crimson Blossom Kimono Dress", { hides: ["top", "bottom", "skirt"] }),
       // Bunny Aviator Suit: lavender holographic bunny onesie with white belly and paw patches, pearly fur collar and sleeve cuffs, bunny tail (one file, fitted to the cat).
       garment("bunny-aviator-suit", "Bunny Aviator Suit", { hides: ["top", "bottom", "skirt"] }),
       // Titan Suit: pink chrome graffiti mech armour with under-suit, mint roost guard (front + back), shoulder guards and shoulder spikes (one file, fitted to the cat; covers legs, feet and paws).
       garment("titan-suit", "Titan Suit", { hides: ["top", "bottom", "skirt", "legs", "socks", "legwarmers", "shoes", "gloves"] }),
+      // Neon Surf Guardian in three looks (tools/wardrobe/neon_surf_guardian.mjs): Neon Wave, Jelly Aquarium, Sunset Surf. Each armour is seven loose items; the shoulder pads are a scarf, so they go over any top.
+      garment("surf-wave-suit", "Neon Wave Suit", { hides: ["top", "bottom", "skirt"] }),
+      garment("surf-jelly-suit", "Jelly Aquarium Suit", { hides: ["top", "bottom", "skirt"] }),
+      garment("surf-sunset-suit", "Sunset Surf Suit", { hides: ["top", "bottom", "skirt"] }),
       // Festive Demon Dress: sleeveless cherry plush dress with fur trims, chrome zipper, white belt and buckle (one file, fitted to the cat; the tail comes out through the back).
       garment("festive-demon-dress", "Festive Demon Dress", { hides: ["top", "bottom", "skirt"] }),
     ],
@@ -475,6 +633,21 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       // Crusader cape: mint cowl and long back cape with a winged heart; swings through its Sway_ bones (snow360HairSway.js). One GLB for all characters.
       garment("crusader-cape", "Crusader Heart Cape", { morphs: { CapeOn_Fit: 1 } }),
       garment("golden-maiden-cape", "Golden Maiden Cape", { morphs: { CapeOn_Fit: 1 } }),
+      garment("ribbon-doll-jacket", "Ribbon Doll Cardigan", { morphs: { CapeOn_Fit: 1, CardiganOn_Fit: 1 } }),
+      garment("sugar-punk-jacket", "Sugar Punk Patch Jacket", { morphs: { CapeOn_Fit: 1, CardiganOn_Fit: 1 } }),
+      garment("cyberdream-sleeves", "Cyberdream Clear Sleeves"),
+      garment("surf-wave-shoulders", "Neon Wave Shoulder Pads"),
+      garment("surf-jelly-shoulders", "Jelly Aquarium Shoulder Pads"),
+      garment("surf-sunset-shoulders", "Sunset Surf Shoulder Pads"),
+      garment("dream-cloud-shoulders", "Cloud Dream Shoulder Pads"),
+      garment("dream-candy-shoulders", "Glass Candy Shoulder Pads"),
+      garment("dream-neon-shoulders", "Neon Signs Shoulder Pads"),
+      garment("prism-crystal-shoulders", "Crystal Shoulders"),
+      garment("prism-aurora-shoulders", "Aurora Shoulders"),
+      garment("prism-glass-shoulders", "Stained Glass Shoulders"),
+      garment("prism-ruby-shoulders", "Ruby Glass Shoulders"),
+      garment("prism-jewel-shoulders", "Magic Jewel Shoulders"),
+      garment("prism-royal-shoulders", "Royal Jewel Shoulders"),
       // Plush white V-neck fur collar from the Raven Gown set (one GLB for all characters).
       garment("raven-gown-fur-collar", "Raven Gown Fur Collar"),
       garment("frost-scarf", "Frost Knit Scarf"),
@@ -494,11 +667,28 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("kimono-obi", "Sakura Obi with Star Bow", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
       // Crusader belt with a gold buckle and hip pouches, made to sit over the Crusader skirt.
       garment("crusader-belt", "Crusader Heart Belt", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
+      // Hoodie tied round the waist: knotted sleeves in front, hood and body hang behind and swing through their Sway_ bones.
+      garment("bubblegum-jacket", "Bubblegum Tied Hoodie", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
       garment("golden-maiden-belt", "Golden Heart Belt", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
       // Lies on the tee when a top is worn (ShirtOn_Fit), on the bare chest otherwise.
       garment("pink-midnight-necklaces", "Pink Midnight Necklaces", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
       garment("marshmallow-collar", "Marshmallow Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
       garment("candy-necklace", "Giant Candy Necklace", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("bubblegum-necklace", "Bubblegum Flower Garland", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("sugar-punk-choker", "Sugar Punk Spike Choker", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("cyberdream-choker", "Cyberdream Light Choker", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("surf-wave-ring", "Neon Wave Neck Ring", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("surf-jelly-ring", "Jelly Aquarium Neck Ring", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("surf-sunset-ring", "Sunset Surf Neck Ring", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("dream-cloud-collar", "Cloud Dream Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("dream-candy-collar", "Glass Candy Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("dream-neon-collar", "Neon Signs Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("prism-crystal-collar", "Crystal Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("prism-aurora-collar", "Aurora Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("prism-glass-collar", "Stained Glass Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("prism-ruby-collar", "Ruby Glass Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("prism-jewel-collar", "Magic Jewel Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
+      garment("prism-royal-collar", "Royal Jewel Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
       garment("candy-heart-necklace", "Candy Heart Necklace", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
       // Star accessories: one GLB each for all three characters. Choker and bag strap use ShirtOn_Fit
       // (over tees/tanks); the glasses use NoHood_Fit like the goggles (hoods set it to 0).
@@ -516,11 +706,20 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       ownFittedGarment("festive-demon-horns", "Candy Stripe Horns", { slot: "horns", note: "Horns layer · worn with everything else in Extras" }),
       ownFittedGarment("demonette-princess-horns", "Demonette Princess Horns", { slot: "horns", note: "Horns layer · worn with everything else in Extras" }),
       ownFittedGarment("festive-demon-elf-ears", "Elf Side Ears", { slot: "ears", note: "Ears layer · worn with everything else in Extras" }),
+      // Leaf-shaped hair clips: in the hair at both sides of the head, or on the fur when no hair is worn.
+      garment("popgirl-art-clips", "Pop Art Hair Clips", { slot: "ears", note: "Ears layer · worn with everything else in Extras" }),
+      garment("popgirl-stage-clips", "Pop Star Hair Clips", { slot: "ears", note: "Ears layer · worn with everything else in Extras" }),
+      garment("popgirl-tuft-clips", "Tufted Graffiti Hair Clips", { slot: "ears", note: "Ears layer · worn with everything else in Extras" }),
       garment("festive-demon-wings", "Festive Bat Wings", { slot: "wings", note: "Wings layer · worn with everything else in Extras" }),
       garment("demonette-princess-wings", "Demonette Princess Bat Wings", { slot: "wings", note: "Wings layer · worn with everything else in Extras" }),
       garment("star-glasses", "Star Glasses"),
       garment("heart-glasses", "Heart Glass Glasses"),
       garment("durian-sunglasses", "Durian Sunglasses"),
+      garment("bubblegum-goggles", "Bubblegum Goggles"),
+      garment("sugar-punk-goggles", "Sugar Punk Goggles"),
+      garment("popgirl-art-glasses", "Pop Art Sunglasses"),
+      garment("popgirl-stage-glasses", "Pop Star Sunglasses"),
+      garment("popgirl-tuft-glasses", "Tufted Graffiti Sunglasses"),
       // On the back: a puffy heart with cloud wings, and a satin bow with a sash round the waist.
       // Worn together, the bow's knot and star make room for the heart (BackpackOn_Fit).
       garment("heart-backpack", "Heart Backpack", { slot: "bag", morphs: { BackpackOn_Fit: 1 }, note: "Bag layer · worn with everything else in Extras" }),
@@ -545,6 +744,13 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       held("held-pool-ring", "Heart Pool Ring"),
       held("held-lantern", "Star Lantern"),
       held("held-candy-bag", "Candy Bead Handbag"),
+      held("held-hammerhead", "Hammerhead Buddy"),
+      held("held-tide-wave-board", "Pink Wave Surfboard"),
+      held("held-tide-bubble-board", "Bubble Graffiti Surfboard"),
+      held("held-tide-monster-board", "Sea Monster Surfboard"),
+      held("held-popgirl-art-ball", "Pop Art Basketball"),
+      held("held-popgirl-stage-ball", "Pop Star Football"),
+      held("held-popgirl-tuft-ball", "Tufted Tennis Ball"),
     ],
   },
 ]);
@@ -621,11 +827,11 @@ export const WARDROBE_MORPH_NAMES = Object.freeze([...new Set([
   ...Object.keys(WARDROBE_MORPH_DEFAULTS),
   ...WARDROBE_CATEGORIES.flatMap(category => category.items.flatMap(item => Object.keys(item.morphs || {}))),
   ...Object.values(WARDROBE_LEGWEAR_FIT_MORPHS).flatMap(Object.keys), "BulkyOn_Fit", "CollarOn_Fit", "BackOn_Fit", "SkirtOn_Fit",
-  ...WARDROBE_BELT_MORPHS, ...WARDROBE_ARM_MORPHS, ...WARDROBE_CAPE_MORPHS,
+  ...WARDROBE_BELT_MORPHS, ...WARDROBE_ARM_MORPHS, ...WARDROBE_CAPE_MORPHS, ...WARDROBE_HOODIE_MORPHS,
 ])]);
 
 const ROUND_THE_BODY = new Set(["top", "bottom", "skirt", "suit"]);
-/** The room the Golden Heart Belt, the Golden Maiden Arm Guards and the Golden Maiden Cape need for everything worn under them (WARDROBE_ROOM). */
+/** The room the Golden Heart Belt, the Golden Maiden Arm Guards, the Golden Maiden Cape and the Bubblegum Tied Hoodie need for everything worn under them (WARDROBE_ROOM). */
 function roomMorphs(worn) {
   const layers = worn.filter(({ slot }) => ROUND_THE_BODY.has(slot));
   const rooms = layers.map(({ slot, item }) => WARDROBE_ROOM[`${slot}:${item.id}`] || {});
@@ -634,6 +840,7 @@ function roomMorphs(worn) {
     ...most(WARDROBE_BELT_MORPHS, (room) => (layers.length > 1 && room.over) || room.belt),
     ...most(WARDROBE_ARM_MORPHS, (room) => room.arms),
     ...most(WARDROBE_CAPE_MORPHS, (room) => room.cape),
+    ...most(WARDROBE_HOODIE_MORPHS, (room) => room.hoodie),
   ]);
 }
 
@@ -687,10 +894,12 @@ export function resolveWardrobe(outfit, character) {
   const lift = Math.max(0, ...worn.map(({ item }) => item.lift || 0));
   const room = roomMorphs(worn);
   const morphs = { ...fitMorphs(worn), ...room };
+  const goggles = gogglesFit(outfit, worn.find(({ slot }) => slot === "hat")?.item, !morphs.NoHood_Fit);
+  if (goggles) Object.assign(morphs, { NoHood_Fit: goggles.bare ? 1 : 0, OverEyes_Fit: goggles.eyes ? 1 : 0 });
   const garmentMorphs = {};
   if (waistUrls.length) {
     const waist = { ...fitMorphs(worn.filter(({ item }) => !item.cropped)), ...room };
     for (const url of waistUrls) garmentMorphs[url] = waist;
   }
-  return { nodes, pieces, urls, helds, morphs, garmentMorphs, lift };
+  return { nodes, pieces, urls, helds, morphs, garmentMorphs, lift, goggles, overBoots: worn.find(({ item }) => item.overBoots)?.item.overBoots ?? null };
 }

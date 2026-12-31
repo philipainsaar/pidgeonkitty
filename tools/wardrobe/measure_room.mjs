@@ -1,6 +1,6 @@
 // Measures how far every top, bottom, skirt and suit stands off the body at the waist, over the hips and round the forearms,
 // and how far it comes through the Golden Maiden Cape, and writes components/snow360WardrobeRoom.js. The Golden Heart Belt,
-// the Golden Maiden Arm Guards and the cape use it to lie close on whatever is worn under them. Run in the repo root after adding or changing such clothes:
+// the Golden Maiden Arm Guards, the cape and the Bubblegum Tied Hoodie use it to lie close on whatever is worn under them. Run in the repo root after adding or changing such clothes:
 //
 //   node tools/wardrobe/measure_room.mjs            measures and writes the file (about 15 seconds)
 //   node tools/wardrobe/measure_room.mjs --check    only measures, and says whether the file is still right
@@ -14,7 +14,7 @@ import path from "node:path";
 import { MeshBVH } from "three-mesh-bvh";
 import { REPO, fromRepo, openCharacter, openGlb } from "../character/control_rig/glb.mjs";
 import { SCALE, SHIFT, THREE, V, bodyOf } from "./soft_shapes.mjs";
-import { ARM_PARTS, BELT_PARTS, CAPE_PARTS, armFrame, armShares, beltShares, capeShares, capeWay } from "./room_shapes.mjs";
+import { ARM_PARTS, BELT_PARTS, CAPE_PARTS, HOODIE_PARTS, armFrame, armShares, beltShares, beltWay, capeShares, capeWay } from "./room_shapes.mjs";
 
 const OUT = path.join(REPO, "components/snow360WardrobeRoom.js"), TAU = Math.PI * 2, C = 0.2, PARTS = 4;
 const Cat = await fromRepo("components/snow360WardrobeCatalog.js"), body = bodyOf("cat"), ARM = /Bone_01[123678]/;
@@ -26,6 +26,7 @@ for (const category of Cat.WARDROBE_CATEGORIES) for (const item of category.item
   if (!item.wear || other === undefined) continue;
   outfits[`${slot}:${item.id}`] = { [slot]: item.id };
   if (liesDown(item)) outfits[`${slot}:${item.id}^`] = { [slot]: item.id, scarf: "golden-maiden-cape" }; // its spikes lie down under a cape
+  outfits[`${slot}:${item.id}~`] = { [slot]: item.id, belt: "bubblegum-jacket" };
   if (other) outfits[`${slot}:${item.id}+`] = { [slot]: item.id, [other[0]]: other[1] };
 }
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "snow360-room-"));
@@ -82,17 +83,25 @@ function clearAll(rows, x, most) {
   return x;
 }
 // ---- the cape itself, as it lies over each garment with the shapes it already had (ShirtOn_Fit, the room of the belt ...)
-const CAPE = (() => {
-  const f = openGlb(path.join(REPO, "public/models/golden-maiden-cape.glb")), cat = openCharacter("alien-cat"), points = [];
+const pointsOf = (file, shares, wayOf) => {
+  const f = openGlb(path.join(REPO, "public/models", file)), cat = openCharacter("alien-cat"), points = [];
   for (const node of f.g.nodes.filter((n) => n.mesh != null)) {
     const mesh = f.g.meshes[node.mesh], D = cat.dequant(f.g, f.acc, f.g.skins[node.skin]), seen = new Set();
     for (const q of mesh.primitives) {
       const p = f.acc(q.attributes.POSITION), shapes = q.targets.map((t) => f.acc(t.POSITION)), at = (l, i, w) => { const v = new THREE.Vector3(l[3 * i], l[3 * i + 1], l[3 * i + 2]); w ? v.applyMatrix4(D) : v.transformDirection(D).multiplyScalar(Math.hypot(l[3 * i], l[3 * i + 1], l[3 * i + 2]) * D.getMaxScaleOnAxis()); return V(v.z * SCALE + (w ? SHIFT : 0), v.y * SCALE, -v.x * SCALE); };
-      for (let i = 0; i < p.length / 3; i++) { const rest = at(p, i, true), key = [rest.x, rest.y, rest.z].map((v) => Math.round(v / 0.016)).join(); if (seen.has(key)) continue; seen.add(key); points.push({ rest, s: capeShares(rest), way: capeWay(rest), moves: Object.fromEntries(mesh.extras.targetNames.map((name, k) => [name, at(shapes[k], i, false)])) }); }
+      for (let i = 0; i < p.length / 3; i++) { const rest = at(p, i, true), key = [rest.x, rest.y, rest.z].map((v) => Math.round(v / 0.016)).join(); if (seen.has(key)) continue; seen.add(key); const moves = Object.fromEntries(mesh.extras.targetNames.map((name, k) => [name, at(shapes[k], i, false)])); points.push({ rest, s: shares(rest, moves), way: wayOf(rest, moves), moves }); }
     }
   }
   return points;
-})();
+}, CAPE = pointsOf("golden-maiden-cape.glb", capeShares, capeWay);
+const HOODIE = pointsOf("bubblegum-jacket.glb", (p, moves) => HOODIE_PARTS.map((name) => moves[name].length() * 10), (p) => beltWay(p));
+/** The same for the hoodie. Only what lies under it counts, not the belly of a wide skirt far below: big bows that reach further than this may lie over it. */
+const HOODIE_REACH = [0.14, 0.17, 0.2, 0.32, 0.32, 0.42];
+function underHoodie(trunk) {
+  const rows = HOODIE.map(({ rest, s, way }) => { const part = s.indexOf(Math.max(...s)), need = trunk ? trunk(rest, way, 0.45, GAP) : null, on = need !== null && need < HOODIE_REACH[part]; return { on, clear: on, need: on ? Math.max(0, need + GAP) : 0, s, part }; });
+  for (let part = 0; part < HOODIE_PARTS.length; part++) { const l = rows.filter((r) => r.on && r.part === part), sorted = l.map((r) => r.need).sort((a, b) => a - b), most = sorted[Math.floor(sorted.length * (part === 5 ? 0.995 : 0.97))] ?? 0; for (const r of l) r.need = Math.min(r.need, most); } // a button may stick out
+  return rows;
+}
 // These wear their own hood or fur collar over the cape, and so does every hood that is up: that looks right as it is.
 const OVER_THE_CAPE = ["top:cloud-hoodie", "suit:bunny-aviator-suit", "suit:cherry-chalet-suit"], hoodUp = (slot, id) => Cat.findWardrobeItem(slot, id).morphs?.NoHood_Fit === 0, REACH = 0.17, reachOf = { "suit:lily-pond-dress": 0.075, "top:pink-midnight-tee": 0.03 }; // what sticks out further than this may do so: big shoulder spikes, the leaves on the lily dress, the high neck of the tee
 const GAP = 0.014; // the room that stays between the cape and the cloth
@@ -102,10 +111,11 @@ function underCape(key, belt, cloth) {
   return CAPE.map(({ rest, s, way, moves }) => { const p = rest.clone(); for (const [name, d] of Object.entries(moves)) if (now[name]) p.addScaledVector(d, now[name]); const need = cloth(p, way, 0.35, GAP); const on = need !== null && need < (reachOf[key] || REACH); return { on, clear: on, need: on ? Math.max(0, need + GAP) : 0, s }; }).filter((r) => r.s.reduce((a, v) => a + v, 0) > 0.35);
 }
 const arms = [1, -1].map((side) => armFrame(body, side)), rooms = {}, words = [], caped = new Set(Object.keys(outfits).filter((k) => k.endsWith("^")).map((k) => k.slice(0, -1))); for (const d of dumps) d.caped = caped;
-const last = (name) => "^+".indexOf(name.at(-1)); // each one by itself first, then under a cape, then with another layer
+const last = (name) => "^~+".indexOf(name.at(-1)); // each one by itself first, then under a cape, then with another layer
 for (const { dump, name, items } of dumps.flatMap((dump) => dump.rig.outfits.map((o) => ({ dump, ...o }))).sort((a, b) => last(a.name) - last(b.name))) {
-  const key = name.replace(/[+^]/, ""), item = items.find(({ slot, item: id }) => `${slot}:${id}` === key), slot = key.split(":")[0];
+  const key = name.replace(/[+^~]/, ""), item = items.find(({ slot, item: id }) => `${slot}:${id}` === key), slot = key.split(":")[0];
   if (!item) continue;
+  if (name.endsWith("~")) { const fluff = fluffOf(slot, item.item), rows = underHoodie(cloth(dump, item.meshes, 0, fluff)); if (rows.some((r) => r.need > GAP * 1.5)) (rooms[key] ??= {}).hoodie = clearAll(rows, fit(rows, HOODIE_PARTS.length, { push: 60 }), 0.4).map((v) => +(v * 10).toFixed(2)); if (rooms[key]?.hoodie) words.push(`${name.padEnd(38)} hoodie ${rooms[key].hoodie.join(" ")}`); continue; }
   const caped = name.endsWith("^"), fine = (part) => OVER_ALL[part].includes(key), fluff = fluffOf(slot, item.item), round = [], sleeve = [], trunk = cloth(dump, item.meshes, 0, fluff), sleeves = (slot === "top" || slot === "suit") && !name.endsWith("+") && cloth(dump, item.meshes, 0.5, fluff), outer = sleeves && cloth(dump, item.meshes, OVER_ALL.arms.includes(key) ? -1 : 0.05, fluff); // outer: studs near the shoulder count as well
   const RAYS = fine("belt") ? 240 : 72, TURNS = fine("arms") ? 160 : 48;
   if (trunk) for (const y of fine("belt") ? Array.from({ length: 21 }, (_, i) => 0.53 + 0.008 * i) : [0.53, 0.55, 0.57, 0.6, 0.62, 0.645, 0.67, 0.69]) for (let k = 0; k < RAYS; k++) { const t = (k / RAYS) * TAU, d = V(Math.cos(t), 0, Math.sin(t)), c = V(C, y, 0), skin = body.torso(c, d)?.d; if (!skin) continue; const h = trunk(c, d, 0.75); round.push({ clear: h !== null && y >= 0.6 && Math.cos(t) > 0.97, on: h !== null, need: h === null ? 0 : Math.max(0, h - skin), s: beltShares(c.addScaledVector(d, skin)) }); }
@@ -127,14 +137,16 @@ const list = Object.entries(rooms).sort(([a], [b]) => (a < b ? -1 : 1));
 const text = `/**
  * How far clothes stand off the body (1 = 0.1 game units), measured by tools/wardrobe/measure_room.mjs. Do not edit by hand:
  * run it again after adding or changing a top, bottom, skirt or suit. The Golden Heart Belt and the Golden Maiden Arm
- * Guards and the Golden Maiden Cape take these as morph values, so they lie close on whatever is worn under them.
+ * Guards, the Golden Maiden Cape and the Bubblegum Tied Hoodie take these as morph values, so they lie close on whatever is worn under them.
  *   belt  waist front, side, back, then the same over the hips     over  the same, worn with another layer
  *   arms  upper forearm: outside, front, inside, back, then the same at the wrist
  *   cape  the short cape: front, corner, side, back corner, back; its collar: side, back; the top of the long cape
+ *   hoodie  round the waist: knot, sides, back; the ends of its sleeves; its hem behind; over the tail (a big bow)
  */
 export const WARDROBE_BELT_MORPHS = Object.freeze(${JSON.stringify(BELT_PARTS)});
 export const WARDROBE_ARM_MORPHS = Object.freeze(${JSON.stringify(ARM_PARTS)});
 export const WARDROBE_CAPE_MORPHS = Object.freeze(${JSON.stringify(CAPE_PARTS)});
+export const WARDROBE_HOODIE_MORPHS = Object.freeze(${JSON.stringify(HOODIE_PARTS)});
 export const WARDROBE_ROOM = Object.freeze({
 ${list.map(([k, r]) => `  "${k}": {${Object.entries(r).map(([n, l]) => ` ${n}: [${l.join(", ")}]`).join(",")} },`).join("\n")}
 });

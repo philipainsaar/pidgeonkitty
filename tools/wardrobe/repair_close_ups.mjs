@@ -262,7 +262,7 @@ async function roseLeggings(f) {
   f.swapPicture(i, await webp({ data, width: old.width, height: old.height }));
 
   // The shape.
-  const pastel = openGlb(path.join(MODELS, "pastel-leggings-cat.glb"));
+  const pastel = openGlb(path.join(REPO, "art/character/control_rig/originals/new-cloth/pastel-leggings-cat.glb"));
   const from = nodeWith(pastel, "Legwear_PastelLeggings_Mat");
   const theirs = pastel.g.skins[from.node.skin].joints.map((j) => pastel.g.nodes[j].name);
   const shape = pointsOf(pastel, from.part, toRest(pastel, from.node, "cat"));

@@ -5,13 +5,15 @@ import {
   WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, isWardrobeItemAvailable, wardrobeCategorySlots, wardrobeItemSlot,
 } from "./snow360WardrobeCatalog";
 import { EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
+import { wearing } from "./snow360WearOrder";
+import { cleanGoggles, isGoggles } from "./snow360Goggles";
 import { HUE_BAR, canColour, hueTone, ownHue } from "./snow360Colours";
 
 const MOTIONS = [
   "Idle_Breathe", "Wave_Hello", "Blink_Natural", "HeadTilt_Curious",
   "Antenna_Wiggle", "Tail_Swish", "Hop_Soft", "Dance_Happy",
-  "Happy_Jump", "Happy_Twirl", "Victory_Cheer", "Big_Hug", "Giggle",
-  "Shy_Wiggle", "Look_Around", "Sleepy_Yawn", "Run",
+  "Happy_Jump", "Happy_Twirl", "Victory_Cheer", "Clap_Hands", "Headstand", "Roll_Over", "Big_Hug", "Giggle",
+  "Shy_Wiggle", "Look_Around", "Sleepy_Yawn", "Sit_Idle", "Walk", "Trot", "Run", "Scamper", "Crouch_Idle", "Crouch_Walk", "Crawl",
   "SnowboardIdle", "SnowboardCruise", "SnowboardTuck", "SnowboardCarveLeft",
   "SnowboardCarveRight", "SnowboardOllie", "SnowboardLanding", "SnowboardIndy",
   "SnowboardMethod", "SnowboardTailgrab", "SnowboardNosegrab",
@@ -40,7 +42,7 @@ const RING_EDGE = 40; // the circles reach a little over the edge of their box
 
 export default function Snow360StyleStudioPanel({
   outfit, setOutfit, clip, setClip, playing, setPlaying, speed, setSpeed,
-  cameraView, setCameraView, mirror, setMirror, rotate, zoom, onRoom, onClose, onSave,
+  cameraView, setCameraView, mirror, setMirror, rotate, zoom, onRoom, onClose, onSave, tent = false, // tent: opened in the snow meadow's changing tent
 }) {
   const [orbitAngle, setOrbitAngle] = useState(0);
   const [orbitSize, setOrbitSize] = useState({ width: 620, height: 198, orb: 73 });
@@ -71,6 +73,7 @@ export default function Snow360StyleStudioPanel({
   const currentAvailable = isWardrobeItemAvailable(current, character);
   const currentHue = outfit?.colours?.[current?.id] ?? null; // null is "Standard"
   const showColours = !!current?.ready && currentAvailable && canColour(current.id);
+  const showGoggles = !!current?.ready && currentAvailable && isGoggles(current.id);
   const twoPi = Math.PI * 2;
   const upright = orbitSize.height > orbitSize.width; // the ring stands up beside the friend
   const ringMiddle = upright ? .5 : .53;
@@ -90,10 +93,11 @@ export default function Snow360StyleStudioPanel({
     const measure = () => {
       const [w, h, popup, ring] = [window.innerWidth, window.innerHeight, popupRef.current, orbitRef.current];
       const names = namesRef.current.getBoundingClientRect();
-      if (window.matchMedia(LOW_SCREEN).matches) onRoom({left: names.right + 4, right: (popup || ring).offsetLeft - 10, top: 6, bottom: h - 12});
+      const near = popup && categoryId === "shoes" ? "feet" : null; // shoes, and what floats in their soles, are looked at from close by
+      if (window.matchMedia(LOW_SCREEN).matches) onRoom({near, left: names.right + 4, right: (popup || ring).offsetLeft - 10, top: 6, bottom: h - 12});
       else if (!popup) onRoom(null);
-      else if (window.matchMedia(TRAY_SCREEN).matches) onRoom({left: w * .04, right: w * .96, top: names.bottom + 8, bottom: popup.offsetTop - 6});
-      else onRoom({left: w * .04, right: popup.offsetLeft - 8, top: names.bottom + 12, bottom: h * .94});
+      else if (window.matchMedia(TRAY_SCREEN).matches) onRoom({near, left: w * .04, right: w * .96, top: names.bottom + 8, bottom: popup.offsetTop - 6});
+      else onRoom({near, left: w * .04, right: popup.offsetLeft - 8, top: names.bottom + 12, bottom: h * .94});
     };
     measure();
     window.addEventListener("resize", measure);
@@ -203,16 +207,16 @@ export default function Snow360StyleStudioPanel({
     pinchDistance.current = 0;
   };
 
-  // A tap tries an item on, a second tap takes it off again.
+  // A tap tries an item on, a second tap takes it off again. Of a top, shorts and a skirt, the one tapped last lies outside.
   const tryOn = item => {
     setTouched(item.id);
     if (!item.ready || !isWardrobeItemAvailable(item, character)) return;
     if (item.id === "none") {
-      setOutfit?.(values => ({...values, ...Object.fromEntries(wardrobeCategorySlots(category).map(slot => [slot, null]))}));
+      setOutfit?.(values => wearing(values, Object.fromEntries(wardrobeCategorySlots(category).map(slot => [slot, null]))));
       return;
     }
     const slot = wardrobeItemSlot(category, item);
-    setOutfit?.(values => ({...values, [slot]: values[slot] === item.id ? null : item.id}));
+    setOutfit?.(values => wearing(values, {[slot]: values[slot] === item.id ? null : item.id}));
   };
   // The arrow keys go from picture to picture.
   const onGridKey = event => {
@@ -228,12 +232,14 @@ export default function Snow360StyleStudioPanel({
   const chooseColour = hue => {
     if (!showColours) return;
     const slot = wardrobeItemSlot(category, current);
-    setOutfit?.(values => ({...values, [slot]: current.id, colours: {...values.colours, [current.id]: hue}}));
+    setOutfit?.(values => ({...wearing(values, {[slot]: current.id}), colours: {...values.colours, [current.id]: hue}}));
   };
   const chooseStandard = () => setOutfit?.(values => {
     const {[current.id]: _, ...colours} = values.colours || {};
     return {...values, colours};
   });
+  // Goggles are worn up, or over the eyes; choosing a place also puts them on.
+  const chooseGoggles = place => setOutfit?.(values => ({...wearing(values, {accessory: current.id}), goggles: place}));
   const chooseCharacter = id => setOutfit?.(values => ({...values, character: id}));
   // Welcome writes the outfit (character + every slot) to localStorage.
   const save = () => onSave?.();
@@ -314,6 +320,7 @@ export default function Snow360StyleStudioPanel({
       .s360-v5-hue.is-standard::-webkit-slider-thumb{opacity:.45}
       .s360-v5-hue.is-standard::-moz-range-thumb{opacity:.45}
       .s360-v5-hue:focus-visible{outline:3px solid #ac7ce2;outline-offset:1px;border-radius:999px}
+      .s360-v5-goggles{display:flex;gap:6px;margin:3px 0 1px}
       .s360-v5-dye{position:absolute;top:5px;left:5px;width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 7px #6d4a7c55}
       .s360-v5-popup-foot{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;padding-top:3px;color:#5f4a75;text-align:center;text-shadow:0 1px 5px #fff,0 0 9px #fff}
       .s360-v5-popup-foot strong{font-size:14px;line-height:1.25}
@@ -401,7 +408,7 @@ export default function Snow360StyleStudioPanel({
 
     <header className="s360-v5-header">
       <div className="s360-v5-heading">
-        <div className="s360-v5-eyebrow">✦ SNOW360 STYLE STUDIO</div>
+        <div className="s360-v5-eyebrow">✦ {tent ? "CHANGING TENT" : "SNOW360 STYLE STUDIO"}</div>
         <h1 className="s360-v5-title"><span className="long">Your utopian, your style ♡</span><span className="tiny">Style Studio ♡</span></h1>
         <div className="s360-v5-characters" ref={namesRef} role="radiogroup" aria-label="Character">
           {WARDROBE_CHARACTERS.map(c => <button key={c.id} type="button" role="radio"
@@ -423,7 +430,7 @@ export default function Snow360StyleStudioPanel({
       <h3>✧ Camera & animations</h3>
       <div className="s360-v5-label">CAMERA</div>
       <div className="s360-v5-row" role="group" aria-label="Camera angle">
-        {["front", "side", "back", "mirror"].map(view => <button key={view}
+        {["front", "side", "back", "mirror"].filter(view => !tent || view !== "mirror").map(view => <button key={view}
           type="button" className={`s360-v5-chip ${cameraView === view ? "chosen" : ""}`}
           aria-pressed={cameraView === view} onClick={() => setCameraView?.(view)}>
           {view[0].toUpperCase() + view.slice(1)}
@@ -440,7 +447,7 @@ export default function Snow360StyleStudioPanel({
         <span style={{fontSize:12}}>{Number(speed || 1).toFixed(2)}×</span>
       </div>
       <div className="s360-v5-row" style={{marginTop:12}}>
-        <button type="button" className="s360-v5-chip" aria-pressed={mirror} onClick={() => setMirror?.(!mirror)}>{mirror ? "✧ Mirror on" : "✧ Mirror off"}</button>
+        {!tent && <button type="button" className="s360-v5-chip" aria-pressed={mirror} onClick={() => setMirror?.(!mirror)}>{mirror ? "✧ Mirror on" : "✧ Mirror off"}</button>}
         <button type="button" className="s360-v5-chip" onClick={() => {setOutfit?.(values => ({...EMPTY_SNOW360_OUTFIT, character: values.character}));setClip?.("Idle_Breathe");setCameraView?.("front");}}>Reset</button>
       </div>
     </aside>}
@@ -497,6 +504,10 @@ export default function Snow360StyleStudioPanel({
         </div>
         <footer className="s360-v5-popup-foot">
           <strong aria-live="polite">{!current || current.id === "none" ? "Tap a picture to try it on ♡" : current.label}</strong>
+          {showGoggles && <div className="s360-v5-goggles" role="group" aria-label="Where to wear the goggles">
+            {[[null, outfit?.hat ? "On the hat" : "On the forehead"], ["eyes", "Over the eyes"]].map(([place, label]) => <button key={label} type="button" className="s360-v5-standard"
+              aria-pressed={outfit?.accessory === current.id && cleanGoggles(outfit?.goggles) === place} onClick={() => chooseGoggles(place)}>{label}</button>)}
+          </div>}
           {showColours ? <div className="s360-v5-colours" role="group" aria-label={`Colour of ${current.label}`}>
             <button type="button" className="s360-v5-standard" aria-pressed={currentHue === null} onClick={chooseStandard}>Standard</button>
             <input type="range" className={`s360-v5-hue ${currentHue === null ? "is-standard" : ""}`} min="0" max="359" step="1"

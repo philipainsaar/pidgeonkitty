@@ -1,40 +1,11 @@
-import Snow360WelcomeWithStyleStudio from "../components/Snow360WelcomeWithStyleStudio";
-import Snow64ReactiveMusic from "../components/Snow64ReactiveMusic";
-import Snow360TrickOverlay from "../components/Snow360TrickOverlay";
-import Snow360StartupLoader from "../components/Snow360StartupLoader";
-import Snow360WelcomeBrandLogo from "../components/Snow360WelcomeBrandLogo";
+import Snow360LetsGo from "../components/Snow360LetsGo";
+import Snow360Meadow from "../components/Snow360Meadow";
 
 export const metadata = {
-  title: "SNOW360 | Alien Cat Downhill Freestyle",
-  description: "Ride with the plush Alien Cat in SNOW360: carving, jumps, spins and tricks on an endless snowy course.",
+  title: "SNOW360 | Snow meadow and snowboarding with plush friends",
+  description: "Play in a pastel snow meadow with six plush alien friends: jump, swim, glide, slide and dress up, then take the snowboard through the rainbow and down the slope.",
 };
 
 export default function HomePage() {
-  return <>
-    <style>{`
-      /* Preserve original logo placement. */
-      .snow360-start-logo {
-        left: clamp(9px, 2vw, 22px) !important;
-        top: clamp(9px, 2vw, 22px) !important;
-        width: auto !important;
-        height: auto !important;
-        aspect-ratio: auto !important;
-        transform: none !important;
-        animation: none !important;
-        filter: none !important;
-      }
-      .snow360-start-logo > img { display: none !important; }
-      @media (max-width:720px),(pointer:coarse) {
-        .snow360-start-logo {
-          left: 9px !important;
-          top: max(8px, env(safe-area-inset-top)) !important;
-        }
-      }
-    `}</style>
-    <Snow360WelcomeWithStyleStudio />
-    <Snow360WelcomeBrandLogo />
-    <Snow64ReactiveMusic />
-    <Snow360TrickOverlay />
-    <Snow360StartupLoader />
-  </>;
+  return <><Snow360Meadow /><Snow360LetsGo /></>;
 }

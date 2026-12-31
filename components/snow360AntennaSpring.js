@@ -1,7 +1,7 @@
 /**
  * Bouncy antennae: the two balls lag behind when the friend turns, flop forwards on a landing and wobble until they
- * are still again. Runs live on top of every move, with the real movement of the ride in it. Hats and bows that hold
- * an antenna still do so: they take their share out of the skin weights.
+ * are still again. They never get longer or shorter. Runs live on top of every move, with the real movement of the ride in it. Hats and bows that hold
+ * an antenna still do so: createSnowPlay() in snow360SnowFold.js comes after this and takes their share back.
  *
  * Call undo() before the mixer writes the next pose and follow(dt) once the friend stands in its place for this frame.
  */
@@ -17,7 +17,6 @@ const BODY = { much: 0.7, calm: 330 };   // the head's own movement: the plush b
 const NOD = 0.7;           // share of a landing or jump that turns into a nod forwards and outwards
 const MAX_BEND = 0.42;     // radians
 const MAX_OUT = 0.15;      // ... and outwards, where the kangaroo's ears are
-const MAX_STRETCH = 0.16;  // share of the stalk's length
 const MAX_KICK = 26;       // largest pull, stalk lengths per second
 const STEP = 1 / 120;
 
@@ -61,7 +60,7 @@ export function createAntennaSpring(character) {
       place: new Vector3(), speed: new Vector3(),
       push: new Vector3(),
       off: new Vector3(), vel: new Vector3(),
-      q0: new Quaternion(), t0: new Quaternion(), p0: new Vector3(),
+      q0: new Quaternion(), t0: new Quaternion(),
     };
   });
   const path = { place: new Vector3(), now: new Vector3(), speed: new Vector3(), jolt: new Vector3() };
@@ -73,7 +72,6 @@ export function createAntennaSpring(character) {
     for (const one of antennae) {
       one.base.quaternion.copy(one.q0);
       one.tip.quaternion.copy(one.t0);
-      one.tip.position.copy(one.p0);
     }
     applied = false;
   }
@@ -99,9 +97,7 @@ export function createAntennaSpring(character) {
     const { base, tip, off, up } = one;
     one.q0.copy(base.quaternion);
     one.t0.copy(tip.quaternion);
-    one.p0.copy(tip.position);
-    const along = off.dot(up);
-    _v.copy(off).addScaledVector(up, -along);
+    _v.copy(off).addScaledVector(up, -off.dot(up));
     const out = off.dot(one.outward);
     if (out > 0) _v.addScaledVector(one.outward, soft(out, MAX_OUT) - out);
     const side = _v.length();
@@ -113,7 +109,6 @@ export function createAntennaSpring(character) {
       base.quaternion.premultiply(_q.setFromAxisAngle(_axis, bend));
       tip.quaternion.premultiply(_q.setFromAxisAngle(_w, bend * 0.5));
     }
-    tip.position.multiplyScalar(1 + soft(along, MAX_STRETCH));
   }
 
   /** `dt` 0 keeps the antennae as they are (a paused pose). */

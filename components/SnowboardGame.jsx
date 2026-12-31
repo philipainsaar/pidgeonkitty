@@ -26,7 +26,7 @@ import Snow360RiderSecret from "./Snow360RiderSecret";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
 import { resolveSnow360Rider, snow360CarvePose } from "./snow360RiderConfig";
 import useSnow360Character, { SNOW360_MOVES_URL } from "./useSnow360Character";
-import { GREAT_RUN_MOMENTS, RUN_OVER_MOMENTS, createFriendMoments, isGreatRun } from "./snow360FriendMoments";
+import { GREAT_RUN_MOMENTS, RUN_OVER_MOMENTS, createFriendMoments, isGreatRun, likesMove } from "./snow360FriendMoments";
 import { finishFrame, placeFinishCamera, planFinish } from "./snow360FinishCamera";
 import Snow360SkinnedWardrobe, { preloadSnow360Outfit } from "./Snow360SkinnedWardrobe";
 import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
@@ -2078,7 +2078,7 @@ function Rider({ rider, onReady, mobile, phase, runKey, gameMode, keyRef, queueR
           const view=finishFrame(size.width,size.height);
           const things=[...localChunks.flatMap(chunk=>[...chunk.rocks,...chunk.ramps.map(ramp=>({x:ramp.x,z:ramp.z,size:2.2}))])];
           finale.current={
-            moments:createFriendMoments(name=>animations.find(clip=>clip.name===name)?.duration,great?GREAT_RUN_MOMENTS:RUN_OVER_MOMENTS),
+            moments:createFriendMoments(name=>likesMove(name,outfit)?animations.find(clip=>clip.name===name)?.duration:undefined,great?GREAT_RUN_MOMENTS:RUN_OVER_MOMENTS),
             plan:view&&planFinish({x:s.x,z:s.z},view,things,ICECREAM_CAMERA_SAFE_X),
           };
           s.recovery=null;s.inAir=false;s.trick=null;s.impact=0;s.speed=0;s.velX=0;s.steer=0;
@@ -3607,7 +3607,7 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
             color:"#e9faff",textShadow:"0 1px 7px #314c80"}}>
             {phase==="paused" ? "TAKING A LITTLE BREAK" : "THE RUN HAS ENDED"}
           </div>
-          <div style={{fontFamily:"'Lilita One', Fredoka, system-ui, sans-serif",
+          <div className="snow360-finish-title" style={{fontFamily:"'Lilita One', Fredoka, system-ui, sans-serif",
             fontSize:"clamp(42px, 8vw, 77px)",fontWeight:1000,lineHeight:1.03,
             letterSpacing:".015em",color:"#fff8fd",
             textShadow:"0 4px 0 #45678f, 0 7px 20px rgba(17,47,85,.42)"}}>
@@ -3652,11 +3652,19 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
               cursor:"pointer",touchAction:"manipulation"}}>
             {phase==="paused" ? "RESUME" : "RESTART"}
           </button>
+          {/* Side by side where there is room, so that a phone held sideways shows both. */}
+          <div className="snow360-finish-more" style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:"inherit",maxWidth:"100%"}}>
           <button type="button" className="snow360-change-game-mode"
             aria-label="Change game mode" title="Return to the Welcome screen to select game mode 1 or 2"
             onClick={e=>{e.stopPropagation();window.location.reload();}}>
             <span>CHANGE GAME MODE</span>
           </button>
+          <button type="button" className="snow360-change-game-mode"
+            aria-label="Back to the snow meadow" title="Back to the snow meadow, beside the snowboard"
+            onClick={e=>{e.stopPropagation();window.location.assign("/#snowboard");}}>
+            <span>SNOW MEADOW</span>
+          </button>
+          </div>
           <div style={{fontSize:mobile?10:12,fontWeight:800,letterSpacing:".045em",
             color:"#f4faff",textShadow:"0 2px 8px rgba(26,36,69,.55)"}}>
             {phase==="paused" ? "TAP / CLICK ANYWHERE TO RESUME" : "TAP / CLICK ANYWHERE TO RESTART"}
