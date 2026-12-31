@@ -59,7 +59,7 @@ const TOWER = BLOCKS.find(({ id }) => id === "tower"), PEG = { x: TOWER.x - 1.36
 const CONFETTI = ["#ff8fbd", "#ffd36e", "#8fdcc6", "#b8a4f0", "#8cc9f5"];
 
 /** A friend that is steered by `controls` (a ref: x = right, z = forward on the screen, the buttons, and the camera's `look`). */
-export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, controls, onDressing, onOffer, onNear, onNext, onDips, onExtra, onStars, onTrick, onGifts, onAway, onReady, memory, trails, sounds, day }) {
+export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, controls, onDressing, onOffer, onNear, onNext, onDips, onExtra, onStars, onTrick, onGifts, onAway, onReady, onAllHere, memory, trails, sounds, day }) {
   const { character, animations, animator } = useSnow360Character(getSnow360Rider(friendId), mobile);
   const { camera, get } = useThree(), outfit = useDeferredValue(chosen); // new clothes are put on when they have arrived; until then it keeps the old ones on
   const body = useRef(null), thingRefs = useRef({}), draws = useRef(new Set());
@@ -91,7 +91,7 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
     };
   }, [spots, trails]);
   const state = useRef(null);
-  state.current ??= { eye: new THREE.Vector3(), at: new THREE.Vector3(), far: 4.4, feet: [...FEET, ...PAWS].map(() => ({ y: 1, down: true })), soles: null, event: 0, count: 0, low: 0, lift: 0, last: {}, floats: {}, splashes: [], sweet: [], pull: new THREE.Vector3(), ripple: 0, mate: new THREE.Vector3(), meet: 0, paws: {}, tunes: 0, first: true };
+  state.current ??= { lies: new WeakMap(), eye: new THREE.Vector3(), at: new THREE.Vector3(), far: 4.4, feet: [...FEET, ...PAWS].map(() => ({ y: 1, down: true })), soles: null, event: 0, count: 0, low: 0, lift: 0, last: {}, floats: {}, splashes: [], sweet: [], pull: new THREE.Vector3(), ripple: 0, mate: new THREE.Vector3(), meet: 0, paws: {}, tunes: 0, first: true };
 
   useEffect(() => {
     animator.reset();
@@ -104,6 +104,7 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
     return () => { if (memory.current === asks) { const left = asks(); memory.current = () => left; } animator.dispose(); };
   }, [animator, character, friend, friendId, controls, memory, onReady, sounds]);
 
+  const came = useRef(new Set()), comes = useCallback((id) => { if (came.current.add(id).size >= friend.others.friends.length) onAllHere?.(); }, [friend, onAllHere]); // the other friends, as they arrive
   const solesNow = useCallback(() => state.current.soles, []);
   const tools = useMemo(() => ({ paw: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), aim: new THREE.Vector3(), sway: new THREE.Euler() }), []);
   useFrame((_, delta) => {
@@ -233,15 +234,18 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
     if (friend.mode === "tumble") { const { share } = friend.shows, dir = friend.tumbles?.way ?? 1; if (!inWater && !iced(place.x, place.z) && share > 0.2 && share < 0.85) { if (Math.random() < dt * (10 + 7 * friend.tumbles.fast)) { const a = (Math.random() - 0.5) * 0.7; puff(place.x + fc * a - fs * 0.15 * dir, ground, place.z - fs * a - fc * 0.15 * dir, 0.075 + 0.025 * Math.max(0, friend.tumbles.fast - 4), 0.5 + 0.22 * friend.tumbles.fast); } if (share > 0.42 && now.rolled !== friend.move.id) { now.rolled = friend.move.id; press(place.x, place.z, { kind: SEAT, deep: 0.8 }); } } }
     if (friend.mode === "push" && friend.speed > 0.1) { const { x, y, z, r } = friend.thing, strong = Math.min(1.4, 0.4 + 0.5 * weightOf(friend.thing)); if (Math.random() < dt * (6 + 5 * friend.speed)) puff(x + fs * r * 0.4, y, z + fc * r * 0.4, 0.05 * strong, 0.5 + 0.3 * friend.speed * strong); }
     // A soft shadow under everything that moves; the friend's shows where it will come down.
-    const soft = (x, y, z, wide, strong) => shade.userData.add({ x, y: y + 0.012, z, slope: lean(x, z, y, 0.3), wide, life: 1e-4, strong: () => strong, age: -dt - 1e-3 });
+    const soft = (x, y, z, wide, strong, slope = lean(x, z, y, 0.3)) => shade.userData.add({ x, y: y + 0.012, z, slope, wide, life: 1e-4, strong: () => strong, age: -dt - 1e-3 });
+    // Most of them stand still: how the ground lies under them is looked up again only when they moved, and now and then.
+    const lies = (one, x, z, y) => { let own = now.lies.get(one); if (!own || own.x !== x || own.z !== z || own.y !== y || now.count > own.until) now.lies.set(one, own = { x, z, y, floor: friend.floor(x, z, y), until: now.count + 40 + now.count % 7 }); return own; };
+    const rests = (own, x, y, z, wide, strong) => { if (own.at !== y) { own.at = y; own.slope = lean(x, z, y, 0.3); } soft(x, y, z, wide, strong, own.slope); };
     // Two who hug or leap for a high five leave their places for a moment: the shadow goes along.
     const stands = (body, at) => { if (friend.mode !== "pair" || !body) return at; const { x, z } = body.getObjectByName("Bone_000").getWorldPosition(paw); return { x, z }; };
     if (friend.dives) { const { x, y, z } = friend.dives, low = bare(x, z), up = Math.max(0, y - low - 0.4); if (low < POND.level - 0.3) soft(x, low + 0.03, z, 0.5 + 0.1 * up, 0.55 / (1 + 0.7 * up)); }
     else if (!inWater && !rides && !boards) { const { x, z } = friend.rolls ?? stands(character, place); soft(x, friend.rolls?.y ?? ground, z, 0.55 + 0.12 * high, 1 / (1 + 1.2 * high)); }
-    for (const f of friend.others.friends) { const { x, z } = stands(f === friend.partner ? f.body : null, f); soft(x, friend.floor(f.x, f.z, f.y), z, f.on ? 0.3 : 0.55, f.on ? 0.4 : 1); }
+    for (const f of friend.others.friends) { const { x, z } = stands(f === friend.partner ? f.body : null, f), own = lies(f, f.x, f.z, f.y), wide = f.on ? 0.3 : 0.55, strong = f.on ? 0.4 : 1; if (x === f.x && z === f.z) rests(own, x, own.floor, z, wide, strong); else soft(x, own.floor, z, wide, strong); }
     for (const thing of friend.things) if (thing.opens !== 1 && !thing.on && !thing.play && !(thing.held > 0.5)) { // a ring that hovers shows how high
-      const under = thing.drift ? friend.floor(thing.x, thing.z, thing.y) : thing.y;
-      if (!thing.drift || (thing.seat && under > POND.level)) soft(thing.x, under, thing.z, (thing.r ?? thing.wide ?? thing.size) * 1.15, (1 - thing.hold) * (thing.sledge ? 0.75 : 1) * (thing.shown ?? 1) / (1 + 1.4 * Math.max(0, thing.y - under)));
+      const own = lies(thing, thing.x, thing.z, thing.y), low = thing.drift ? own.floor : thing.y;
+      if (!thing.drift || (thing.seat && low > POND.level)) rests(own, thing.x, low, thing.z, (thing.r ?? thing.wide ?? thing.size) * 1.15, (1 - thing.hold) * (thing.sledge ? 0.75 : 1) * (thing.shown ?? 1) / (1 + 1.4 * Math.max(0, thing.y - low)));
     }
     for (const mesh of [...Object.values(spots).flat(), ...before]) mesh.userData.update(dt);
     // What goes on is heard for as long as it goes on.
@@ -435,7 +439,7 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
     <Snow360MeadowWaters friend={friend} sounds={sounds} draws={draws} mobile={mobile} />
     <Snow360MeadowDeep friend={friend} sounds={sounds} draws={draws} mobile={mobile} />
     <Snow360MeadowLamps day={day} draws={draws} mobile={mobile} />
-    {friend.others.friends.map((f) => <Suspense key={f.id} fallback={null}><Snow360MeadowNeighbour f={f} mobile={mobile} draws={draws} /></Suspense>)}
+    {friend.others.friends.map((f) => <Suspense key={f.id} fallback={null}><Snow360MeadowNeighbour f={f} mobile={mobile} draws={draws} onHere={comes} /></Suspense>)}
     {friend.things.filter(({ sledge }) => !sledge).map((thing) => thing.play ? <group key={thing.id} ref={(object) => { thingRefs.current[thing.id] = object; }} /> : thing.r
       ? <Ball key={thing.id} thing={thing} ref={(object) => { thingRefs.current[thing.id] = object; }} />
       : thing.seat ? <Ring key={thing.id} thing={thing} ref={(object) => { thingRefs.current[thing.id] = object; }} />

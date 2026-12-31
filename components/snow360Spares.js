@@ -10,6 +10,7 @@
  */
 import { Frustum, Matrix4, Sphere, StaticDrawUsage, Vector3 } from "three";
 import { lean, leanDraws } from "./snow360Lean.js";
+import { createStillShadows } from "./snow360StillShadows.js";
 
 export const STANDS = { stands: true }, MOVES = { moves: true }; // MOVES: many of the same, but they go about
 const AGAIN = 30;               // pictures until it looks again what there is
@@ -33,14 +34,18 @@ export function stays({ geometry, material, isMesh, isSkinnedMesh, isInstancedMe
     && (geometry.attributes.position?.usage ?? StaticDrawUsage) === StaticDrawUsage && triangles(geometry) * (isInstancedMesh ? count : 1) >= FEW;
 }
 
-/** `spare(camera, high, shadows)`: `high` is the height of the picture in pixels. `spare.looks()` can be called early: thinner shapes take a moment to make. */
-export function createSpares(scene) {
+/**
+ * `spare(camera, high, shadows)`: `high` is the height of the picture in pixels. `spare.looks()` can be called early: thinner shapes take a moment to make.
+ * `map`: gl.shadowMap, then shadows of what stands still are drawn all at once (snow360StillShadows.js). `spare.end()` when the scene goes.
+ */
+export function createSpares(scene, map = null) {
+  const shades = map && createStillShadows(scene, map);
   const kept = new WeakMap(), draws = new WeakMap(), frustum = new Frustum(), view = new Matrix4(), back = new Matrix4(), ball = new Sphere(), eye = new Vector3(), at = new Vector3(), size = new Vector3(); let count = 0, things = [], stands = [], last = null; const facing = new Vector3();
   const seen = (x, y, z, r) => { ball.center.set(x, y, z); ball.radius = r; return frustum.intersectsSphere(ball); };
   function looks() {
     things = []; stands = []; const fat = new Map();
     scene.traverse((mesh) => {
-      if (!mesh.isMesh || mesh.isSkinnedMesh) return; const { geometry } = mesh, many = mesh.isInstancedMesh && mesh.userData.stands; if (many) stands.push(mesh);
+      if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.userData.snow360Shades) return; const { geometry } = mesh, many = mesh.isInstancedMesh && mesh.userData.stands; if (many) stands.push(mesh);
       if (geometry.userData.snow360Lean === undefined && stays(mesh)) fat.set(geometry, Math.max(fat.get(geometry) ?? 0, triangles(geometry) * (mesh.isInstancedMesh ? mesh.count : 1)));
       if (geometry.userData.snow360Lean === undefined) return;
       const own = draws.get(mesh) ?? leanDraws(mesh); draws.set(mesh, own); if (!many) things.push([mesh, own]);
@@ -48,7 +53,7 @@ export function createSpares(scene) {
     for (const [geometry] of [...fat].sort((a, b) => b[1] - a[1])) lean(geometry); // what saves most comes first
   }
   function spare(camera, high, shadows = false) {
-    const again = count++ % AGAIN === 0; if (again) looks();
+    const again = count++ % AGAIN === 0; if (again) { looks(); shades?.look(); }
     eye.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(facing); const [move, turn] = STILL, lens = high * camera.projectionMatrix.elements[5] + camera.projectionMatrix.elements[0];
     if (!again && last && last.lens === lens && last.eye.distanceToSquared(eye) < move * move && last.facing.dot(facing) > 1 - turn / 8) return; last = { lens, eye: eye.clone(), facing: facing.clone() };
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); const [room, more] = ROOM;
@@ -62,7 +67,7 @@ export function createSpares(scene) {
         if (there) { list.push(i); most = Math.max(most, px * wide); }
       });
       if (list.length !== own.shown.length || list.some((one, i) => one !== own.shown[i])) {
-        const { array } = mesh.instanceMatrix, colours = mesh.instanceColor?.array; own.shown = list; mesh.count = list.length;
+        const { array } = mesh.instanceMatrix, colours = mesh.instanceColor?.array; own.shown = list; mesh.count = list.length; mesh.visible = list.length > 0;
         list.forEach((from, to) => { for (let k = 0; k < 16; k++) array[16 * to + k] = own.matrices[16 * from + k]; if (colours) for (let k = 0; k < 3; k++) colours[3 * to + k] = own.colours[3 * from + k]; });
         mesh.instanceMatrix.needsUpdate = true; if (colours) mesh.instanceColor.needsUpdate = true;
       }
@@ -79,5 +84,5 @@ export function createSpares(scene) {
       drawn.px = (pixels * Math.max(size.x, size.y, size.z)) / Math.max(0.3, away);
     }
   }
-  spare.looks = looks; return spare;
+  spare.looks = looks; spare.end = () => shades?.end(); spare.shades = shades; return spare;
 }

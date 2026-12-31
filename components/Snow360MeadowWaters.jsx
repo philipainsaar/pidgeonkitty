@@ -59,10 +59,10 @@ function crown() {
 export default function Snow360MeadowWaters({ friend, sounds, draws, mobile }) {
   const { water } = friend, ride = useRef(null), waits = useRef([]), foam = useRef(null), crowns = useRef([]), FOAM = mobile ? 26 : 46;
   const made = useMemo(() => ({
-    ball: new THREE.SphereGeometry(1, mobile ? 28 : 44, mobile ? 20 : 32), small: new THREE.SphereGeometry(1, 16, 12), soap: soap(), crowns: [crown(), crown()],
+    ball: new THREE.SphereGeometry(1, mobile ? 28 : 44, mobile ? 20 : 32), small: new THREE.SphereGeometry(1, 16, 12), soap: soap(), foam: soap(), crowns: [crown(), crown()],
     drops: createSpots(mobile ? 150 : 260, { flat: false, colour: "#f1fcff", shape: "(1.0 - smoothstep(0.45, 1.0, d)) * 0.95", renderOrder: 5 }), mist: createSpots(26, { flat: false, colour: "#f3fbff", shape: "pow(1.0 - d, 1.6) * 0.42", renderOrder: 4 }),
   }), [mobile]);
-  useEffect(() => () => { for (const one of [made.ball, made.small, made.soap, ...made.crowns.flat()]) one.dispose(); made.drops.userData.dispose(); made.mist.userData.dispose(); }, [made]);
+  useEffect(() => () => { for (const one of [made.ball, made.small, made.soap, made.foam, ...made.crowns.flat()]) one.dispose(); made.drops.userData.dispose(); made.mist.userData.dispose(); }, [made]);
   const bubbles = useMemo(() => { const spots = RAPIDS.lifts.map(({ x, z }) => [x, z, 0.4]); return Array.from({ length: FOAM }, (_, i) => { const [x, z, r] = i % 3 ? [POOL_MID.x, POOL_MID.z, 0] : spots[(i / 3) % 2 | 0]; return { x, z, r, i, age: random(), pace: any(0.11, 0.2), size: any(0.035, 0.1), sway: any(0, 6) }; }); }, [FOAM]);
   useLayoutEffect(() => { foam.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }, []);
 
@@ -113,7 +113,7 @@ export default function Snow360MeadowWaters({ friend, sounds, draws, mobile }) {
   return <>
     <mesh ref={ride} geometry={made.ball} material={made.soap} renderOrder={7} visible={false} />
     {RAPIDS.lifts.map((_, i) => <mesh key={i} ref={(mesh) => { if (mesh) waits.current[i] = mesh; }} geometry={made.ball} material={made.soap} renderOrder={6} />)}
-    <instancedMesh ref={foam} args={[made.small, made.soap, FOAM]} renderOrder={6} frustumCulled={false} />
+    <instancedMesh ref={foam} args={[made.small, made.foam, FOAM]} renderOrder={6} frustumCulled={false} />
     {made.crowns.map(([shape, material], i) => <mesh key={i} ref={(mesh) => { if (mesh) crowns.current[i] = mesh; else crowns.current.length = 0; }} geometry={shape} material={material} renderOrder={4} frustumCulled={false} visible={false} />)}
     <primitive object={made.drops} dispose={null} /><primitive object={made.mist} dispose={null} />
   </>;

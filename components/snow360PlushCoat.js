@@ -5,6 +5,8 @@
  * by the place on the resting body. So the hairs have one size on every friend, do not slide when it moves and have no seams.
  *   withPlushCoat(material)   the skin with the roots of the hairs: light tips, darker roots, soft bumps, a glow at the outline
  *   createPlushLayers(mesh)   thin layers above it, each a slice through the same hairs: together they are the pile
+ *   closeAround(body, eyes)   where the eyes are, so that no dark ring stays around them while they are closed
+ *   seamOf(line, body)        the line of a closed eye, in the colour of the fur
  *   showPlushLayers(...)      only as many of them as can be seen: all up close, one or two on the slope
  *   plushReady(root)          a promise while the picture of its fur is still loading, otherwise null
  * A material opts in with glTF extras (tools/character/plush_skins.mjs): "plush": { "unit": metres in one unit of its points,
@@ -15,7 +17,7 @@
  * On velvet, 0.375 is the dark edge of the eyes, and less than 0.3 something shiny.
  * Cloth presses the hairs flat: `plushPressed` of a point is 0 for free fur and 1 for none (snow360OutfitFit.js).
  */
-import { BufferAttribute, CustomBlending, FrontSide, OneFactor, SkinnedMesh, ZeroFactor } from "three";
+import { Box3, BufferAttribute, CustomBlending, FrontSide, Matrix4, OneFactor, SkinnedMesh, Vector3, ZeroFactor } from "three";
 import { withGlass } from "./snow360GlassEyes.js";
 import { TUFTS, VELVET, furOf } from "./snow360PlushFurs.js";
 
@@ -52,7 +54,9 @@ const FRAGMENT_HEAD = /* glsl */ `#include <common>
   #ifdef PLUSH_VELVET
     uniform float uPlushShut;
     uniform vec3 uPlushLid;
+    uniform vec3 uPlushEyes[ 4 ]; // for each eye its middle and one through its reach
     float plushGloss = 0.0;
+    float plushRound = 0.0; // 1 around an eye that closes
   #endif`;
 
 /** The hairs at this place: how high, how light, and how they slope. */
@@ -63,10 +67,15 @@ const hairs = (fur) => /* glsl */ `#include <color_fragment>
       diffuseColor.a = 1.0;
       #ifdef PLUSH_VELVET
         plushGloss = 1.0 - smoothstep( 0.2, 0.4, sampledDiffuseColor.a );
-        // The dark edge of the eyes gets the colour of the fur while they close, and at last its hairs.
-        float edge = min( 1.0, 2.5 * uPlushShut ) * smoothstep( 0.28, 0.33, sampledDiffuseColor.a ) * ( 1.0 - smoothstep( 0.42, 0.48, sampledDiffuseColor.a ) ) * ( 1.0 - smoothstep( 0.6, 0.9, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) / max( uPlushLid.r, max( uPlushLid.g, uPlushLid.b ) ) ) );
+        // The dark edge of the eyes gets the colour of the fur while they close, and at last its hairs. Where it runs out into the fur
+        // it is a little dark as well: that was a thin ring around closed eyes.
+        float around = min( length( ( vPlush - uPlushEyes[ 0 ] ) * uPlushEyes[ 1 ] ), length( ( vPlush - uPlushEyes[ 2 ] ) * uPlushEyes[ 3 ] ) );
+        around = 1.0 - smoothstep( 1.2, 1.4, around );
+        plushRound = around * min( 1.0, 4.0 * uPlushShut );
+        float bright = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) / max( uPlushLid.r, max( uPlushLid.g, uPlushLid.b ) );
+        float edge = min( 1.0, 4.0 * uPlushShut ) * smoothstep( 0.28, 0.33, sampledDiffuseColor.a ) * max( 1.0 - smoothstep( 0.42, 0.48, sampledDiffuseColor.a ), around * ( 1.0 - smoothstep( 0.96, 0.995, sampledDiffuseColor.a ) ) ) * ( 1.0 - smoothstep( mix( 0.6, 0.94, around ), mix( 0.9, 1.0, around ), bright ) );
         diffuseColor.rgb = mix( diffuseColor.rgb, uPlushLid, edge );
-        plushSmooth *= 1.0 - 0.95 * edge * smoothstep( 0.6, 1.0, uPlushShut );
+        plushSmooth *= 1.0 - max( 0.95 * edge, plushRound ) * smoothstep( 0.6, 1.0, uPlushShut );
       #endif
     #endif
     vec3 at = vPlush / ${fur.tile.toFixed(3)};
@@ -103,6 +112,9 @@ const bumps = (fur) => /* glsl */ `#include <normal_fragment_maps>
     #ifdef USE_MAP
       vec2 stepX = dFdx( vMapUv ), stepY = dFdy( vMapUv );
       float here = texture2D( map, vMapUv ).a;
+      #ifdef PLUSH_VELVET
+        larger *= 1.0 - plushRound;
+      #endif
       rise -= ${fur.raised} * larger * vec2( texture2D( map, vMapUv + stepX ).a - here, texture2D( map, vMapUv + stepY ).a - here );
     #endif
     vec3 r1 = cross( down, normal ), r2 = cross( normal, across );
@@ -120,7 +132,7 @@ const glow = ({ glow: [much, edge, tips], name }) => /* glsl */ `
 
 const coats = new WeakMap(); // source material -> [the skin, layer 1, layer 2, ...], with `shut`: how far the eyes are closed, 0 to 1
 
-function makeCoat(source, layer, shut) {
+function makeCoat(source, layer, { shut, eyes }) {
   const fur = furOf(source), { short, unit, strong, lid = [0, 0, 0] } = source.userData.plush, velvet = fur === VELVET; // short: a lid unfolds while it closes, its hairs keep to where it is now
   const material = source.clone();
   material.name = layer ? `${source.name}_Hairs` : source.name;
@@ -130,7 +142,7 @@ function makeCoat(source, layer, shut) {
     material.alphaToCoverage = true; // soft edges for every hair, without sorting
     Object.assign(material, { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor }); // but the picture stays solid behind them
   }
-  const uniforms = { uPlushHairs: { value: fur.picture() }, uPlushUnit: { value: unit }, uPlushLayer: { value: layer }, uPlushShut: shut, uPlushLid: { value: lid } };
+  const uniforms = { uPlushHairs: { value: fur.picture() }, uPlushUnit: { value: unit }, uPlushLayer: { value: layer }, uPlushShut: shut, uPlushLid: { value: lid }, uPlushEyes: { value: eyes } };
   material.defines = { ...material.defines, ...(short && { PLUSH_LID: "" }), ...(velvet && { PLUSH_VELVET: "" }), ...(strong && { PLUSH_STRONG: "" }) };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -150,7 +162,7 @@ function makeCoat(source, layer, shut) {
       .replace("#include <opaque_fragment>", glow(fur));
     if (velvet) shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.24, plushGloss );");
   };
-  material.customProgramCacheKey = () => `snow360-plush-coat-v3-${fur.name}${short ? "-short" : ""}`;
+  material.customProgramCacheKey = () => `snow360-plush-coat-v4-${fur.name}${short ? "-short" : ""}`;
   return material;
 }
 
@@ -159,7 +171,8 @@ export function withPlushCoat(material) {
   if (material?.userData?.glass) return withGlass(material);
   if (!material?.userData?.plush) return material;
   if (!coats.has(material)) {
-    const shut = { value: 0 }, coat = Object.assign([makeCoat(material, 0, shut)], { shut });
+    const own = { shut: { value: 0 }, eyes: [0, 1, 2, 3].map((k) => new Vector3().setScalar(k % 2 ? 1e6 : 1e3)) }; // eyes: nowhere yet
+    const coat = Object.assign([makeCoat(material, 0, own)], own);
     coats.set(material, coat);
     coats.set(coat[0], coat);
   }
@@ -205,7 +218,7 @@ export function createPlushLayers(mesh, count = furOf(mesh.material)?.layers) {
   const layers = Array.from({ length: count }, (_, i) => {
     // Every layer has a material of its own: three.js sends the height of a layer only with a new material.
     const key = i + 1;
-    if (!coat[key]) coats.set(coat[key] = makeCoat(skin, (i + 1) / count, coat.shut), coat);
+    if (!coat[key]) coats.set(coat[key] = makeCoat(skin, (i + 1) / count, coat), coat);
     const layer = new SkinnedMesh(mesh.geometry, coat[key]);
     layer.name = `Plush_Hairs_${key}`;
     layer.bindMode = mesh.bindMode;
@@ -226,6 +239,41 @@ export function createPlushLayers(mesh, count = furOf(mesh.material)?.layers) {
     for (const layer of layers) eyesOf.set(layer, eyes);
   }
   return layers;
+}
+
+const box = new Box3(), middle = new Vector3(), reach = new Vector3(), over = new Matrix4();
+/** Tells the fur of `body` where its two `eyes` are (meshes on the same bones, all at rest). */
+export function closeAround(body, eyes) {
+  const coat = coats.get(body.material), unit = body.material.userData.plush?.unit; if (!coat || !unit) return;
+  eyes.slice(0, 2).forEach((eye, i) => {
+    const at = 0, own = body.skeleton.bones.findIndex(({ name }) => name === eye.skeleton.bones[at].name); // any bone will do: at rest all say the same
+    if (own < 0) return;
+    over.copy(body.skeleton.boneInverses[own]).multiply(body.bindMatrix).invert().multiply(eye.skeleton.boneInverses[at]).multiply(eye.bindMatrix); // from the numbers of the eye to those of the body
+    box.makeEmpty();
+    const { position } = eye.geometry.attributes;
+    for (let k = 0; k < position.count; k++) box.expandByPoint(middle.fromBufferAttribute(position, k).applyMatrix4(over));
+    box.getCenter(middle); box.getSize(reach).multiplyScalar(0.5); reach.z = 2 * Math.max(reach.x, reach.z);
+    coat.eyes[2 * i].copy(middle).multiplyScalar(unit); coat.eyes[2 * i + 1].set(1 / reach.x, 1 / reach.y, 1 / reach.z).divideScalar(unit);
+  });
+}
+
+const seams = new WeakMap(), WIDER = 0.0012; // metres
+/** The line of a closed eye: a soft seam in a darker tone of its own fur, not a black one, and wide enough to stay in one piece from afar. */
+export function seamOf(line, body) {
+  const { material } = line, { lid, unit } = body.material.userData.plush, own = body.skeleton.bones.findIndex(({ name }) => name === line.skeleton.bones[0].name);
+  if (!seams.has(material)) {
+    const seam = material.clone(); seams.set(material, seam); seams.set(seam, seam);
+    seam.color.setRGB(...lid.map((v) => 0.3 * v)); seam.roughness = 1;
+    Object.assign(seam, { polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -1500 }); // it lies on the lid, not half in it
+    over.copy(body.skeleton.boneInverses[Math.max(0, own)]).multiply(body.bindMatrix).invert().multiply(line.skeleton.boneInverses[0]).multiply(line.bindMatrix);
+    const wide = (WIDER / (unit * over.getMaxScaleOnAxis())).toFixed(6);
+    seam.onBeforeCompile = (shader) => { shader.vertexShader = shader.vertexShader.replace("#include <morphtarget_vertex>", `#include <morphtarget_vertex>
+  #ifdef USE_MORPHTARGETS
+    transformed += normalize( objectNormal ) * ${wide} * morphTargetInfluences[ 0 ]; // only while the eye is closed
+  #endif`); };
+    seam.customProgramCacheKey = () => `snow360-seam-${wide}`;
+  }
+  return seams.get(material);
 }
 
 /** Which of `count` layers to draw when `wanted` are enough: spread evenly, the outermost one always among them. */

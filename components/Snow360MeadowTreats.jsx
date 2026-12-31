@@ -294,7 +294,8 @@ function Cakes({ friend, character, draws, matte }) {
 /** Everything there is to eat and drink. `day` tells how much it glows. */
 export default function Snow360MeadowTreats({ friend, character, draws, day }) {
   const snow = useSnowMaterial(1.6);
-  const [matte, sweet, crust] = useMemo(() => [lookThrough(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 })), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), new THREE.MeshStandardMaterial({ map: waffle(false), bumpMap: waffle(true), bumpScale: 1.6, roughness: 0.8 })], []);
-  useEffect(() => disposeAll([matte, sweet, crust]), [matte, sweet, crust]);
-  return <><Cafe snow={snow} crust={crust} matte={matte} draws={draws} day={day} /><Table matte={matte} sweet={sweet} /><Picnic matte={sweet} /><Cakes friend={friend} character={character} draws={draws} matte={sweet} /></>;
+  // One that stands in many places needs a drawing program of its own: with a material of its own too, nothing has to change back and forth in every picture.
+  const [matte, sweet, cake, crust] = useMemo(() => [lookThrough(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 })), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), new THREE.MeshStandardMaterial({ map: waffle(false), bumpMap: waffle(true), bumpScale: 1.6, roughness: 0.8 })], []);
+  useEffect(() => disposeAll([matte, sweet, cake, crust]), [matte, sweet, cake, crust]);
+  return <><Cafe snow={snow} crust={crust} matte={matte} draws={draws} day={day} /><Table matte={matte} sweet={sweet} /><Picnic matte={sweet} /><Cakes friend={friend} character={character} draws={draws} matte={cake} /></>;
 }

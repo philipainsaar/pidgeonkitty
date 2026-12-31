@@ -285,13 +285,16 @@ function CreamHedge({ snow }) {
 /** A gift with a ribbon and a bow; its middle is the middle of this group. */
 export function Gift({ thing, ...props }) {
   const size = thing.size, high = size * 0.82, [paper, ribbon] = thing.look;
-  const [box, band, loop] = useMemo(() => [new RoundedBoxGeometry(size, high, size, 4, 0.045), new RoundedBoxGeometry(size + 0.012, high + 0.012, size * 0.2, 3, 0.02), new THREE.TorusGeometry(size * 0.15, size * 0.05, 10, 20).scale(1.25, 0.8, 1)], [size, high]);
+  const [box, bow] = useMemo(() => {
+    const band = () => new RoundedBoxGeometry(size + 0.012, high + 0.012, size * 0.2, 3, 0.02), at = new THREE.Object3D(); // ribbon and bow in one
+    const loops = [-1, 1].map((side) => { at.position.set(side * size * 0.17, high / 2 + size * 0.1, 0); at.rotation.set(0.25, side * 0.5, side * 0.45); at.updateMatrix(); return new THREE.TorusGeometry(size * 0.15, size * 0.05, 10, 20).scale(1.25, 0.8, 1).applyMatrix4(at.matrix).toNonIndexed(); });
+    const parts = [band(), band().rotateY(Math.PI / 2), ...loops, new THREE.SphereGeometry(size * 0.09, 14, 10).translate(0, high / 2 + size * 0.06, 0).toNonIndexed()]; for (const part of parts) part.clearGroups();
+    return [new RoundedBoxGeometry(size, high, size, 4, 0.045), mergeGeometries(parts)];
+  }, [size, high]);
   const [wrapping, silk] = useMemo(() => [new THREE.MeshStandardMaterial({ color: paper, roughness: 0.6 }), new THREE.MeshStandardMaterial({ color: ribbon, roughness: 0.4 })], [paper, ribbon]);
   return <group {...props}>
     <mesh geometry={box} material={wrapping} castShadow receiveShadow />
-    <mesh geometry={band} material={silk} /><mesh geometry={band} material={silk} rotation={[0, Math.PI / 2, 0]} />
-    {[-1, 1].map((side) => <mesh key={side} geometry={loop} material={silk} position={[side * size * 0.17, high / 2 + size * 0.1, 0]} rotation={[0.25, side * 0.5, side * 0.45]} castShadow />)}
-    <mesh material={silk} position={[0, high / 2 + size * 0.06, 0]}><sphereGeometry args={[size * 0.09, 14, 10]} /></mesh>
+    <mesh geometry={bow} material={silk} castShadow />
   </group>;
 }
 

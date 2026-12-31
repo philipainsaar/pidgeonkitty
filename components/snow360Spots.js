@@ -6,6 +6,7 @@ import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mes
  *   shape    how strong it is, in GLSL: `float d` is 0 in the middle and 1 at the edge
  *   fragment, uniforms   a whole picture of its own instead (snow360Prints.js). With `turned` it also gets the spot's `kind` with `cut` [x, z] (vKind), its place in
  *            the world (vPlace), how the ground leans (vSlope) and vTurn: cosine and sine of its turn, -1 for a mirrored one, its size
+ * While there is none of them the mesh is not visible, and costs nothing; only the first picture always has it, so that everything is ready when the first one comes.
  */
 export function createSpots(count, { flat = true, colour = "#ffffff", shape = "1.0 - smoothstep(0.3, 1.0, d)", renderOrder = 1, turned = false, uniforms = {}, fragment = null } = {}) {
   const geometry = new InstancedBufferGeometry();
@@ -39,22 +40,25 @@ export function createSpots(count, { flat = true, colour = "#ffffff", shape = "1
   const mesh = new Mesh(geometry, material); mesh.frustumCulled = false; mesh.renderOrder = renderOrder;
   const alive = Array.from({ length: count }, () => null);
   mesh.userData.alive = alive;
-  let next = 0;
+  let next = 0, some = false, drawn = false; mesh.onAfterRender = () => { drawn = true; };
   /** `change(spot, age from 0 to 1)` may move it; `strong` is how strong it is at that age. */
-  mesh.userData.add = (spot) => { alive[next] = { age: 0, life: 1, wide: 0.1, long: null, turn: 0, strong: (u) => 1 - u, ...spot }; next = (next + 1) % count; };
+  mesh.userData.add = (spot) => { some = true; alive[next] = { age: 0, life: 1, wide: 0.1, long: null, turn: 0, strong: (u) => 1 - u, ...spot }; next = (next + 1) % count; };
   mesh.userData.update = (dt) => {
+    mesh.visible = some || !drawn; if (!some) return;
+    let last = 0; some = false;
     for (let i = 0; i < count; i++) {
       const spot = alive[i];
       if (!spot) continue;
       spot.age += dt;
-      const u = Math.min(1, spot.age / spot.life);
+      const u = Math.min(1, spot.age / spot.life); last = i; some = true;
       spot.change?.(spot, u, dt);
       place.setXYZ(i, spot.x, spot.y, spot.z); look.setXYZW(i, spot.wide, spot.long ?? spot.wide, spot.turn, u < 1 ? spot.strong(u) : 0);
-      if (kind) kind.setXYZ(i, spot.kind ?? 0, ...(spot.cut ?? [99, 99]));
-      if (spot.slope) slope.setXY(i, ...spot.slope); else slope.setXY(i, 0, 0);
+      if (kind) kind.setXYZ(i, spot.kind ?? 0, spot.cut?.[0] ?? 99, spot.cut?.[1] ?? 99);
+      slope.setXY(i, spot.slope?.[0] ?? 0, spot.slope?.[1] ?? 0);
       if (u >= 1) alive[i] = null;
     }
-    place.needsUpdate = look.needsUpdate = slope.needsUpdate = true; if (kind) kind.needsUpdate = true;
+    // Only those up to the last one are sent to the graphics card, and drawn.
+    geometry.instanceCount = last + 1; for (const one of [place, look, flat && slope, kind]) if (one) { one.clearUpdateRanges(); one.addUpdateRange(0, (last + 1) * one.itemSize); one.needsUpdate = true; }
   };
   mesh.userData.dispose = () => { geometry.dispose(); material.dispose(); };
   return mesh;
