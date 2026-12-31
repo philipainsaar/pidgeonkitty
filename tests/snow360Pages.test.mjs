@@ -20,7 +20,7 @@ test("old addresses still lead somewhere", () => {
 
 test("there and back again: the same words on both sides", () => {
   const meadow = read("components/Snow360Meadow.jsx"), [, slope, back] = /SLOPE = "([^"]+)", FROM_SLOPE = "([^"]+)"/.exec(meadow);
-  assert.ok(fs.existsSync(path.join(root, "app", slope, "page.jsx"))); assert.match(meadow, /location\.assign\(SLOPE\)/); assert.match(meadow, /href=\{SLOPE\}/);
+  assert.ok(fs.existsSync(path.join(root, "app", slope, "page.jsx"))); assert.match(meadow, /location\.assign\(SLOPE\)/); assert.match(meadow, /slope=\{SLOPE\} onSlope=\{keeps\}/);
   assert.ok(read("components/Snow64Welcome.jsx").includes(`href="/${back}"`)); assert.ok(read("components/SnowboardGame.jsx").includes(`window.location.assign("/${back}")`));
   for (const file of ["components/Snow360Meadow.jsx", "components/Snow360StartupLoader.jsx"]) assert.match(read(file), /<Snow360LoadingScreen /); // the same loading screen, so that it looks like one way
 });
