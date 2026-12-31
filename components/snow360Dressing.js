@@ -16,11 +16,25 @@ import { createFurShells } from "./snow360GarmentFur.js";
 import { createSway, createSwayBones, isSwayBone } from "./snow360HairSway.js";
 import { paintItem } from "./snow360Colours.js";
 import { withMetalShine } from "./snow360MetalShine.js";
+import { withClothRelief } from "./snow360ClothRelief.js";
+import { withFoil } from "./snow360Foil.js";
+import { withGel } from "./snow360Gel.js";
+import { knowArms, withReachingSleeves } from "./snow360ReachingSleeves.js";
+import { withGlitter } from "./snow360Glitter.js";
+import { withNeon } from "./snow360Neon.js";
+import { createPlushLayers, withPlushCoat } from "./snow360PlushCoat.js";
+import { furOf } from "./snow360PlushFurs.js";
+import { addStalkBones } from "./snow360Antennae.js";
+import { addEarBones, earsOf } from "./snow360Ears.js";
+import { readyForSnow, withSnowFold } from "./snow360SnowFold.js";
+import { armLean, hasHeadShape, onHeadShape } from "./snow360HeadShape.js";
 import { createSnow360Moves, movesInfo } from "./snow360Moves.js";
 import { readIdleArms, setArmEase } from "./snow360PoseLayers.js";
 import { poseShape } from "./snow360PoseShapes.js";
 import { isPieceFile } from "./snow360FriendFiles.js";
 import { WARDROBE_MORPH_NAMES, wardrobeFitIds } from "./snow360WardrobeCatalog.js";
+import { topLies } from "./snow360WearOrder.js";
+import { isGoggles } from "./snow360Goggles.js";
 import { outlineOf } from "./snow360StudioFrame.js";
 
 const KEEP_OUTFITS = 6;
@@ -30,6 +44,7 @@ const origins = new WeakMap(); // character copy -> { base, info, copies, bones,
 const outfits = new Map(); // key -> { first, final, done, users }
 const described = new WeakMap(); // source mesh -> Map(shapes -> plain arrays)
 const inside = new WeakMap(); // source material -> the same, drawn from both sides
+const clear = new WeakMap(); // material of a lens -> the same, seen through
 
 const isBody = (name) => name.startsWith("QuadMesh");
 const solid = (material) => !material.transparent && !(material.alphaTest > 0);
@@ -49,18 +64,22 @@ function bothOrder(source, copy, visit) {
   source.children.forEach((child, i) => bothOrder(child, copy.children[i], visit));
 }
 
-/** A copy of a loaded character GLB. With `moves` (the loaded moves file) it can be dressed by this module. */
-export function cloneSnow360Character(base, moves) {
+/** A copy of a loaded character GLB. With `moves` (the loaded moves file) it can be dressed by this module; `friend` = its id, for soft ears. */
+export function cloneSnow360Character(base, moves, friend) {
   const character = cloneSkinned(base.scene);
   rememberRestPose(character);
   if (!moves) return character;
   const copies = new Map();
   const bones = new Map();
   bothOrder(base.scene, character, (source, copy) => {
-    if (source.isSkinnedMesh) copies.set(source, copy);
+    if (source.isSkinnedMesh) {
+      copies.set(source, copy);
+      copy.frustumCulled = false; // three measures where it is once, but moves carry a friend away from there (its eyes went missing)
+    }
     if (copy.isBone) bones.set(copy.name, copy);
   });
-  const info = movesInfo(moves);
+  const info = addEarBones(friend, bones, addStalkBones(friend, bones, movesInfo(moves)));
+  character.userData.snow360Friend = friend;
   const idle = readIdleArms(createSnow360Moves(base, moves), bones, info.bind);
   origins.set(character, { base, info, copies, bones, idle, own: new Map() });
   return character;
@@ -120,20 +139,20 @@ function toRestSpace({ skeleton }, bind) {
   return new Matrix4().fromArray(bind[skeleton.bones[known].name]).multiply(skeleton.boneInverses[known]);
 }
 
-/** One mesh, as plain arrays for snow360OutfitFit.js. The last two looks of a mesh are kept. */
-function describe(mesh, shapes, bind) {
+/** One mesh, as plain arrays for snow360OutfitFit.js. The last two looks of a mesh are kept. `turning`: its surface may turn too. */
+function describe(mesh, shapes, bind, turning) {
   const known = described.get(mesh) || described.set(mesh, new Map()).get(mesh);
-  const key = shapes.join();
-  const part = known.get(key) || readMesh(mesh, shapes, bind);
+  const key = `${turning} ${shapes.join()}`;
+  const part = known.get(key) || readMesh(mesh, shapes, bind, turning);
   known.delete(key);
   known.set(key, part);
   if (known.size > 2) known.delete(known.keys().next().value);
   return part;
 }
 
-function readMesh(mesh, shapes, bind) {
+function readMesh(mesh, shapes, bind, turning) {
   const { geometry, skeleton } = mesh;
-  const { position: at, skinIndex: joints, skinWeight: weights } = geometry.attributes;
+  const { position: at, normal: way, skinIndex: joints, skinWeight: weights } = geometry.attributes;
   const toRest = toRestSpace(mesh, bind);
   const position = new Float32Array(3 * at.count);
   const skinIndex = new Uint16Array(4 * at.count);
@@ -151,10 +170,11 @@ function readMesh(mesh, shapes, bind) {
     }
   }
   return {
-    position, skinIndex, skinWeight, solid: solid(mesh.material),
+    position, skinIndex, skinWeight, solid: solid(mesh.material), clear: !!mesh.material.userData?.foil?.clear, band: mesh.material.userData?.band, flat: !!mesh.material.userData?.patch, fur: furOf(mesh.material)?.length,
     index: geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: at.count }, (_, i) => i),
     names: skeleton.bones.map((bone) => bone.name),
     toLocal: new Matrix3().setFromMatrix4(toRest.invert()).elements,
+    normal: turning && way ? Float32Array.from({ length: 3 * way.count }, (_, i) => way.getComponent(Math.floor(i / 3), i % 3)) : undefined,
   };
 }
 
@@ -218,27 +238,37 @@ function strictest(settings) {
 async function computeOutfit(origin, request, onPlain) {
   const { info } = origin;
   const { body, plain, clothes, shapes, settings, held } = planOutfit(origin, request);
-  const part = (mesh) => describe(mesh, shapes.get(mesh), info.bind);
+  const head = hasHeadShape(request.characterId) ? request.characterId : null;
+  const goggles = request.resolved.goggles?.eyes || request.resolved.goggles?.round ? request.resolved.goggles : null;
+  const part = (mesh) => describe(mesh, shapes.get(mesh), info.bind, false);
+  const garmentPart = (mesh) => ({ ...describe(mesh, shapes.get(mesh), info.bind, !!head), spiky: /Spikes$/.test(mesh.material.name) }); // spikes of hair: goggles do not go round them
   const shapeKey = (meshes) => meshes.map((mesh) => shapes.get(mesh).join()).join(";");
+  const beside = goggles?.round ? clothes.map(({ id, nodes }) => `${id} ${shapeKey(nodes.flat())}`).join(" ") : "";
   const job = {
     bones: info.bones,
     body: { key: `${request.characterId} ${shapeKey(body)}`, parts: body.map(part) },
     garments: clothes.map(({ id, nodes }) => ({
-      key: `${id} ${shapeKey(nodes.flat())}`, slot: id.split("__")[0], fit: settings(id), nodes: nodes.map((meshes) => meshes.map(part)),
+      ...(request.resolved.overBoots && id.startsWith("bottom__") && { overBoots: request.resolved.overBoots }),
+      ...(goggles && isGoggles(id.split("__")[1]) ? { goggles: { ...goggles, id: id.split("__")[1] }, key: `${id} ${shapeKey(nodes.flat())} ${goggles.eyes} ${beside}` } : { key: `${id} ${shapeKey(nodes.flat())}` }), slot: id.split("__")[0], fit: settings(id), nodes: nodes.map((meshes) => meshes.map(garmentPart)),
     })),
     plain: plain.map(part),
+    head,
+    ears: info.bind.Ear_L ? request.characterId : null,
+    lies: topLies(request.outfit),
   };
-  const outline = outlineOf([job.body.parts, job.plain, job.garments.map(({ nodes }) => nodes)].flat(3).map((one) => one.position), request.resolved.lift || 0);
+  const clothing = outlineOf(job.garments.map(({ nodes }) => nodes).flat(3).map((one) => one.position)).flat();
+  const outline = outlineOf([...job.body.parts, ...job.plain].map((one) => one.position).concat([onHeadShape(head, clothing)]), request.resolved.lift || 0);
   const both = strictest(clothes.map(({ id }) => settings(id)));
   const holding = Object.assign({}, ...held.map((one) => one?.h || {}));
-  const calm = Object.keys(both).length || Object.keys(holding).length ? { both, holding } : null;
+  const lean = armLean(request.characterId);
+  const calm = Object.keys(both).length || Object.keys(holding).length || lean ? { both, holding, lean } : null;
   const dress = (result) => {
-    const pieces = new Map(); // source mesh -> { skinIndex, skinWeight, shift, index, shapes, inward }
+    const pieces = new Map(); // source mesh -> { skinIndex, skinWeight, shift, index, normal, shapes, inward }
     const add = (mesh, fitted, fit) => pieces.set(mesh, { ...fitted, shapes: shapes.get(mesh), inward: !!fit?.b });
     body.forEach((mesh, i) => add(mesh, result.body[i]));
     plain.forEach((mesh, i) => add(mesh, result.plain[i]));
     clothes.forEach(({ id, nodes }, g) => nodes.forEach((meshes, n) => meshes.forEach((mesh, i) => add(mesh, result.garments[g][n][i], settings(id)))));
-    return { pieces, calm, outline };
+    return { pieces, calm, outline, antennae: result.antennae || null, eyes: !!goggles?.eyes };
   };
   return dress(await runFit(job, (result) => onPlain(dress(result))).catch(async (error) => {
     console.error("SNOW360: this outfit could not be fitted, it is worn without the fit:", error);
@@ -264,7 +294,7 @@ function sweep() {
 export function fitSnow360Outfit(character, request) {
   const origin = origins.get(character);
   const { characterId, resolved } = request;
-  const key = JSON.stringify([characterId, origin.base.scene.uuid, request.garments.map(({ scene }) => scene.uuid), resolved.helds, resolved.morphs, resolved.garmentMorphs]);
+  const key = JSON.stringify([characterId, origin.base.scene.uuid, request.garments.map(({ scene }) => scene.uuid), resolved.helds, resolved.morphs, resolved.garmentMorphs, topLies(request.outfit), resolved.goggles, resolved.overBoots]);
   let entry = outfits.get(key);
   if (!entry) {
     entry = { users: 0, done: false, first: null, final: null };
@@ -299,7 +329,7 @@ function ownGeometry(origin, source, piece) {
     const { count } = attributes.position;
     geometry.setAttribute("skinIndex", new BufferAttribute(new Uint16Array(4 * count), 4));
     geometry.setAttribute("skinWeight", new BufferAttribute(new Float32Array(4 * count), 4));
-    own = { geometry, position: null, index: null, piece: null };
+    own = { geometry, position: null, normal: null, pressed: null, index: null, piece: null };
   }
   origin.own.delete(source); // most recently used last
   origin.own.set(source, own);
@@ -322,6 +352,18 @@ function ownGeometry(origin, source, piece) {
     own.position.needsUpdate = true;
   }
   geometry.setAttribute("position", piece.shift ? own.position : attributes.position);
+  if (piece.normal) {
+    own.normal ??= new BufferAttribute(new Float32Array(3 * attributes.position.count), 3);
+    own.normal.array.set(piece.normal);
+    own.normal.needsUpdate = true;
+  }
+  if (attributes.normal) geometry.setAttribute("normal", piece.normal ? own.normal : attributes.normal);
+  if (piece.pressed || own.pressed) { // clothes press the fur flat (snow360PlushCoat.js)
+    if (!own.pressed) geometry.setAttribute("plushPressed", own.pressed = new BufferAttribute(new Float32Array(attributes.position.count), 1));
+    if (piece.pressed) own.pressed.array.set(piece.pressed);
+    else own.pressed.array.fill(0);
+    own.pressed.needsUpdate = true;
+  }
   if (piece.index) {
     own.index ??= new BufferAttribute(new Uint32Array(index?.count ?? attributes.position.count), 1);
     own.index.array.set(piece.index);
@@ -329,6 +371,7 @@ function ownGeometry(origin, source, piece) {
   }
   geometry.setIndex(piece.index ? own.index : index);
   geometry.setDrawRange(0, piece.index ? piece.index.length : Infinity);
+  geometry.userData.snow360Clap = piece.clap ? { always: piece.index.length, clapping: piece.clap } : null; // see drawArms() in snow360SnowFold.js
   return geometry;
 }
 
@@ -358,7 +401,7 @@ function wholeSkeleton(source, { info, bones }, swaying) {
 }
 
 function facing(source, inward) {
-  const material = withMetalShine(source);
+  const material = withSnowFold(withPlushCoat(withReachingSleeves(withNeon(withGel(withFoil(withGlitter(withClothRelief(withMetalShine(source)))))))));
   if (!inward) return material;
   if (!inside.has(material)) {
     const copy = material.clone();
@@ -368,6 +411,19 @@ function facing(source, inward) {
     inside.set(material, copy);
   }
   return inside.get(material);
+}
+
+/** The glass of goggles in front of the eyes: the eyes can be seen through it. */
+function seenThrough(material) {
+  if (!/_Lens$/.test(material.name)) return material;
+  if (!clear.has(material)) {
+    const copy = material.clone();
+    copy.transparent = true;
+    copy.opacity = 0.36;
+    copy.depthWrite = false;
+    clear.set(material, copy);
+  }
+  return clear.get(material);
 }
 
 /**
@@ -390,7 +446,13 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     if (!copy.userData.wholeSkeleton) {
       copy.userData.wholeSkeleton = true;
       copy.bind(wholeSkeleton(source, origin), copy.bindMatrix);
+      const hairs = createPlushLayers(copy);
+      if (hairs.length) {
+        copy.add(...hairs);
+        (character.userData.snow360Plush ??= []).push(...hairs); // showPlushLayers draws as many as can be seen
+      }
     }
+    for (const hairs of copy.children) if (hairs.userData.furShell) hairs.geometry = copy.geometry;
   }
 
   const rig = character.getObjectByName(RIG) || character;
@@ -414,8 +476,8 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
       const skinned = source.clone(false);
       from.clone().multiply(source.matrixWorld).decompose(skinned.position, skinned.quaternion, skinned.scale);
       skinned.geometry = ownGeometry(origin, source, piece);
-      skinned.material = facing(source.material, inward);
-      skinned.renderOrder = SHEER_LAYER_ORDER[source.material.name] ?? source.renderOrder;
+      skinned.material = facing(dressed.eyes && isGoggles(item) ? seenThrough(source.material) : source.material, inward);
+      skinned.renderOrder = SHEER_LAYER_ORDER[source.material.name] ?? source.material.userData?.gel?.order ?? source.renderOrder;
       if (skinned.morphTargetInfluences) {
         // Like the body's own shapes in snow360Moves.js: those made for the old weights keep their standing share.
         skinned.morphTargetInfluences = shapes.slice();
@@ -423,11 +485,13 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
       }
       const skeleton = wholeSkeleton(source, origin, swaying?.bones);
       skeletons.push(skeleton);
+      knowArms(skeleton);
       skinned.bindMode = source.bindMode;
       skinned.bind(skeleton, source.bindMatrix.clone());
       skinned.frustumCulled = false;
       skinned.castShadow = false;
       skinned.receiveShadow = false;
+      skinned.userData.snow360Worn = true; // long hair stays outside of what is worn on the back
       group.add(skinned);
       if (isPieceFile(url)) pieces.push(skinned);
       for (const shell of createFurShells(skinned, skeleton)) group.add(shell);
@@ -440,7 +504,9 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     rig.add(group);
     groups.push(group);
   }
+  readyForSnow(character);
   character.userData.snow360Pieces = pieces; // the game measures them when the friend lies in the snow
+  character.userData.snow360Antennae = dressed.antennae; // { free, outs }, each [left, right]: see createSnowPlay()
   character.userData.snow360Outline = dressed.outline; // the Style Studio camera fits it in
   tidyGarments(origin, dressed.pieces);
   setArmEase(character, dressed.calm && { ...dressed.calm, idle: origin.idle });

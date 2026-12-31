@@ -94,6 +94,23 @@ test("run-speed changes take effect without restarting the clip", () => {
   animator.dispose();
 });
 
+test("a move that goes round can play backwards, one that plays once waits", () => {
+  const { character, animator } = setup([clip("Climb", 0, 10), clip("Up", 0, 10)]);
+  animator.setPose("Climb", "wall", { fadeSeconds: 0 });
+  animator.update(0.5);
+  animator.setSpeed("Climb", -1);
+  animator.update(0.2);
+  close(character.position.x, 3);
+  animator.update(0.4);
+  close(character.position.x, 9, "goes round past its beginning");
+  animator.setPose("Up", "over", { oneShot: true, fadeSeconds: 0 });
+  animator.update(0.3);
+  animator.setSpeed("Up", -1);
+  animator.update(0.2);
+  close(character.position.x, 3);
+  animator.dispose();
+});
+
 test("reset clears run identity and disposals leave no action changing the character", () => {
   const { character, animator } = setup();
   animator.setPose("A", "ready");

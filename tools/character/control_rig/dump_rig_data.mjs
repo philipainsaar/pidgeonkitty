@@ -25,7 +25,7 @@ function dumpMesh(G, A, node, wanted, file) {
     for (let i = 0; i < n; i++) { v.set(p[3 * i], p[3 * i + 1], p[3 * i + 2]).applyMatrix4(D); P.push(v.x, v.y, v.z); v0.set(p0[3 * i], p0[3 * i + 1], p0[3 * i + 2]).applyMatrix4(D);
       const old = []; for (let c = 0; c < 4; c++) if (w[4 * i + c] > 0) old.push([raw[j[4 * i + c]], w[4 * i + c]]);
       for (const [arr, list] of [[Wo, old], [Wn, reweight(v0.x, v0.y, old, v0.z)]]) for (let c = 0; c < 4; c++) { arr.push(list[c] ? bones.indexOf(real[list[c][0]] || list[c][0]) : 0, list[c]?.[1] || 0); } }
-    const mt = G.materials?.[q.material] || {}; prims.push({ start: I.length, count: idx.length, first: base, verts: n, material: mt.name || "", opaque: (mt.alphaMode || "OPAQUE") === "OPAQUE", both: !!mt.doubleSided });
+    const mt = G.materials?.[q.material] || {}; prims.push({ start: I.length, count: idx.length, first: base, verts: n, material: mt.name || "", opaque: (mt.alphaMode || "OPAQUE") === "OPAQUE", ...(mt.extras?.foil?.clear ? { clear: true } : {}), ...(mt.extras?.band ? { band: mt.extras.band } : {}), ...(mt.extras?.patch ? { flat: true } : {}), both: !!mt.doubleSided });
     for (const k of idx) I.push(k + base); base += n;
   }
   const buf = Buffer.concat([new Float32Array(P), new Float32Array(Wo), new Float32Array(Wn), new Uint32Array(I)].map(a => Buffer.from(a.buffer)));

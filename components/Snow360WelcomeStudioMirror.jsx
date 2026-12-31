@@ -20,6 +20,7 @@ export default function Snow360WelcomeStudioMirror({ active, enabled = true, mob
       magFilter: THREE.LinearFilter,
       depthBuffer: true,
       stencilBuffer: false,
+      samples: mobile ? 0 : 4, // smooth edges; the plush fur needs them for its fine hairs
     });
     rt.texture.colorSpace = THREE.SRGBColorSpace;
     return rt;

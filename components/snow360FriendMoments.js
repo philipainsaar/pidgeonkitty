@@ -7,17 +7,28 @@
  *   little      small moves for in between, `every` so many seconds
  *   yawnAfter   seconds without wake() until the friend gets sleepy
  */
+import { SNOW_MOVES } from "./snow360SnowFold.js";
+
 const FADE = 0.3;
+const HARD = new Set([ // headgear that would break rather than be squashed
+  "space-helmet", "cherry-helmet", "aqua-velocity-helmet", "titan-helmet", "surf-wave-helmet", "surf-jelly-helmet", "surf-sunset-helmet", "festive-demon-horns", "demonette-princess-horns",
+]);
+
+/** Would a friend do this move by itself in these clothes? Clapping and tumbling need both paws, and nobody stands on a hard helmet. */
+export function likesMove(move, outfit) {
+  if (move === "Clap_Hands") return !outfit?.held;
+  return !SNOW_MOVES.has(move) || !(outfit?.held || Object.values(outfit || {}).some((item) => HARD.has(item)));
+}
 
 export const WELCOME_MOMENTS = Object.freeze({
   opening: ["Wave_Hello", "Wave_Hello"],
-  little: ["Look_Around", "Wave_Hello", "Giggle", "HeadTilt_Curious", "Wave_Hello", "Shy_Wiggle", "Antenna_Wiggle"],
-  every: 5, yawnAfter: 40,
+  little: ["Clap_Hands", "Headstand", "Look_Around", "Roll_Over", "Wave_Hello", "Giggle", "HeadTilt_Curious", "Wave_Hello", "Shy_Wiggle", "Antenna_Wiggle"],
+  every: 5, yawnAfter: 50,
 });
 export const STUDIO_MOMENTS = Object.freeze({ opening: [], little: [], every: 5, yawnAfter: 40 });
 export const GREAT_RUN_MOMENTS = Object.freeze({
-  opening: ["Victory_Cheer", "Victory_Cheer", "Happy_Jump"],
-  little: ["Victory_Cheer", "Giggle", "Happy_Twirl", "Big_Hug"],
+  opening: ["Victory_Cheer", "Clap_Hands", "Happy_Jump"],
+  little: ["Victory_Cheer", "Clap_Hands", "Giggle", "Happy_Twirl", "Big_Hug"],
   every: 3, yawnAfter: 45,
 });
 export const RUN_OVER_MOMENTS = Object.freeze({

@@ -54,6 +54,22 @@ test("a still character keeps the modelled hair shape", () => {
   assert.ok(tipAt().distanceTo(rest) < 1e-3);
 });
 
+test("a breeze keeps the hair moving a little while the character stands still", () => {
+  const { character, made, tipAt, rest } = setup(), windy = createSway(character, made, { breeze: 2 });
+  let least = Infinity, most = 0, before = null, fastest = 0;
+  run(windy, 1);
+  for (let i = 0; i < 600; i++) {
+    windy.update(1 / 60);
+    const tip = tipAt(), away = tip.distanceTo(rest);
+    least = Math.min(least, away);
+    most = Math.max(most, away);
+    if (before) fastest = Math.max(fastest, tip.distanceTo(before) * 60);
+    before = tip.clone();
+  }
+  assert.ok(most > 0.02 && most < 0.12, `sways ${most}`);
+  assert.ok(most - least > 0.015 && fastest < 0.2, "gently, and never still for long");
+});
+
 test("the tail lags behind a head move, then settles without stretching", () => {
   const { head, made, sway, tipAt, rest } = setup();
   run(sway, 0.5);
@@ -145,4 +161,102 @@ test("cloth with the tail through it moves along with the tail", () => {
   bone.position.x += 0.08;
   run(sway, 1);
   assert.ok(Math.abs(tipAt().x - rest.x - 0.08) < 0.02, `${tipAt().x - rest.x}`);
+});
+
+/** A character with two legs (tubes on a thigh bone each), and a skirt: eight chains around the hips, wider towards the hem. */
+function setupSkirt(settings = { legs: 0.02, stiffness: 120, tipSoftness: 0.7, damping: 9, gravity: 3, maxAngle: 0.7 }) {
+  const skeletonOf = () => {
+    const root = new THREE.Group();
+    const add = (name, parent, x, y, z) => {
+      const bone = new THREE.Bone();
+      bone.name = name;
+      parent.add(bone);
+      bone.updateMatrixWorld(true);
+      bone.position.copy(parent.worldToLocal(new THREE.Vector3(x, y, z)));
+      bone.updateMatrixWorld(true);
+      return bone;
+    };
+    const hips = add("Bone_001", root, 0, 0.5, 0);
+    const legs = [["Bone_004", "Bone_003", "Bone_002"], ["Bone_007", "Bone_006", "Bone_005"]].map((names, side) => {
+      let parent = hips;
+      return names.map((name, i) => (parent = add(name, parent, side ? 0.13 : -0.13, 0.45 - 0.18 * i, 0)));
+    });
+    return { root, hips, legs, add, bones: [hips, ...legs.flat()] };
+  };
+  const garment = skeletonOf();
+  const chains = Array.from({ length: 8 }, (_, c) => {
+    const [x, z] = [Math.sin((c / 8) * 2 * Math.PI), Math.cos((c / 8) * 2 * Math.PI)]; // chain 0 hangs in front
+    let parent = garment.hips;
+    return [0, 1, 2, 3].map((i) => (parent = garment.add(`Sway_Skirt${c}_${i}`, parent, x * (0.24 + 0.02 * i), 0.44 - 0.08 * i, z * (0.24 + 0.02 * i))));
+  });
+  for (const [root] of chains) root.userData.snow360Sway = JSON.stringify(settings);
+  const { root: character, legs, bones } = skeletonOf();
+  const tubes = legs.map(([thigh], side) => {
+    const tube = new THREE.CylinderGeometry(0.08, 0.08, 0.4, 28, 24).translate(side ? 0.13 : -0.13, 0.25, 0);
+    const count = tube.attributes.position.count;
+    tube.setAttribute("skinIndex", new THREE.BufferAttribute(Uint16Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : bones.indexOf(thigh))), 4));
+    tube.setAttribute("skinWeight", new THREE.BufferAttribute(Float32Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 1)), 4));
+    const leg = new THREE.SkinnedMesh(tube);
+    character.add(leg);
+    leg.bind(new THREE.Skeleton(bones), new THREE.Matrix4());
+    return leg;
+  });
+  const made = createSwayBones([new THREE.Skeleton([...garment.bones, ...chains.flat()])], new Map(bones.map((bone) => [bone.name, bone])));
+  const sway = createSway(character, made);
+  sway.attach();
+  const joints = () => {
+    character.updateMatrixWorld(true);
+    return chains.map((chain) => chain.map(({ name }) => made.bones.get(name).getWorldPosition(new THREE.Vector3())));
+  };
+  /** How far the legs stick out through the skirt, at most (metres). */
+  const through = () => {
+    const ring = joints();
+    let most = 0;
+    for (const leg of tubes) for (let i = 0; i < leg.geometry.attributes.position.count; i++) {
+      const p = leg.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(leg.matrixWorld);
+      const cut = ring.map((line) => {
+        const at = line.findIndex((q, k) => k && q.y <= p.y);
+        return at < 1 || line[0].y < p.y ? null : line[at - 1].clone().lerp(line[at], (line[at - 1].y - p.y) / (line[at - 1].y - line[at].y));
+      });
+      cut.forEach((a, c) => {
+        const b = cut[(c + 1) % 8];
+        if (!a || !b) return; // above the skirt, or below its hem
+        const wide = Math.hypot(b.x - a.x, b.z - a.z);
+        const along = ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / wide;
+        if (along >= 0 && along <= wide && p.x * a.x + p.z * a.z > 0) most = Math.max(most, ((p.z - a.z) * (b.x - a.x) - (p.x - a.x) * (b.z - a.z)) / wide);
+      });
+    }
+    return most;
+  };
+  return { legs, sway, joints, through };
+}
+
+test("a skirt keeps its modelled shape while nothing touches it", () => {
+  const { sway, joints } = setupSkirt(), before = joints();
+  run(sway, 2);
+  joints().forEach((line, c) => line.forEach((p, i) => assert.ok(p.distanceTo(before[c][i]) < 1e-3, `chain ${c}, joint ${i}`)));
+});
+
+test("a lifted knee lifts the skirt instead of coming through it, and the skirt falls back afterwards", () => {
+  const lifted = (settings) => {
+    const rig = setupSkirt(settings), before = rig.joints();
+    run(rig.sway, 0.5);
+    let worst = 0;
+    for (let i = 1; i <= 30; i++) { // the left knee comes up to the front
+      rig.legs[1][0].rotation.x = (-0.9 * i) / 30;
+      rig.sway.update(1 / 60);
+      worst = Math.max(worst, rig.through());
+    }
+    run(rig.sway, 1);
+    return { ...rig, before, worst: Math.max(worst, rig.through()) };
+  };
+  assert.ok(lifted({ stiffness: 120 }).worst > 0.03, "without the setting the leg comes through");
+  const { legs, sway, joints, before, worst } = lifted();
+  assert.ok(worst < 0.012, `never comes through: ${worst}`);
+  const moved = joints().map((line, c) => line[3].distanceTo(before[c][3]));
+  assert.ok(moved[0] > 0.03 && moved[4] < 0.02, `in front the hem lifts, behind it stays: ${moved.map((far) => far.toFixed(3))}`);
+  for (const line of joints()) for (let i = 1; i < 4; i++) assert.ok(Math.abs(line[i].distanceTo(line[i - 1]) - before[0][i].distanceTo(before[0][i - 1])) < 1e-4, "nothing stretches");
+  legs[1][0].rotation.x = 0;
+  run(sway, 4);
+  joints().forEach((line, c) => assert.ok(line[3].distanceTo(before[c][3]) < 3e-3, `chain ${c}`));
 });

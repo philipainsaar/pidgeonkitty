@@ -174,7 +174,7 @@ const ITEMS = {
   "durian-leggings": { slot: "legs", async files(out, temp) {
     const knit = await cable(LIME, { wide: 0.24, size: 640, high: 0.01, bumpy: 512 }), skin = await huskSkin(await husk(), { foot: OLIVE, base: LIME, tip: BUTTER, end: PINK, thread: THREAD, across: 0.08 }), done = [];
     for (const friend of ["cat", "bear", "penguin"]) {
-      const { was, index } = legwear(openGlb(path.join(REPO, `public/models/strawberry-leggings-${friend}.glb`))), MID = V(0.23, 0, 0.245);
+      const { was, index } = legwear(openGlb(path.join(REPO, `art/character/control_rig/originals/new-cloth/strawberry-leggings-${friend}.glb`))), MID = V(0.23, 0, 0.245);
       // One pattern around each leg, meeting in the middle in front and behind like real tights.
       const pos = [], uv = [], ix = [], at = new Map(), R = 0.27, repeats = Math.round((TAU * R) / knit.wide);
       for (let i = 0; i < index.length; i += 3) { const t = index.slice(i, i + 3), m = t.reduce((a, k) => a + was[k].z, 0) >= 0 ? 1 : -1, a = t.map((k) => { const p = was[k], w = Math.atan2(p.z * m - MID.z, p.x - MID.x) + Math.PI / 2; return ((w % TAU) + TAU) % TAU; }), over = Math.max(...a) - Math.min(...a) > Math.PI; t.forEach((k, j) => { const p = was[k], w = over && a[j] < Math.PI ? a[j] + TAU : a[j], id = `${p.toArray().map((x) => Math.round(x * 2e4)).join()}|${m}|${w > TAU - 1e-6}`; if (!at.has(id)) { at.set(id, pos.length / 3); pos.push(p.x, p.y, p.z); uv.push((m * w * repeats) / TAU, -p.y / knit.tall); } ix.push(at.get(id)); }); }

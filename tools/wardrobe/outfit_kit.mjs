@@ -9,7 +9,7 @@ import sharp from "sharp"; // comes with Next.js
 import { MeshBVH } from "three-mesh-bvh";
 import { fromRepo, openGlb } from "../character/control_rig/glb.mjs";
 import { prepareItem } from "../character/control_rig/prepare.mjs";
-import { REPO, SCALE, THREE, V, around, bodyOf, cushion, fromRest, heartOutline, moved, puffs, sheet, smooth, starOutline, writeShapes } from "./soft_shapes.mjs";
+import { REPO, SCALE, THREE, V, around, bodyOf, cushion, fromRest, heartOutline, moved, puffs, sheet, smooth, starOutline, tube, writeShapes } from "./soft_shapes.mjs";
 
 const { MeshoptSimplifier } = await fromRepo("node_modules/meshoptimizer/meshopt_simplifier.js"); await MeshoptSimplifier.ready;
 
@@ -37,27 +37,163 @@ export function look(img, x, y) {
 // ---- real fabric: a seamless close-up, repeated over the cloth. Sharp up close and small as a file.
 const encode = (x) => { const c = clamp(x); return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055)); };
 /** Colours and heights (size x size, f(x, y) -> { rgb, high }) as the two pictures of a material. wide, tall: how large the picture is on the cloth. */
-async function pictures(size, wide, tall, f, { quality = 84, wrap = true, bumpy = size, bumpQuality = quality - 6 } = {}) {
+async function pictures(size, wide, tall, f, { quality = 84, wrap = true, bumpy = size, bumpQuality = quality - 6, full } = {}) {
   const colour = Buffer.alloc(3 * size * size), bumps = Buffer.alloc(3 * size * size), high = new Float32Array(size * size), at = (x, y) => high[(wrap ? (y + size) % size : clamp(y, 0, size - 1)) * size + (wrap ? (x + size) % size : clamp(x, 0, size - 1))];
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const o = y * size + x, c = f(x, y); for (let k = 0; k < 3; k++) colour[3 * o + k] = encode(c.rgb[k]); high[o] = c.high; }
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const a = -((at(x + 1, y) - at(x - 1, y)) / 2) * (size / wide), b = ((at(x, y + 1) - at(x, y - 1)) / 2) * (size / tall), l = Math.hypot(a, b, 1), o = 3 * (y * size + x); bumps[o] = Math.round(127.5 * (a / l + 1)); bumps[o + 1] = Math.round(127.5 * (b / l + 1)); bumps[o + 2] = Math.round(127.5 * (1 / l + 1)); }
   const webp = (data, q, to = size) => { const image = sharp(data, { raw: { width: size, height: size, channels: 3 } }); return (to < size ? image.resize(to, to) : image).webp({ effort: 6, quality: q, smartSubsample: true }).toBuffer(); };
-  return { map: await webp(colour, quality), normal: await webp(bumps, bumpQuality, bumpy), unit: wide, size };
+  const art = { map: await webp(colour, quality), normal: await webp(bumps, bumpQuality, bumpy), unit: wide, size };
+  if (full) { const { open, rough } = hollows(high, size, size, size / wide, full), orm = Buffer.alloc(3 * size * size); for (let i = 0; i < size * size; i++) orm[3 * i] = Math.round(255 * open[i]), orm[3 * i + 1] = Math.round(255 * rough[i]); art.orm = await webp(orm, full.quality ?? 62, Math.min(size, full.size ?? 512)); }
+  return art;
+}
+/** A soft copy of a repeating picture (a: w x h numbers), r: how many pixels to every side. round: it also repeats from top to bottom. */
+export function softened(a, w, h, r, round = true) {
+  r = Math.max(0, Math.round(r)); if (!r) return a;
+  for (let pass = 0; pass < 2; pass++) for (const across of [true, false]) {
+    const b = new Float32Array(w * h), n = across ? w : h, lines = across ? h : w, step = across ? 1 : w, next = across ? w : 1, turn = across || round, at = (o, i) => a[o + step * (turn ? ((i % n) + n) % n : clamp(i, 0, n - 1))];
+    for (let l = 0; l < lines; l++) { const o = l * next; let sum = 0; for (let d = -r; d <= r; d++) sum += at(o, d); for (let i = 0; i < n; i++) { b[o + step * i] = sum / (2 * r + 1); sum += at(o, i + r + 1) - at(o, i - r); } }
+    a = b;
+  }
+  return a;
+}
+/**
+ * What the heights of a cloth do to light: open (1 on top, darker down in the hollows) and rough (threads on top shine more than what lies deep; 0.75 is the middle).
+ * dense: pixels per unit. dark: how dark the hollows get. gloss: how much the shine differs.
+ */
+export function hollows(high, w, h, dense, { dark = 1, gloss = 0.5, round = true } = {}) {
+  const n = w * h, open = new Float32Array(n).fill(0), rough = new Float32Array(n);
+  for (const r of [2, 5, 12, 26]) { const s = softened(high, w, h, (r * w) / 1024, round), reach = (1.6 * r * w) / 1024 / dense; for (let i = 0; i < n; i++) open[i] += Math.max(0, s[i] - high[i]) / reach; }
+  const slow = softened(high, w, h, (30 * w) / 1024, round); let mean = 0; for (let i = 0; i < n; i++) mean += Math.abs(high[i] - slow[i]) / n;
+  for (let i = 0; i < n; i++) { open[i] = Math.exp(-1.5 * dark * open[i]); rough[i] = clamp(0.75 - 0.12 * gloss * clamp((high[i] - slow[i]) / (mean || 1), -2, 2), 0.3, 1); }
+  return { open, rough };
+}
+/**
+ * The larger heights in the photo of a cloth (the single threads come from `high` in fabric()): stitches and whole motifs, each as high as it is wide. Pastel colours do not count, only light and shade.
+ * puffy: how far everything that has another colour than the ground is lifted (embroidery on plain cloth). Returns heights in units.
+ */
+function raised(rgb, size, wide, { puffy = 0 } = {}) {
+  const n = size * size, k = size / 1024, one = 1024 / size / (1024 / wide) , V0 = new Float32Array(n), out = new Float32Array(n); for (let i = 0; i < n; i++) V0[i] = Math.max(rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]) ** 0.6;
+  const steps = [3, 7, 15, 30].map((r) => softened(V0, size, size, r * k)); [4, 8, 12].forEach((w, s) => { for (let i = 0; i < n; i++) out[i] += w * k * (steps[s][i] - steps[s + 1][i]); });
+  if (puffy) {
+    // the ground is the colour that covers most
+    const bins = new Map(), key = (i) => [0, 1, 2].map((c) => Math.round(12 * rgb[3 * i + c] ** 0.45)).join(); for (let i = 0; i < n; i += 7) bins.set(key(i), (bins.get(key(i)) || 0) + 1);
+    const ground = [...bins].sort((a, b) => b[1] - a[1])[0][0].split(",").map((x) => x / 12), mask = new Float32Array(n); for (let i = 0; i < n; i++) { const c = [0, 1, 2].map((q) => rgb[3 * i + q] ** 0.45), grey = (x) => { const m = Math.max(...x); return x.map((v) => v / (m || 1)); }, a = grey(c), b = grey(ground); mask[i] = smooth(0.1, 0.22, Math.hypot(...a.map((v, q) => v - b[q]))); }
+    const solid = softened(mask, size, size, 1.5 * k), dome = [4, 9, 18].map((r) => softened(solid, size, size, r * k)); for (let i = 0; i < n; i++) out[i] += puffy * 16 * k * smooth(0.25, 0.8, solid[i]) * (dome[0][i] + dome[1][i] + dome[2][i]) / 3;
+  }
+  return out.map((v) => v * one);
 }
 const FABRICS = path.join(REPO, "art/wardrobe_prints");
 /**
  * file: a seamless close-up in art/wardrobe_prints. colour: what its middle shade becomes. own: how much of its own colours stays (0 to 1).
+ * glint: { colour, from, to }: threads and flakes brighter than `from` times the middle take on this colour, fully from `to` times on.
  * bumpy: size of the picture with the bumps, when half the detail is enough for it. deep: how strong its light and dark are. high: how far the threads stand up. wide: how large one repeat is on the cloth.
+ * full: { high, puffy, dark, gloss, size }: all pictures of a real cloth: bumps of every size, shadow in the hollows and shine on the threads (components/snow360ClothRelief.js).
  */
-export async function fabric(file, { size = 512, wide = 0.3, colour, own = 0.3, deep = 0.8, high = 0.004, quality, bumpy, bumpQuality } = {}) {
+export async function fabric(file, { size = 512, wide = 0.3, colour, own = 0.3, deep = 0.8, high = 0.004, quality, bumpy, bumpQuality, glint, full } = {}) {
   const from = path.join(FABRICS, file), { width, height } = await sharp(from).metadata(), tall = (wide * height) / width, { data } = await sharp(from).removeAlpha().resize(size, size, { fit: "fill" }).raw().toBuffer({ resolveWithObject: true });
   const n = size * size, rgb = new Float32Array(3 * n), light = new Float32Array(n), mean = [0, 0, 0]; let middle = 0;
   for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { rgb[3 * i + k] = LINEAR[data[3 * i + k]]; mean[k] += rgb[3 * i + k] / n; } light[i] = 0.3 * rgb[3 * i] + 0.6 * rgb[3 * i + 1] + 0.1 * rgb[3 * i + 2]; middle += light[i] / n; }
   // Heights: brighter threads lie higher. A little softened, and without the slow shades of the photo.
-  const blur = (a, r) => { for (const [sx, sy] of [[1, 0], [0, 1]]) { const b = new Float32Array(n); for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { let s = 0; for (let d = -r; d <= r; d++) s += a[((y + sy * d + size) % size) * size + ((x + sx * d + size) % size)]; b[y * size + x] = s / (2 * r + 1); } a = b; } return a; };
-  const sharpest = blur(light, 1), slow = blur(blur(light, Math.round(size / 14)), Math.round(size / 14)), lift = sharpest.map((x, i) => (x - slow[i]) / middle), tone = Array.isArray(colour) ? colour : mean;
-  const at = (x, y) => { const i = ((Math.floor(y) % size) + size) % size * size + ((Math.floor(x) % size) + size) % size, k = (light[i] / middle) ** deep; return { rgb: [0, 1, 2].map((c) => tone[c] * (k * (1 - own) + own * (rgb[3 * i + c] / mean[c]) ** deep)), high: high * clamp(lift[i], -1.2, 1.2) }; };
-  return { ...(await pictures(size, wide, tall, at, { quality, bumpy, bumpQuality })), wide, tall, at };
+  const blur = (a, r) => { // a running sum: each step takes one value in and one out
+    for (const across of [true, false]) { const b = new Float32Array(n), get = across ? (p, q) => a[p * size + (((q % size) + size) % size)] : (p, q) => a[(((q % size) + size) % size) * size + p];
+      for (let p = 0; p < size; p++) { let s = 0; for (let d = -r; d <= r; d++) s += get(p, d); for (let q = 0; q < size; q++) { b[across ? p * size + q : q * size + p] = s / (2 * r + 1); s += get(p, q + r + 1) - get(p, q - r); } } a = b; } return a; };
+  const sharpest = blur(light, 1), slow = blur(blur(light, Math.round(size / 14)), Math.round(size / 14)), lift = sharpest.map((x, i) => (x - slow[i]) / middle), tone = Array.isArray(colour) ? colour : mean, heights = full && raised(rgb, size, wide, full);
+  const at = (x, y) => { const i = ((Math.floor(y) % size) + size) % size * size + ((Math.floor(x) % size) + size) % size, k = (light[i] / middle) ** deep, g = glint ? smooth(glint.from, glint.to, light[i] / middle) : 0; return { rgb: [0, 1, 2].map((c) => (g ? lerp(tone[c], glint.colour[c], g) : tone[c]) * (k * (1 - own) + own * (rgb[3 * i + c] / mean[c]) ** deep)), high: high * clamp(lift[i], -1.2, 1.2) + (heights ? (full.high ?? 1) * heights[i] : 0) }; };
+  return { ...(await pictures(size, wide, tall, at, { quality, bumpy, bumpQuality, full })), wide, tall, at };
+}
+/**
+ * A printed fabric: the picture `print` (its own colours, `tile` units wide and repeating) on the cloth `file`, whose threads stay visible.
+ * across: how many times the cloth repeats in one tile. bright: makes the print lighter or darker.
+ */
+export async function printed(print, file, { tile = 0.68, across = 5, size = 1280, deep = 1, high = 0.0016, bright = 1, quality = 78, bumpy = 640, bumpQuality } = {}) {
+  const from = path.join(FABRICS, print), { width, height } = await sharp(from).metadata(), { data } = await sharp(from).removeAlpha().resize(size, size, { fit: "fill", kernel: "lanczos3" }).raw().toBuffer({ resolveWithObject: true }), tall = (tile * height) / width;
+  const cloth = await sharp(path.join(FABRICS, file)).metadata(), wide = tile / across, down = Math.max(1, Math.round(tall / ((wide * cloth.height) / cloth.width))), S = 512, knit = await fabric(file, { size: S, wide, colour: [1, 1, 1], own: 0, deep, high, quality: 60, bumpy: 64 });
+  return { ...(await pictures(size, tile, tall, (x, y) => { const i = 3 * (y * size + x), c = knit.at(((x * across) / size) * S, ((y * down) / size) * S); return { rgb: [0, 1, 2].map((k) => LINEAR[data[i + k]] * c.rgb[k] * bright), high: c.high }; }, { quality, bumpy, bumpQuality })), wide: tile, tall };
+}
+/**
+ * A huge sports print with raised, glossy gel on it: the picture `file` as it is (it must meet itself left and right), `tile` units wide, on fine knit.
+ * drops: [[x, y, half its width, half its height (if not round), how high (1)], ...] clear bubbles in the picture; outlines: [{ at: [x, y], line: [[x, y], ...], high }] other shapes of gel; all in the picture's own pixels.
+ * tiles: { wide, high } motifs made of little glossy squares, `wide` pixels of the picture each: every square becomes a small dome of gel, `high` units tall.
+ * threads: how far the knit stands up. gloss: how rough the gel is (0.1 = like glass). rich, bright: stronger colours, because the game's light makes them paler.
+ */
+export async function gelPrint(file, { tile = 1, size = 1536, drops = [], outlines = [], bright = 1, rich = 1, threads = 0.0012, high = 0.3, gloss = 0.16, quality = 82, bumpy = 1024, bumpQuality = 74, dark = 0.5, tiles } = {}) {
+  const from = path.join(FABRICS, file), meta = await sharp(from).metadata(), W = size, H = Math.round((size * meta.height) / meta.width), n = W * H, k = W / meta.width, unit = tile / W, tall = H * unit, data = await sharp(from).removeAlpha().resize(W, H, { fit: "fill", kernel: "lanczos3" }).raw().toBuffer();
+  const light = new Float32Array(n), gel = new Float32Array(n), up = new Float32Array(n), map = Buffer.alloc(3 * n), lin = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) { const c = [0, 1, 2].map((q) => LINEAR[data[3 * i + q]]), l = 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]; light[i] = l; c.forEach((v, q) => { lin[3 * i + q] = v; map[3 * i + q] = encode(bright * Math.max(0, l + rich * (v - l))); }); }
+  const dome = (x0, y0, x1, y1, top, d) => { for (let y = Math.floor(y0); y <= y1; y++) for (let x = Math.floor(x0); x <= x1; x++) { if (y < 0 || y >= H) continue; const e = d(x + 0.5, y + 0.5), i = y * W + (((x % W) + W) % W); if (e >= 1.03) continue; gel[i] = Math.max(gel[i], smooth(1.03, 0.97, e)); up[i] = Math.max(up[i], top * Math.sqrt(Math.max(0, 1 - e ** 2.6))); } };
+  for (const [x, y, a, b = a, h = 1] of drops) { const [X, Y, A, B] = [x, y, a, b].map((v) => v * k), small = Math.min(A, B) * unit; dome(X - A * 1.05, Y - B * 1.05, X + A * 1.05, Y + B * 1.05, h * high * Math.min(small, 0.045 + 0.18 * small), (p, q) => Math.hypot((p - X) / A, (q - Y) / B)); }
+  for (const { at, line, high: h = 1 } of outlines) {
+    const [X, Y] = at.map((v) => v * k), l = line.map(([x, y]) => [x * k - X, y * k - Y]), rim = Array.from({ length: 720 }, (_, j) => { const w = (j / 720) * TAU, dx = Math.cos(w), dy = Math.sin(w); let far = 1; for (let i = 0; i < l.length; i++) { const [ax, ay] = l[i], [bx, by] = l[(i + 1) % l.length], ex = bx - ax, ey = by - ay, det = dx * -ey + dy * ex; if (Math.abs(det) < 1e-9) continue; const r = (ax * -ey + ay * ex) / det, t = (dx * ay - dy * ax) / det; if (r > 0 && t >= 0 && t <= 1) far = Math.max(far, r); } return far; }), xs = l.map((p) => p[0]), ys = l.map((p) => p[1]), small = (Math.max(...xs) - Math.min(...xs)) / 2 * unit;
+    dome(X + Math.min(...xs) - 4, Y + Math.min(...ys) - 4, X + Math.max(...xs) + 4, Y + Math.max(...ys) + 4, h * high * Math.min(small, 0.045 + 0.18 * small), (p, q) => { const w = ((Math.atan2(q - Y, p - X) / TAU) * 720 + 720) % 720; return Math.hypot(p - X, q - Y) / rim[Math.floor(w) % 720]; });
+  }
+  // Little squares: lighter than the gaps around them, so each one rises by itself; plain cloth between the motifs stays flat.
+  if (tiles) { const r = tiles.wide * k, fine = softened(light, W, H, r * 0.16, false), broad = softened(light, W, H, r * 0.55, false), d = Float32Array.from({ length: n }, (_, i) => (fine[i] - broad[i]) / (0.06 + broad[i])), busy = softened(Float32Array.from(d, Math.abs), W, H, r * 0.6, false); for (let i = 0; i < n; i++) { const on = smooth(0.035, 0.075, busy[i]); gel[i] = Math.max(gel[i], on); up[i] = Math.max(up[i], tiles.high * on * clamp(0.6 + 4 * d[i])); } }
+  // The knit: what is lighter or darker than its surroundings by a thread's width. The gel is smooth.
+  const near = softened(light, W, H, 2.4 * k, false), knit = Float32Array.from({ length: n }, (_, i) => clamp((light[i] - near[i]) / (0.04 + near[i]), -0.12, 0.12) / 0.12 * threads * (1 - gel[i])), all = Float32Array.from(up, (v, i) => v + knit[i]);
+  const g = (x, y) => all[clamp(y, 0, H - 1) * W + (((x % W) + W) % W)], bumps = Buffer.alloc(3 * n); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = (g(x - 1, y) - g(x + 1, y)) / 2 / unit, b = (g(x, y + 1) - g(x, y - 1)) / 2 / unit, l = Math.hypot(a, b, 1), o = 3 * (y * W + x); [a, b, 1].forEach((v, q) => { bumps[o + q] = Math.round(127.5 * (v / l + 1)); }); }
+  const { open, rough } = hollows(knit, W, H, 1 / unit, { dark, gloss: 0.6, round: false }), orm = Buffer.alloc(3 * n); for (let i = 0; i < n; i++) { orm[3 * i] = Math.round(255 * open[i]); orm[3 * i + 1] = Math.round(255 * lerp(rough[i], gloss, gel[i])); }
+  const webp = (d, q, to) => sharp(d, { raw: { width: W, height: H, channels: 3 } }).resize(to, Math.round((to * H) / W), { kernel: "lanczos3" }).webp({ effort: 6, quality: q, smartSubsample: true }).toBuffer();
+  return { map: await webp(map, quality, W), normal: await webp(bumps, bumpQuality, bumpy), orm: await webp(orm, 66, 768), unit: tile, size: W, wide: tile, tall };
+}
+/**
+ * Lace with real holes: the picture `file` (white threads, see-through holes, one repeat, from the woven edge down to the tips) as a material.
+ * own: the threads keep the colours of the picture, times `colour`. stretch: how much wider than tall-true it lies, so that its scallops are easier to see. Put it on with edging().
+ * full: { across, high, plump, dark, gloss }: thick embroidered lace with all pictures (see fabric()); across: how many pixels of the photo one repeat is wide.
+ * shadow: { right, down, soft, dark, colour }: the soft shadow on the cloth behind it, in pixels of the photo.
+ */
+export async function lacework(file, { size = [256, 384], colour = [0.86, 0.85, 0.85], deep = 1.2, high = 0.05, stretch = 1, quality = 80, own = false, full, shadow } = {}) {
+  const from = path.join(FABRICS, file), { width, height } = await sharp(from).metadata(), [W, H] = size, { data } = await sharp(from).ensureAlpha().resize(W, H, { fit: "fill" }).raw().toBuffer({ resolveWithObject: true });
+  const light = Float32Array.from({ length: W * H }, (_, i) => LINEAR[data[4 * i]]), solid = (x, y) => data[4 * (clamp(y, 0, H - 1) * W + ((x + W) % W)) + 3] / 255, tall = (x, y) => solid(x, y) * (0.5 + 0.5 * light[clamp(y, 0, H - 1) * W + ((x + W) % W)]);
+  let middle = 0, n = 0; light.forEach((v, i) => { if (data[4 * i + 3] > 128) { middle += v; n++; } }); middle /= n; const map = Buffer.alloc(4 * W * H), bumps = Buffer.alloc(3 * W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; for (let k = 0; k < 3; k++) map[4 * i + k] = encode(own ? colour[k] * LINEAR[data[4 * i + k]] : colour[k] * (light[i] / middle) ** deep); map[4 * i + 3] = data[4 * i + 3]; const a = ((tall(x - 1, y) - tall(x + 1, y)) / 2) * high * H, b = ((tall(x, y + 1) - tall(x, y - 1)) / 2) * high * H, l = Math.hypot(a, b, 1); [a, b, 1].forEach((v, k) => { bumps[3 * i + k] = Math.round(127.5 * (v / l + 1)); }); }
+  let orm;
+  if (full) { // thick lace: every thread is round, motifs are plump, hollows are dark
+    const n = W * H, k = W / full.across, cover = Float32Array.from({ length: n }, (_, i) => data[4 * i + 3] / 255), inside = softened(cover, W, H, 3 * k, false), shade = Float32Array.from(light, (v, i) => cover[i] * v ** 0.6), even_ = softened(shade, W, H, 3 * k, false), full_ = Float32Array.from({ length: n }, (_, i) => (cover[i] > 0.5 ? light[i] ** 0.6 : even_[i] / Math.max(0.05, inside[i])));
+    const steps = [0.7, 2, 5, 12, 26].map((r) => softened(full_, W, H, r * k, false)), domes = [3, 8, 20].map((r) => softened(cover, W, H, r * k, false)), up = new Float32Array(n);
+    for (let i = 0; i < n; i++) { [6, 9, 11, 14].forEach((w, q) => { up[i] += w * k * (steps[q][i] - steps[q + 1][i]) * cover[i]; }); up[i] += (full.plump ?? 1) * k * cover[i] * (3 * domes[0][i] + 6 * domes[1][i] + 10 * domes[2][i]); }
+    const h = (x, y) => up[clamp(y, 0, H - 1) * W + ((x + W) % W)], hard = full.high ?? 1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, a = ((h(x - 1, y) - h(x + 1, y)) / 2) * hard, b = ((h(x, y + 1) - h(x, y - 1)) / 2) * hard, l = Math.hypot(a, b, 1); [a, b, 1].forEach((v, q) => { bumps[3 * i + q] = Math.round(127.5 * (v / l + 1)); }); }
+    const { open, rough } = hollows(up, W, H, 1 , { round: false, ...full }), d = Buffer.alloc(3 * n); for (let i = 0; i < n; i++) d[3 * i] = Math.round(255 * open[i]), d[3 * i + 1] = Math.round(255 * rough[i]); orm = d;
+    if (shadow) { // what the lace throws on the cloth behind it, seen through its holes
+      const near = softened(cover, W, H, shadow.soft * k, false), dx = Math.round(shadow.right * k), dy = Math.round(shadow.down * k), at = (x, y) => near[clamp(y - dy, 0, H - 1) * W + ((((x - dx) % W) + W) % W)];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, c = cover[i], s = (1 - c) * shadow.dark * at(x, y), all = c + s; if (all > 0.004) for (let q = 0; q < 3; q++) { const was = LINEAR[map[4 * i + q]]; map[4 * i + q] = encode((was * c + shadow.colour[q] * s) / all); } map[4 * i + 3] = Math.round(255 * all); }
+    }
+  }
+  const webp = (d, channels, q, exact) => sharp(d, { raw: { width: W, height: H, channels } }).webp({ effort: 6, quality: q, alphaQuality: 90, smartSubsample: true, exact }).toBuffer();
+  return { map: await webp(map, 4, quality, true), normal: await webp(bumps, 3, quality - 8, false), ...(orm ? { orm: await webp(orm, 3, 64, false) } : {}), unit: 0.1, size: H, cut: 0.4, shape: (stretch * width) / height };
+}
+/**
+ * Photos of real embroidery, see-through around it, as one material with all pictures: plump stitches, twisted cords and patches.
+ * files: one or more pictures below each other, each one repeat of a trim (from its upper edge down) or a sheet of motifs. Returns `rows`: for every file { from, to: its place from top (0) to bottom (1), shape: wide / high }.
+ * wide: how many pixels the material is across. rich: stronger (above 1) or paler colours; pastels look paler in the game. puffy: how plump the patches are. ground: also lift what has another colour than the ground (hearts on a ribbon).
+ */
+export async function embroidered(files, { wide = 256, bright = 1, rich = 1, high = 1, puffy = 1, ground = false, quality = 84, bumpQuality = 72, cut = 0.5, dark = 0.7, gloss = 0.9 } = {}) {
+  const GAP = 8, list = await Promise.all(files.map(async (file) => { const from = path.join(FABRICS, file), meta = await sharp(from).metadata(), h = Math.round((meta.height * wide) / meta.width); return { h, k: wide / meta.width, shape: meta.width / meta.height, data: await sharp(from).ensureAlpha().resize(wide, h, { fit: "fill" }).raw().toBuffer() }; }));
+  const W = wide, H = list.reduce((n, x) => n + x.h + GAP, 0), n = W * H, map = Buffer.alloc(4 * n), bumps = Buffer.alloc(3 * n), up = new Float32Array(n), rows = []; let top = GAP / 2;
+  for (const { h, k, shape, data } of list) {
+    const m = W * h, cover = new Float32Array(m), rgb = new Float32Array(3 * m), light = new Float32Array(m), soft = (a, r) => softened(a, W, h, r * k, false);
+    for (let i = 0; i < m; i++) { cover[i] = data[4 * i + 3] / 255; for (let q = 0; q < 3; q++) rgb[3 * i + q] = LINEAR[data[4 * i + q]]; light[i] = Math.max(rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]) ** 0.6; }
+    const steps = [0.8, 2, 5, 12].map((r) => soft(light, r)), solid = Float32Array.from(cover);
+    if (ground) { // the ground is the colour that covers most
+      const tone = (i) => { const c = [0, 1, 2].map((q) => rgb[3 * i + q] ** 0.45), t = Math.max(...c) || 1; return c.map((v) => v / t); }, bins = new Map(); for (let i = 0; i < m; i += 3) if (cover[i] > 0.9) { const key = tone(i).map((v) => Math.round(12 * v)).join(); bins.set(key, (bins.get(key) || 0) + 1); }
+      const base = [...bins].sort((a, b) => b[1] - a[1])[0][0].split(",").map((x) => x / 12); for (let i = 0; i < m; i++) solid[i] *= smooth(0.12, 0.24, Math.hypot(...tone(i).map((v, q) => v - base[q])));
+    }
+    const near = soft(solid, 1.5), dome = [4, 10, 22, 44].map((r) => soft(near, r)), own = new Float32Array(m);
+    for (let i = 0; i < m; i++) { [5, 9, 11].forEach((w, q) => { own[i] += high * w * k * (steps[q][i] - steps[q + 1][i]) * cover[i]; }); own[i] += puffy * k * smooth(0.2, 0.8, near[i]) * (3 * dome[0][i] + 6 * dome[1][i] + 9 * dome[2][i] + 9 * dome[3][i]); }
+    for (let y = -GAP / 2; y < h + GAP / 2; y++) for (let x = 0; x < W; x++) { const i = clamp(y, 0, h - 1) * W + x, o = (top + y) * W + x; const l = 0.3 * rgb[3 * i] + 0.6 * rgb[3 * i + 1] + 0.1 * rgb[3 * i + 2]; for (let q = 0; q < 3; q++) map[4 * o + q] = encode(bright * (l + rich * (rgb[3 * i + q] - l))); map[4 * o + 3] = data[4 * i + 3]; up[o] = own[i]; }
+    rows.push({ from: top / H, to: (top + h) / H, shape }); top += h + GAP;
+  }
+  const at = (x, y) => up[clamp(y, 0, H - 1) * W + ((x + W) % W)]; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = (at(x - 1, y) - at(x + 1, y)) / 2, b = (at(x, y + 1) - at(x, y - 1)) / 2, l = Math.hypot(a, b, 1); [a, b, 1].forEach((v, q) => { bumps[3 * (y * W + x) + q] = Math.round(127.5 * (v / l + 1)); }); }
+  const { open, rough } = hollows(up, W, H, 1, { round: false, dark, gloss }), orm = Buffer.alloc(3 * n); for (let i = 0; i < n; i++) { orm[3 * i] = Math.round(255 * open[i]); orm[3 * i + 1] = Math.round(255 * rough[i]); }
+  const webp = (d, channels, q, exact) => sharp(d, { raw: { width: W, height: H, channels } }).webp({ effort: 6, quality: q, alphaQuality: 90, smartSubsample: true, exact }).toBuffer();
+  return { map: await webp(map, 4, quality, true), normal: await webp(bumps, 3, bumpQuality, false), orm: await webp(orm, 3, 62, false), unit: 0.1, size: H, cut, rows };
+}
+/** A strip of lacework: on(q, v) gives its places, q 0..1 along it, v 0 at its woven edge to 1 at its tips. round: it is closed. tall: how high it is. */
+export function edging(lace, on, tall, nu, nv = 2, { round = false, facing } = {}) {
+  const s = sheet(on, nu, nv, { seam: round }), P = s.g.attributes.position, at = (i, j) => V(0, 0, 0).fromBufferAttribute(P, i * (nv + 1) + j), mid = Math.round(nv / 2), far = [0];
+  for (let i = 1; i <= nu; i++) far.push(far[i - 1] + at(i, mid).distanceTo(at(i - 1, mid)));
+  const times = Math.max(1, Math.round(far[nu] / (tall * lace.shape))); for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { s.uv[2 * (i * (nv + 1) + j)] = (far[i] / far[nu]) * times; s.uv[2 * (i * (nv + 1) + j) + 1] = 0.002 + 0.994 * (j / nv); }
+  return outside(s, facing);
 }
 /** Puts a fabric on shapes: their uv (in units) become places on the repeating picture. even: closed rounds get a whole number of repeats. turn: threads run the other way. */
 export function clad(cloth, shapes, { even: whole = false, turn = false, scale = 1 } = {}) {
@@ -234,6 +370,28 @@ export function onto(s) {
   const mesh = new THREE.Mesh(s.g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster();
   return (from, way, off = 0) => { ray.set(from, way.clone().normalize()); const h = ray.intersectObject(mesh).at(-1); if (!h) return null; const n = h.face.normal.clone(); if (n.dot(way) < 0) n.negate(); return { p: h.point.clone().addScaledVector(n, off), n, d: h.distance }; };
 }
+/** What stands out most towards the front of a frame (see standing): over(x, y) -> its z there, or -9 where there is nothing. */
+export function over(shapes, frame) {
+  const back = frame.clone().invert(), all = shapes.map((s) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", s.g.attributes.position.clone().applyMatrix4(back)); g.setIndex([...s.g.index.array]); return new MeshBVH(g); }), ray = new THREE.Ray();
+  return (x, y) => all.reduce((far, bvh) => { ray.origin.set(x, y, 2); ray.direction.set(0, 0, -1); const h = bvh.raycastFirst(ray, THREE.DoubleSide); return h ? Math.max(far, h.point.z) : far; }, -9);
+}
+/** The lowest line without a dent that stays above all `needs` (evenly spaced; -9 = nothing there), like a string laid over them. */
+export function overAll(needs) {
+  const use = needs.map((z, i) => [i, z]).filter(([, z]) => z > -5), top = []; if (!use.length) return needs.map(() => 0);
+  for (const q of use) { while (top.length > 1 && (top.at(-1)[1] - top.at(-2)[1]) * (q[0] - top.at(-2)[0]) <= (q[1] - top.at(-2)[1]) * (top.at(-1)[0] - top.at(-2)[0])) top.pop(); top.push(q); }
+  const at = (i) => { if (top.length < 2) return top[0][1]; let k = 1; while (k < top.length - 1 && top[k][0] < i) k++; const [a, b] = [top[k - 1], top[k]]; return lerp(a[1], b[1], (i - a[0]) / (b[0] - a[0])); };
+  const line = needs.map((_, i) => at(i)), soft = Array.from({ length: 3 }).reduce((l) => l.map((z, i) => (i && i < l.length - 1 ? (l[i - 1] + 2 * z + l[i + 1]) / 4 : z)), line), up = Math.max(0, ...line.map((z, i) => z - soft[i])); return soft.map((z) => z + up);
+}
+/** The same for something stiffer, which bends no more than a circle with this radius; wide: from the middle to its end. */
+export const bent = (needs, wide, radius = 0.55) => overAll(needs.map((_, i) => Math.max(...needs.map((z, k) => z - (((2 * (i - k)) / (needs.length - 1)) * wide) ** 2 / (2 * radius)))));
+/** Lays a flat thing (a bow, in its own frame) on what is under it: it bends a little across its width, and every part of it stays `gap` above. */
+export function lie(shapes, frame, under, gap = 0.008, radius = 0.55) {
+  const P = shapes.map((s) => s.g.attributes.position), wide = Math.max(...P.map((a) => Math.max(...Array.from({ length: a.count }, (_, i) => Math.abs(a.getX(i)))))), N = 28, high = over(under, frame), needs = Array(N + 1).fill(-9);
+  for (const a of P) for (let i = 0; i < a.count; i++) { const z = high(a.getX(i), a.getY(i)), k = Math.round(((a.getX(i) / wide + 1) / 2) * N); if (z > -5) needs[k] = Math.max(needs[k], z - a.getZ(i) + gap); }
+  const line = bent(needs, wide, radius), lift = (x) => { const q = clamp((x / wide + 1) / 2) * N, i = Math.min(N - 1, Math.floor(q)); return lerp(line[i], line[i + 1], q - i); };
+  for (const s of shapes) { const a = s.g.attributes.position, n = s.g.attributes.normal, q = V(0, 0, 0); for (let i = 0; i < a.count; i++) { const x = a.getX(i); a.setZ(i, a.getZ(i) + lift(x)); q.fromBufferAttribute(n, i); q.x -= (q.z * (lift(x + 0.004) - lift(x - 0.004))) / 0.008; q.normalize(); n.setXYZ(i, q.x, q.y, q.z); } }
+  return { shapes: shapes.map((s) => moved(s, frame)), lift };
+}
 /** Lays a ribbon down on the cloth where its lower edge stands off. round: points around the ribbon. */
 export function snug(r, cloth, round = 12, gap = 0.005) {
   const P = r.g.attributes.position, g = cloth.g.clone(), bvh = new MeshBVH(g), rings = P.count / (round + 1), at = (i, j) => V(0, 0, 0).fromBufferAttribute(P, i * (round + 1) + j), hit = {};
@@ -242,6 +400,16 @@ export function snug(r, cloth, round = 12, gap = 0.005) {
   for (let i = 0; i < rings; i++) { const { c, low } = all[i], down = low.clone().sub(c), l = down.lengthSq() || 1; for (let j = 0; j <= round; j++) { const p = at(i, j), w = 0.7 + 0.3 * clamp(p.clone().sub(c).dot(down) / l, -1, 1); p.addScaledVector(move[i], w); P.setXYZ(i * (round + 1) + j, p.x, p.y, p.z); } }
   return r;
 }
+/** Cuts a shape along the line where f(place, a) is 0 (a: the first number of its pattern): [where f is below 0, the rest]. */
+export function parted(s, f) {
+  const P = s.g.attributes.position, N = s.g.attributes.normal, all = Array.from({ length: P.count }, (_, i) => { const p = V(0, 0, 0).fromBufferAttribute(P, i); return { p, n: V(0, 0, 0).fromBufferAttribute(N, i), uv: [s.uv[2 * i], s.uv[2 * i + 1]], pat: [s.pat[2 * i], s.pat[2 * i + 1]], f: f(p, s.pat[2 * i]) || 1e-9 }; }), ix = s.g.index.array, cut = new Map(), sides = [[], []];
+  const between = (a, b) => { const key = a < b ? `${a},${b}` : `${b},${a}`; if (!cut.has(key)) { const [x, y] = a < b ? [all[a], all[b]] : [all[b], all[a]], k = x.f / (x.f - y.f), two = (q, r) => q.map((v, i) => lerp(v, r[i], k)); all.push({ p: x.p.clone().lerp(y.p, k), n: x.n.clone().lerp(y.n, k).normalize(), uv: two(x.uv, y.uv), pat: two(x.pat, y.pat), f: 0 }); cut.set(key, all.length - 1); } return cut.get(key); };
+  for (let i = 0; i < ix.length; i += 3) {
+    let v = [ix[i], ix[i + 1], ix[i + 2]]; const low = v.map((k) => all[k].f < 0), many = low.filter(Boolean).length; if (many === 0 || many === 3) { sides[many ? 0 : 1].push(...v); continue; }
+    const one = low.indexOf(many === 1); v = [v[one], v[(one + 1) % 3], v[(one + 2) % 3]]; const a = between(v[0], v[1]), b = between(v[0], v[2]), single = many === 1 ? 0 : 1; sides[single].push(v[0], a, b); sides[1 - single].push(a, v[1], v[2], a, v[2], b);
+  }
+  return sides.map((index) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(all.flatMap((q) => q.p.toArray()), 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(all.flatMap((q) => q.n.toArray()), 3)); g.setIndex(index); return { g, uv: Float32Array.from(all.flatMap((q) => q.uv)), pat: Float32Array.from(all.flatMap((q) => q.pat)) }; });
+}
 /** The same shape, turned so its front looks away from the line x = C, z = 0. */
 export function outside(s, middle = (p) => V(C, p.y, 0)) {
   const P = s.g.attributes.position, N = s.g.attributes.normal; let sum = 0; const p = V(0, 0, 0);
@@ -249,6 +417,43 @@ export function outside(s, middle = (p) => V(C, p.y, 0)) {
   if (sum < 0) { const ix = s.g.index.array; for (let i = 0; i < ix.length; i += 3) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]]; for (let i = 0; i < N.array.length; i++) N.array[i] *= -1; }
   return s;
 }
+
+// ---- cloth cut to size
+/** A piece of cloth f(across 0..1, down 0..1), laid flat without stretching: every row keeps its own length, measured from the middle. */
+export function panel(f, nu, nv, { middle = 0.5, facing } = {}) {
+  const s = sheet((u, v) => f(u, v), nu, nv), P = s.g.attributes.position, at = (i, j) => V(0, 0, 0).fromBufferAttribute(P, i * (nv + 1) + j), m = Math.round(middle * nu); let down = 0;
+  for (let j = 0; j <= nv; j++) {
+    if (j) down += at(m, j).distanceTo(at(m, j - 1));
+    for (const step of [1, -1]) { let far = 0; for (let i = m; i >= 0 && i <= nu; i += step) { if (i !== m) far += at(i, j).distanceTo(at(i - step, j)); s.uv[2 * (i * (nv + 1) + j)] = step * far; s.uv[2 * (i * (nv + 1) + j) + 1] = -down; } }
+  }
+  return outside(s, facing);
+}
+/** Cloth around the body f(around 0..1, down 0..1), sewn from `count` equal gores: each lies flat by itself, so the pattern hangs straight in all of them. */
+export function gores(f, nu, nv, count, { facing, open = false } = {}) { // the shape remembers u and v of its points in `on`, for shaded()
+  const s = sheet(f, nu, nv, { seam: !open }), P = s.g.attributes.position, N = s.g.attributes.normal, each = nu / count, at = (i, j) => V(0, 0, 0).fromBufferAttribute(P, i * (nv + 1) + j), pos = [], nor = [], uv = [], on = [], index = [];
+  for (let k = 0; k < count; k++) {
+    const first = pos.length / 3, m = Math.round((k + 0.5) * each); let down = 0;
+    for (let i = k * each; i <= (k + 1) * each; i++) for (let j = 0; j <= nv; j++) { const q = i * (nv + 1) + j; pos.push(P.getX(q), P.getY(q), P.getZ(q)); nor.push(N.getX(q), N.getY(q), N.getZ(q)); uv.push(0, 0); on.push(i / nu, j / nv); }
+    for (let j = 0; j <= nv; j++) { if (j) down += at(m, j).distanceTo(at(m, j - 1)); for (const step of [1, -1]) { let far = 0; for (let i = m; i >= k * each && i <= (k + 1) * each; i += step) { if (i !== m) far += at(i, j).distanceTo(at(i - step, j)); const q = 2 * (first + (i - k * each) * (nv + 1) + j); uv[q] = step * far + k * 0.137; uv[q + 1] = -down + (k % 3) * 0.05; } } }
+    for (let i = 0; i < each; i++) for (let j = 0; j < nv; j++) { const a = first + i * (nv + 1) + j, b = a + nv + 1; index.push(a, b, a + 1, a + 1, b, b + 1); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(index);
+  return outside({ g, uv: Float32Array.from(uv), pat: Float32Array.from(on) }, facing);
+}
+/** Folds around the body: round on top, sharp in between; -1..1. */
+export const folds = (t, n) => 2 * Math.abs(Math.sin((t * n) / 2)) ** 0.75 - 1;
+/** The friend's torso as a smooth surface without arms and tail: on(height, angle, how far off) -> { p, n }. */
+export const torso = (() => {
+  const from = 0.54, to = 1, n = 46; let l = Array.from({ length: n + 1 }, (_, i) => ring((t) => { const h = body.torso([C, lerp(from, to, i / n), 0], way(t)); return h && h.d > 0.2 ? h.d : undefined; }, { n: 120, soft: 4 }));
+  const table = l.map((f) => Array.from({ length: 120 }, (_, k) => f((k / 120) * TAU))); for (let q = 0; q < 5; q++) for (let k = 0; k < 120; k++) for (let i = 1; i < n; i++) table[i][k] = (table[i - 1][k] + 2 * table[i][k] + table[i + 1][k]) / 4;
+  const far = (y, t) => { const a = clamp((y - from) / (to - from)) * (n - 1e-6), i = Math.floor(a), b = (((t / TAU) % 1) + 1) % 1 * 120, k = Math.floor(b), g = (j) => lerp(table[j][k % 120], table[j][(k + 1) % 120], b - k); return lerp(g(i), g(i + 1), a - i); }, at = (y, t) => V(C, y, 0).addScaledVector(way(t), far(y, t));
+  return (y, t, off = 0) => { const p = at(y, t), n1 = at(y, t + 0.05).sub(at(y, t - 0.05)).cross(at(y + 0.012, t).sub(at(y - 0.012, t))).normalize(); if (n1.dot(way(t)) < 0) n1.negate(); return { p: p.addScaledVector(n1, off), n: n1 }; };
+})();
+/** The place on the torso next to p, `off` further out. */
+export const nearTorso = (p, off) => torso(p.y, Math.atan2(p.z, p.x - C), off);
+/** A flat ribbon along points; wide and thick: half its size, numbers or functions of 0..1. */
+export const band = (points, wide, { thick = 0.005, mid = [C, 0.8, 0], seg, closed = false, round = 12, flat = 3.2 } = {}) => tube(points, { a: thick, b: wide, mid, seg, closed, round, flat });
+export const cord = (points, r = 0.006, more = {}) => tube(points, { a: r, b: r, round: 8, ...more });
 
 // ---- hair
 export const HEAD = { x: 0.25, y: 1.35, r: [0.515, 0.52, 0.59] }; // the round head all six share: middle and size
@@ -320,10 +525,10 @@ export function mapped(pos, tri, value) {
 
 /**
  * Clothes that lie close on the legs, in the place of ready ones that fit already: takes the bones and the listed shape keys of `from`
- * (public/models/<from>.glb) and puts new shapes in. keys: { ShapeKey: (p, spike) => extra move of a point, on top of what the cloth there does }.
+ * (<from>.glb in originals/new-cloth, else in public/models) and puts new shapes in. keys: { ShapeKey: (p, spike) => extra move of a point, on top of what the cloth there does }.
  */
 export async function onLegwear(from, file, { temp, node, materials, spike, keys }) {
-  const raw = path.join(temp, `${node}-raw.glb`), report = await writeShapes(raw, node, materials), n = openGlb(raw), f = openGlb(path.join(REPO, `public/models/${from}.glb`)), { g } = f, { world, was } = legwear(f);
+  const raw = path.join(temp, `${node}-raw.glb`), report = await writeShapes(raw, node, materials), n = openGlb(raw), f = openGlb(["art/character/control_rig/originals/new-cloth", "public/models"].map((d) => path.join(REPO, d, `${from}.glb`)).find((q) => fs.existsSync(q))), { g } = f, { world, was } = legwear(f);
   const back = world.clone().invert(), turnBack = new THREE.Matrix3().getNormalMatrix(back), old = g.meshes[g.nodes.find((q) => q.mesh != null).mesh], part = old.primitives[0], names = Object.keys(keys), J = f.acc(part.attributes.JOINTS_0), W = f.acc(part.attributes.WEIGHTS_0), shapes = names.map((name) => { const k = old.extras.targetNames.indexOf(name); return k < 0 ? null : f.acc(part.targets[k].POSITION); });
   const CELL = 0.05, cells = new Map(), key = (p, x = 0, y = 0, z = 0) => `${Math.floor(p.x / CELL) + x},${Math.floor(p.y / CELL) + y},${Math.floor(p.z / CELL) + z}`; was.forEach((p, i) => (cells.get(key(p)) || cells.set(key(p), []).get(key(p))).push(i));
   const nearest = (p) => { let best = -1, far = 9; for (let r = 1; best < 0 && r < 5; r++) for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) for (let z = -r; z <= r; z++) for (const i of cells.get(key(p, x, y, z)) || []) { const d = was[i].distanceToSquared(p); if (d < far) { far = d; best = i; } } return best; };
@@ -359,6 +564,12 @@ export function middles(p, index, size) {
   for (let i = 0; i < n; i++) { const r = root(i); if (!boxes.has(r)) boxes.set(r, new THREE.Box3()); boxes.get(r).expandByPoint(V(p[3 * i], p[3 * i + 1], p[3 * i + 2])); }
   return Array.from({ length: n }, (_, i) => { const b = boxes.get(root(i)), s = b.getSize(V(0, 0, 0)); return Math.max(s.x, s.y, s.z) < size ? b.getCenter(V(0, 0, 0)) : null; });
 }
+/** For `still`: 1 for places that belong to one of the shapes `body`, 0 for those of the shapes `arms` (whichever has the closest point). */
+export function stays(body, arms) {
+  const CELL = 0.02, cells = new Map(), cell = (p) => p.toArray().map((x) => Math.floor(x / CELL));
+  for (const [list, k] of [[body, 1], [arms, 0]]) for (const s of list) { const a = s.g.attributes.position; for (let i = 0; i < a.count; i++) { const p = V(a.getX(i), a.getY(i), a.getZ(i)), id = cell(p).join(); (cells.get(id) || cells.set(id, []).get(id)).push({ p, k }); } }
+  return (p) => { const [x, y, z] = cell(p); let d = 9, is = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) for (const q of cells.get([x + a, y + b, z + c].join()) || []) { const e = q.p.distanceToSquared(p); if (e < d) { d = e; is = q.k; } } return is; };
+}
 /** Returns the new joints and weights of the parts it changed. */
 function keepStill(f, still) {
   const { g } = f, fresh = new Map(), node = g.nodes.find((n) => n.skin != null), arm = g.skins[node.skin].joints.map((j) => /Bone_01[123678]/.test(g.nodes[j].name)), all = g.meshes[node.mesh].primitives.map((q) => ({ q, p: f.acc(q.attributes.POSITION), j: f.acc(q.attributes.JOINTS_0), w: f.acc(q.attributes.WEIGHTS_0) }));
@@ -376,76 +587,203 @@ function keepStill(f, still) {
 }
 /**
  * Spikes go with the cloth they grow on, never with an arm that happens to be near their tip.
- * parts: the spikes' materials, cloth: the cloth's, find: onSpike(...) of the spikes.
+ * parts: the spikes' materials, cloth: the cloth's, find: onSpike(...) of the spikes; where it says false, nothing changes.
  * still(p): how much (0 to 1) a place of the item stays with the body when an arm next to it is lifted (a hem that swings out).
+ * Only still, without parts: nothing but that.
  */
 function rootSpikes(f, { parts, cloth, find, still }) {
-  const { g } = f, fresh = still ? keepStill(f, still) : new Map(), named = (way) => g.meshes.flatMap((m) => m.primitives).filter((q) => way.test(g.materials[q.material].name)), read = (q) => fresh.get(q) || ({ p: f.acc(q.attributes.POSITION), j: f.acc(q.attributes.JOINTS_0), w: f.acc(q.attributes.WEIGHTS_0) }), base = named(cloth).map(read);
+  const { g } = f, fresh = still ? keepStill(f, still) : new Map(); if (!parts) return; const named = (way) => g.meshes.flatMap((m) => m.primitives).filter((q) => way.test(g.materials[q.material].name)), read = (q) => fresh.get(q) || ({ p: f.acc(q.attributes.POSITION), j: f.acc(q.attributes.JOINTS_0), w: f.acc(q.attributes.WEIGHTS_0) }), base = named(cloth).map(read);
   const CELL = 0.03, cells = new Map(), key = (x, y, z) => `${x},${y},${z}`, cell = (p) => p.toArray().map((x) => Math.floor(x / CELL)); base.forEach((b, k) => { for (let i = 0; i < b.p.length / 3; i++) { const p = V(b.p[3 * i], b.p[3 * i + 1], b.p[3 * i + 2]), id = key(...cell(p)); (cells.get(id) || cells.set(id, []).get(id)).push({ p, k, i }); } });
   const nearest = (p) => { const [x, y, z] = cell(p); let best = null, far = 9; for (let r = 1; !best && r < 6; r++) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) for (const q of cells.get(key(x + a, y + b, z + c)) || []) { const d = q.p.distanceToSquared(p); if (d < far) { far = d; best = q; } } return best; };
   for (const q of named(parts)) {
-    const { p } = read(q), n = p.length / 3, joints = new Uint8Array(4 * n), weights = new Uint8Array(4 * n);
-    for (let i = 0; i < n; i++) { const here = V(p[3 * i], p[3 * i + 1], p[3 * i + 2]), hit = find(fromRest(here)), from = nearest(hit && hit.down.length() > 0.008 ? toRestPoint(hit.root) : here), { j, w } = base[from.k]; for (let k = 0; k < 4; k++) { joints[4 * i + k] = j[4 * from.i + k]; weights[4 * i + k] = Math.round(w[4 * from.i + k] * 255); } weights[4 * i] += 255 - (weights[4 * i] + weights[4 * i + 1] + weights[4 * i + 2] + weights[4 * i + 3]); }
+    const own = read(q), { p } = own, n = p.length / 3, joints = new Uint8Array(4 * n), weights = new Uint8Array(4 * n);
+    for (let i = 0; i < n; i++) { const here = V(p[3 * i], p[3 * i + 1], p[3 * i + 2]), hit = find(fromRest(here), g.materials[q.material].name), from = hit === false ? { i } : nearest(hit && hit.down.length() > 0.008 ? toRestPoint(hit.root) : here), { j, w } = hit === false ? own : base[from.k]; for (let k = 0; k < 4; k++) { joints[4 * i + k] = j[4 * from.i + k]; weights[4 * i + k] = Math.round(w[4 * from.i + k] * 255); } weights[4 * i] += 255 - (weights[4 * i] + weights[4 * i + 1] + weights[4 * i + 2] + weights[4 * i + 3]); }
     q.attributes.JOINTS_0 = f.add(joints, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(weights, "VEC4", { target: 34962, normalized: true });
   }
 }
+/** A stiff shell on each shoulder (wide shoulder pads): every point of it moves the same way, `share` of it with the arm and the rest with the body, so that it neither bends nor swings into the head. */
+function rideAlong(f, { share }) {
+  const { g } = f, node = g.nodes.find((n) => n.skin != null), names = g.skins[node.skin].joints.map((j) => g.nodes[j].name), isArm = names.map((n) => /Bone_01[123678]/.test(n)), sums = { 1: [new Map(), new Map()], "-1": [new Map(), new Map()] }, list = g.meshes.flatMap((m) => m.primitives).map((q) => ({ q, p: f.acc(q.attributes.POSITION), j: f.acc(q.attributes.JOINTS_0), w: f.acc(q.attributes.WEIGHTS_0) })), side_ = (p, i) => (fromRest(V(p[3 * i], p[3 * i + 1], p[3 * i + 2])).z > 0 ? 1 : -1);
+  for (const { p, j, w } of list) for (let i = 0; i < p.length / 3; i++) for (let k = 0; k < 4; k++) { const b = j[4 * i + k], x = w[4 * i + k]; if (x > 0) { const m = sums[side_(p, i)][isArm[b] ? 0 : 1]; m.set(b, (m.get(b) || 0) + x); } }
+  const whole = Object.fromEntries(Object.entries(sums).map(([m, two]) => { const all = two.flatMap((map, k) => { const l = [...map].sort((a, b) => b[1] - a[1]).slice(0, 2), n = l.reduce((a, x) => a + x[1], 0) || 1; return l.map(([b, x]) => [b, (x / n) * (k ? 1 - share : share)]); }), w = all.map((x) => Math.round(255 * x[1])); w[0] += 255 - w.reduce((a, b) => a + b, 0); return [m, { j: all.map((x) => x[0]), w }]; }));
+  for (const { q, p } of list) { const n = p.length / 3, joints = new Uint8Array(4 * n), weights = new Uint8Array(4 * n); for (let i = 0; i < n; i++) { const { j, w } = whole[side_(p, i)]; for (let k = 0; k < j.length; k++) { joints[4 * i + k] = j[k]; weights[4 * i + k] = w[k]; } } q.attributes.JOINTS_0 = f.add(joints, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(weights, "VEC4", { target: 34962, normalized: true }); }
+}
 /** Gold that shines, room for clothes underneath, small normals, and everything packed. */
-export function finish(from, to, materials, { morphs = {}, swing, whole, rooted } = {}) {
+export function finish(from, to, materials, { morphs = {}, swing, whole, rooted, lies, still, ride, asOne } = {}) {
   const f = openGlb(from), { g } = f, names = Object.keys(morphs);
-  if (rooted) rootSpikes(f, rooted);
+  if (rooted) rootSpikes(f, rooted); if (ride) rideAlong(f, ride);
   for (const name of ["EXT_meshopt_compression", "KHR_mesh_quantization"]) for (const list of ["extensionsUsed", "extensionsRequired"]) if (!(g[list] ??= []).includes(name)) g[list].push(name);
   for (const m of g.materials) if (materials[m.name]?.metal) m.pbrMetallicRoughness.metallicFactor = materials[m.name].metal;
+  for (const m of g.materials) if (materials[m.name]?.art?.cut) { m.alphaMode = "MASK"; m.alphaCutoff = materials[m.name].art.cut; } // lace: real holes
+  for (const m of g.materials) if (materials[m.name]?.glitter) { if (!materials[m.name].glitter.whole) { m.alphaMode = "BLEND"; delete m.alphaCutoff; } m.extras = { ...m.extras, glitter: materials[m.name].glitter }; } // sheer lace with glitter (snow360Glitter.js)
+  for (const m of g.materials) if (materials[m.name]?.foil) { if (materials[m.name].foil.clear) m.alphaMode = "BLEND"; m.extras = { ...m.extras, foil: materials[m.name].foil }; } // rainbow foil (snow360Foil.js)
+  for (const m of g.materials) if (materials[m.name]?.glow) { m.emissiveFactor = [1, 1, 1].map(() => materials[m.name].glow); m.emissiveTexture = { ...m.pbrMetallicRoughness.baseColorTexture }; } // neon: it glows a little in its own colours
+  for (const m of g.materials) if (materials[m.name]?.neon) m.extras = { ...m.extras, neon: materials[m.name].neon }; // neon light (snow360Neon.js)
   for (const m of g.materials) if (materials[m.name]?.solid) { m.alphaMode = "BLEND"; m.pbrMetallicRoughness.baseColorFactor = [1, 1, 1, materials[m.name].solid]; } // glass: how much it hides
+  for (const m of g.materials) if (materials[m.name]?.gel) m.extras = { ...m.extras, gel: materials[m.name].gel }; // thick clear gel (snow360Gel.js)
   for (const mesh of g.meshes) {
     for (const q of mesh.primitives) {
       const p = f.acc(q.attributes.POSITION), n = f.acc(q.attributes.NORMAL), uv = f.acc(q.attributes.TEXCOORD_0), count = p.length / 3, small = new Int8Array(count * 4);
       for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) small[4 * i + k] = Math.round(n[3 * i + k] * 127);
       q.attributes.NORMAL = f.add(small, "VEC3", { target: 34962, normalized: true, stride: 4 }); q.attributes.TEXCOORD_0 = f.add(Float32Array.from(uv), "VEC2", { target: 34962 });
+      if (q.attributes.COLOR_0 != null && materials[g.materials[q.material].name]?.bright) q.attributes.COLOR_0 = f.add(Float32Array.from(f.acc(q.attributes.COLOR_0)), "VEC3", { target: 34962 }); // brighter than 1, for cloth with a dark picture
+      else if (q.attributes.COLOR_0 != null) { const c = f.acc(q.attributes.COLOR_0), t = new Uint8Array(4 * count).fill(255); for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) t[4 * i + k] = Math.round(255 * clamp(c[3 * i + k])); q.attributes.COLOR_0 = f.add(t, "VEC3", { target: 34962, normalized: true, stride: 4 }); }
       const swings = !!swing?.parts.test(g.materials[q.material].name), middle = whole && (!swing || g.materials[q.material].name.match(/_(Gold|Gems)$/)) && middles(p, f.acc(q.indices), whole / SCALE);
       if (names.length) q.targets = names.map((name) => { const d = new Float32Array(3 * count); for (let i = 0; i < count; i++) { const m = morphs[name](fromRest(middle?.[i] || V(p[3 * i], p[3 * i + 1], p[3 * i + 2])), swings); d.set([-m.z / SCALE, m.y / SCALE, m.x / SCALE].map((v) => Math.round(v * 8192) / 8192 /* a tenth of a millimetre: packs much smaller */), 3 * i); } return { POSITION: f.add(d, "VEC3", { target: 34962, bounds: true }) }; });
     }
     if (names.length) { mesh.weights = names.map(() => 0); mesh.extras = { ...mesh.extras, targetNames: names }; }
   }
   if (swing) addSwing(f, swing);
+  if (lies) addLying(f, lies);
+  if (still) addStill(f, still);
+  if (asOne) moveAsOne(f, asOne);
   f.pack(to);
+}
+/** Loose things that keep their shape (a bow of laces): asOne(p, material) says to which thing a point belongs (any name, or nothing); all points of a thing then move in the same way, as they do on average. */
+function moveAsOne(f, asOne) {
+  const { g } = f, list = g.meshes.flatMap((m) => m.primitives).map((q) => ({ q, p: f.acc(q.attributes.POSITION), j: f.acc(q.attributes.JOINTS_0), w: f.acc(q.attributes.WEIGHTS_0) })), sums = new Map();
+  for (const a of list) { a.of = Array.from({ length: a.p.length / 3 }, (_, i) => asOne(fromRest(V(a.p[3 * i], a.p[3 * i + 1], a.p[3 * i + 2])), g.materials[a.q.material].name) || null); a.of.forEach((id, i) => { if (!id) return; const m = sums.get(id) || sums.set(id, new Map()).get(id); for (let k = 0; k < 4; k++) if (a.w[4 * i + k] > 0) m.set(a.j[4 * i + k], (m.get(a.j[4 * i + k]) || 0) + a.w[4 * i + k]); }); }
+  const one = new Map([...sums].map(([id, m]) => { const l = [...m].sort((a, b) => b[1] - a[1]).slice(0, 4), n = l.reduce((a, x) => a + x[1], 0), w = l.map((x) => Math.round((255 * x[1]) / n)); w[0] += 255 - w.reduce((a, b) => a + b, 0); return [id, { j: l.map((x) => x[0]), w }]; }));
+  for (const { q, p, j, w, of } of list) {
+    if (!of.some(Boolean)) continue; const n = p.length / 3, J = Uint8Array.from(j), W = new Uint8Array(4 * n);
+    for (let i = 0; i < n; i++) { const x = of[i] && one.get(of[i]); if (x) for (let k = 0; k < 4; k++) { J[4 * i + k] = x.j[k] ?? 0; W[4 * i + k] = x.w[k] ?? 0; } else { for (let k = 0; k < 4; k++) W[4 * i + k] = Math.round(255 * w[4 * i + k]); W[4 * i] += 255 - (W[4 * i] + W[4 * i + 1] + W[4 * i + 2] + W[4 * i + 3]); } }
+    q.attributes.JOINTS_0 = f.add(J, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(W, "VEC4", { target: 34962, normalized: true });
+  }
+}
+/**
+ * Parts that stay stiff with one bone, whatever the game's own weights do there: toe caps keep their shape while the shin leans over them.
+ * pieces: [{ name, bone, at (a place inside), share(p, material) }], share: 0..1, how much a point belongs to it; the rest moves as before.
+ */
+export function addStill(f, pieces) {
+  const { g } = f, skins = g.nodes.filter((n) => n.mesh != null).map((n) => [g.skins[n.skin], g.meshes[n.mesh]]);
+  const world = (i) => { const up = g.nodes.findIndex((n) => n.children?.includes(i)), n = g.nodes[i], m = new THREE.Matrix4().compose(V(...(n.translation || [0, 0, 0])), new THREE.Quaternion(...(n.rotation || [0, 0, 0, 1])), V(...(n.scale || [1, 1, 1]))); return up < 0 ? m : world(up).multiply(m); };
+  for (const [skin, mesh] of skins) {
+    const first = skin.joints.length, inverse = [...f.acc(skin.inverseBindMatrices)];
+    for (const { name, bone, at } of pieces) {
+      const parent = skin.joints.find((j) => g.nodes[j].name === bone), here = new THREE.Matrix4().setPosition(toRestPoint(at)), t = V(0, 0, 0), r = new THREE.Quaternion(), s = V(0, 0, 0); world(parent).invert().multiply(here).decompose(t, r, s);
+      const id = g.nodes.push({ name: `Sway_${name}_0`, translation: t.toArray(), rotation: r.toArray(), scale: s.toArray() }) - 1; (g.nodes[parent].children ??= []).push(id); skin.joints.push(id); inverse.push(...here.clone().invert().toArray());
+    }
+    skin.inverseBindMatrices = f.add(Float32Array.from(inverse), "MAT4");
+    for (const q of mesh.primitives) {
+      const p = f.acc(q.attributes.POSITION), j = f.acc(q.attributes.JOINTS_0), w = f.acc(q.attributes.WEIGHTS_0), n = p.length / 3, J = new Uint8Array(4 * n), W = new Uint8Array(4 * n), material = g.materials[q.material].name;
+      for (let i = 0; i < n; i++) {
+        const here = fromRest(V(p[3 * i], p[3 * i + 1], p[3 * i + 2])), parts = pieces.map(({ share }, k) => [first + k, share(here, material)]), stiff = Math.min(1, parts.reduce((a, [, x]) => a + x, 0)), list = parts; for (let k = 0; k < 4; k++) list.push([j[4 * i + k], w[4 * i + k] * (1 - stiff)]);
+        const top = list.filter(([, x]) => x > 0.002).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((a, [, x]) => a + x, 0); let left = 255;
+        top.forEach(([b, x], k) => { const y = Math.min(left, Math.round((255 * x) / sum)); J[4 * i + k] = b; W[4 * i + k] = y; left -= y; }); W[4 * i] += left;
+      }
+      q.attributes.JOINTS_0 = f.add(J, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(W, "VEC4", { target: 34962, normalized: true });
+    }
+  }
+}
+/**
+ * A garland that lies on the clothes, cut into stiff pieces (snow360Garland.js), each with a bone of its own that hangs from the chest.
+ * pieces: [{ at (a frame: x along the garland, y up, z out from the body), feet: [{ p, hold }] (places on the cloth beneath), tips: [p] (its outermost places) }], hold(p) says
+ * which pieces a point belongs to: [[number, how much 0..1], ...]. loose: how close the cloth may come to it, in metres.
+ */
+export function addLying(f, { name, pieces, hold, loose = 0, bone: hangsFrom = "Bone_008" }) {
+  const { g } = f, skin = g.skins[g.nodes.find((n) => n.mesh != null).skin], chest = skin.joints.find((j) => g.nodes[j].name === hangsFrom), inverse = [...f.acc(skin.inverseBindMatrices)], first = skin.joints.length, turned = (d) => V(-d.z, d.y, d.x), short = (x) => Math.round(x * 1e4) / 1e4;
+  const world = (i) => { const up = g.nodes.findIndex((n) => n.children?.includes(i)), n = g.nodes[i], m = new THREE.Matrix4().compose(V(...(n.translation || [0, 0, 0])), new THREE.Quaternion(...(n.rotation || [0, 0, 0, 1])), V(...(n.scale || [1, 1, 1]))); return up < 0 ? m : world(up).multiply(m); }, from = world(chest).invert();
+  pieces.forEach(({ at, feet, tips = [] }, k) => {
+    const [x, y, z] = [0, 1, 2].map((c) => turned(V(0, 0, 0).setFromMatrixColumn(at, c)).normalize()), here = new THREE.Matrix4().makeBasis(x, y, z).setPosition(toRestPoint(V(0, 0, 0).setFromMatrixPosition(at))), back = here.clone().invert(), t = V(0, 0, 0), r = new THREE.Quaternion(), s = V(0, 0, 0); from.clone().multiply(here).decompose(t, r, s);
+    const id = g.nodes.push({ name: `Sway_${name}${k}_0`, translation: t.toArray(), rotation: r.toArray(), extras: { snow360Sway: JSON.stringify({ lies: { feet: feet.map(({ p, hold }) => [...toRestPoint(p).applyMatrix4(back).toArray().map(short), hold]), tips: tips.map((p) => toRestPoint(p).applyMatrix4(back).toArray().map(short)), loose } }) } }) - 1;
+    (g.nodes[chest].children ??= []).push(id); skin.joints.push(id); inverse.push(...back.toArray());
+  });
+  skin.inverseBindMatrices = f.add(Float32Array.from(inverse), "MAT4");
+  for (const q of g.meshes.flatMap((m) => m.primitives)) {
+    const p = f.acc(q.attributes.POSITION), n = p.length / 3, J = new Uint8Array(4 * n), W = new Uint8Array(4 * n);
+    for (let i = 0; i < n; i++) { let left = 255; const list = hold(fromRest(V(p[3 * i], p[3 * i + 1], p[3 * i + 2])), g.materials[q.material].name).sort((a, b) => b[1] - a[1]); list.forEach(([k, w], c) => { const x = Math.min(left, Math.round(255 * w)); J[4 * i + c] = first + k; W[4 * i + c] = x; left -= x; }); W[4 * i] += left; }
+    q.attributes.JOINTS_0 = f.add(J, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(W, "VEC4", { target: 34962, normalized: true });
+  }
 }
 /**
  * The parts named in `parts` become a mesh of their own that hangs from the head (or `bone`) on a chain of Sway_ bones (snow360HairSway.js).
  * A cape hangs on several: `lines` side by side, and across(p) says between which two a point lies (0 = on the first).
+ * Different things that swing by themselves: `chains` [{ name, line, settings }], and hold(p) says what a point hangs from: [[number of the
+ * chain, how much 0..1, how far down the chain 0..1 (if not simply the nearest place)], ...]; the rest of it stays with the head. A chain with a `bone` of its own hangs from that one (ribbons on both arms).
+ * A skirt: `skirt` { top, count, settings }, see skirtChains; or { chains, hold } made for it: what does not hang from them keeps its own bones.
  */
-export function addSwing(f, { name, parts, line, lines = [line], across = () => 0, settings, bone: hangsFrom = "Bone_015", stiff = false }) {
+export function addSwing(f, { name, parts, line, lines = [line], across = () => 0, settings, bone: hangsFrom = "Bone_015", stiff = false, chains: own_, hold, skirt }) {
   const { g } = f, node = g.nodes.find((n) => n.mesh != null), mesh = g.meshes[node.mesh], skin = g.skins[node.skin], own = mesh.primitives.filter((q) => parts.test(g.materials[q.material].name)), head = skin.joints.find((j) => g.nodes[j].name === hangsFrom);
   const world = (i) => { const up = g.nodes.findIndex((n) => n.children?.includes(i)), n = g.nodes[i], m = new THREE.Matrix4().compose(new THREE.Vector3(...(n.translation || [0, 0, 0])), new THREE.Quaternion(...(n.rotation || [0, 0, 0, 1])), new THREE.Vector3(...(n.scale || [1, 1, 1]))); return up < 0 ? m : world(up).multiply(m); };
-  const COUNT = stiff ? 2 : 4, inverse = [...f.acc(skin.inverseBindMatrices)], joints = [...skin.joints], first = joints.length, headJoint = joints.indexOf(head);
-  const chains = lines.map((l, c) => {
-    const curve = new THREE.CatmullRomCurve3(l.map(toRestPoint), false, "centripetal"); let parent = head, from = world(head);
+  if (skirt?.chains) ({ chains: own_, hold } = skirt); else if (skirt) ({ chains: own_, hold } = skirtChains(own.map((q) => ({ p: f.acc(q.attributes.POSITION), index: f.acc(q.indices) })), skirt));
+  const COUNT = stiff ? 2 : 4, LAST = skirt ? COUNT - 1 : COUNT /* a skirt's last joint sits on its hem */, inverse = [...f.acc(skin.inverseBindMatrices)], joints = [...skin.joints], first = joints.length, headJoint = joints.indexOf(head);
+  const holders = [], chains = (own_ || lines.map((l, c) => ({ name: `${name}${lines.length > 1 ? c : ""}`, line: l, settings }))).map(({ name, line, settings, bone: own }) => {
+    const holder = own ? skin.joints.find((j) => g.nodes[j].name === own) : head; holders.push(joints.indexOf(holder));
+    const curve = new THREE.CatmullRomCurve3(line.map(toRestPoint), false, "centripetal"); let parent = holder, from = world(holder);
     for (let i = 0; i < COUNT; i++) {
-      const here = new THREE.Matrix4().setPosition(curve.getPointAt(i / COUNT)), t = new THREE.Vector3(), r = new THREE.Quaternion(), s = new THREE.Vector3(); from.clone().invert().multiply(here).decompose(t, r, s);
-      const id = g.nodes.push({ name: `Sway_${name}${lines.length > 1 ? c : ""}_${i}`, translation: t.toArray(), rotation: r.toArray(), scale: s.toArray(), ...(i ? {} : { extras: { snow360Sway: JSON.stringify(settings) } }) }) - 1;
+      const here = new THREE.Matrix4().setPosition(curve.getPointAt(i / LAST)), t = new THREE.Vector3(), r = new THREE.Quaternion(), s = new THREE.Vector3(); from.clone().invert().multiply(here).decompose(t, r, s);
+      const id = g.nodes.push({ name: `Sway_${name}_${i}`, translation: t.toArray(), rotation: r.toArray(), scale: s.toArray(), ...(i ? {} : { extras: { snow360Sway: JSON.stringify(settings) } }) }) - 1;
       (g.nodes[parent].children ??= []).push(id); joints.push(id); inverse.push(...here.clone().invert().toArray()); parent = id; from = here;
     }
     return Array.from({ length: 81 }, (_, i) => curve.getPointAt(i / 80));
   });
   const both = g.skins.push({ joints, inverseBindMatrices: f.add(Float32Array.from(inverse), "MAT4") }) - 1, P = new THREE.Vector3();
   for (const q of own) {
-    const p = f.acc(q.attributes.POSITION), n = p.length / 3, J = new Uint8Array(4 * n), W = new Uint8Array(4 * n);
+    const p = f.acc(q.attributes.POSITION), n = p.length / 3, J = new Uint8Array(4 * n), W = new Uint8Array(4 * n), ownJ = skirt?.chains && f.acc(q.attributes.JOINTS_0), ownW = skirt?.chains && f.acc(q.attributes.WEIGHTS_0);
     for (let i = 0; i < n; i++) {
       if (stiff) { J[4 * i] = first; W[4 * i] = 255; continue; }
       P.set(p[3 * i], p[3 * i + 1], p[3 * i + 2]); const share = new Map(), beside = lines.length > 1 ? clamp(across(fromRest(P)), 0, lines.length - 1) : 0, c = Math.min(Math.max(0, lines.length - 2), Math.floor(beside));
-      for (const [chain, part] of [[c, 1 - beside + c], [c + 1, beside - c]]) {
+      const hung = hold ? hold(fromRest(P)) : [[c, 1 - beside + c], [c + 1, beside - c]]; if (hung.some(([, w]) => !(w >= 0))) throw new Error(`${name}: no share for the point ${P.toArray()}`); if (hold) { const rest = Math.max(0, 1 - hung.reduce((a, [, w]) => a + w, 0)), own = ownJ ? smooth(0.6, 1, rest) : 0; share.set(headJoint, rest * (1 - own)); if (own) for (let k = 0; k < 4; k++) share.set(ownJ[4 * i + k], (share.get(ownJ[4 * i + k]) || 0) + rest * own * ownW[4 * i + k]); }
+      for (const [chain, part, along] of hung) {
         if (part < 0.002) continue;
-        let best = 0, near = 9; chains[chain].forEach((d, k) => { const e = d.distanceTo(P); if (e < near) { near = e; best = k / 80; } });
-        const x = best * COUNT - 0.5, a = Math.floor(x), k = smooth(0, 1, x - a), bone = (b) => (b < 0 ? headJoint : first + chain * COUNT + Math.min(COUNT - 1, b));
+        let best = along ?? 0, near = 9; if (along === undefined) chains[chain].forEach((d, k) => { const e = d.distanceTo(P); if (e < near) { near = e; best = k / 80; } });
+        const x = best * LAST - 0.5, a = Math.floor(x), k = smooth(0, 1, x - a), bone = (b) => (b < 0 ? holders[chain] : first + chain * COUNT + Math.min(LAST - 1, b));
         for (const [b, w] of [[bone(a), 1 - k], [bone(a + 1), k]]) share.set(b, (share.get(b) || 0) + w * part);
       }
-      const list = [...share].filter(([, w]) => w > 0.002).sort((a, b) => b[1] - a[1]), sum = list.reduce((a, [, w]) => a + w, 0); let left = 255;
+      const list = [...share].filter(([, w]) => w > 0.002).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = list.reduce((a, [, w]) => a + w, 0); let left = 255;
       list.forEach(([b, w], k) => { const x = Math.min(left, Math.round((255 * w) / sum)); J[4 * i + k] = b; W[4 * i + k] = x; left -= x; }); W[4 * i] += left;
     }
     q.attributes.JOINTS_0 = f.add(J, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(W, "VEC4", { target: 34962, normalized: true });
   }
   mesh.primitives = mesh.primitives.filter((q) => !own.includes(q)); const id = g.nodes.push({ name: `${node.name}_${name}`, mesh: g.meshes.push({ name: `${node.name}_${name}`, primitives: own, ...(mesh.weights && { weights: [...mesh.weights], extras: { ...mesh.extras } }) }) - 1, skin: both }) - 1; g.nodes.find((n) => n.children?.includes(g.nodes.indexOf(node))).children.push(id);
 }
+/**
+ * The chains of a skirt, for addSwing: `count` of them around it, from the height `top` down to the hem along the inside of its innermost cloth, so
+ * that legs and shoes can push it from within (snow360SkirtRoom.js). What lies at the same place around and at the same height hangs from the
+ * same bones, however far out: frills, ribbons and bows stay on each other. Everything in kit units; parts: [{ p, index }] at rest.
+ */
+export function skirtChains(parts, { top, count = 8, settings }) {
+  const all = parts.map(({ p, index }) => { const g = new THREE.BufferGeometry(), q = new Float32Array(p.length); for (let i = 0; i < p.length; i += 3) fromRest(V(p[i], p[i + 1], p[i + 2])).toArray(q, i); g.setAttribute("position", new THREE.BufferAttribute(q, 3)); g.setIndex([...index]); return new MeshBVH(g); });
+  const ray = new THREE.Ray(), inner = (y, t) => { ray.origin.set(C, y, 0); ray.direction.copy(way(t)); return Math.min(...all.map((bvh) => bvh.raycastFirst(ray, THREE.DoubleSide)?.distance ?? 9)); }, each = TAU / count, STEPS = 24;
+  const chains = Array.from({ length: count }, (_, c) => {
+    const ring = (y) => Array.from({ length: 9 }, (_, k) => inner(y, (c + (k - 4) / 8) * each)).filter((r) => r < 9); let hem = top; while (hem > 0.02 && ring(hem - 0.01).length > 6) hem -= 0.01;
+    const line = []; for (let i = 0; i <= STEPS; i++) { const y = lerp(top, hem, i / STEPS), r = Math.min(...ring(y)); line.push([y, r]); }
+    for (let i = STEPS - 1; i >= 0; i--) line[i][1] = Math.min(line[i][1], line[i + 1][1]); // never wider above than below
+    const soft = line.map(([y], i) => { const l = [-2, -1, 0, 1, 2].map((d) => line[Math.min(STEPS, Math.max(0, i + d))][1]); return [y, l.reduce((a, b) => a + b, 0) / 5]; });
+    return { name: `Skirt${c}`, settings, line: soft.map(([y, r]) => V(C, y, 0).addScaledVector(way(c * each), r)), hem };
+  });
+  // How far down a chain a height is, by the length of the line.
+  const down = chains.map(({ line }) => { const far = [0]; for (let i = 1; i < line.length; i++) far.push(far[i - 1] + line[i].distanceTo(line[i - 1])); return (y) => { if (y >= line[0].y) return 0; if (y <= line.at(-1).y) return 1; let i = 0; while (line[i + 1].y > y) i++; return lerp(far[i], far[i + 1], (line[i].y - y) / (line[i].y - line[i + 1].y)) / far.at(-1); }; });
+  const hold = (p) => { const x = ((((Math.atan2(p.z, p.x - C) / each) % count) + count) % count), a = Math.floor(x) % count, b = (a + 1) % count, share = smooth(top + 0.05, top - 0.03, p.y); return [[a, (1 - (x - Math.floor(x))) * share, down[a](p.y)], [b, (x - Math.floor(x)) * share, down[b](p.y)]]; };
+  return { chains, hold };
+}
 export const toRestPoint = (p) => V(-p.z / SCALE, p.y / SCALE, (p.x - 0.16) / SCALE);
+
+/**
+ * A piece of the user's model, already in the friend's size, cut into cloths and laid flat (art/wardrobe_shapes/<file>, made by from_model/).
+ * Gives one shape for each cloth: { 0: black, 1: white, ... }; their uv are units on the cloth, v running down along the threads.
+ */
+export function modelOf(file) {
+  const b = fs.readFileSync(path.join(REPO, "art/wardrobe_shapes", file)), n = b.readUInt32LE(0), t = b.readUInt32LE(4), f = Array.from({ length: 10 }, (_, i) => b.readFloatLE(8 + 4 * i)); let at = 48;
+  const part = (K, count) => { const a = new K(b.buffer.slice(b.byteOffset + at, b.byteOffset + at + count * K.BYTES_PER_ELEMENT)); at += count * K.BYTES_PER_ELEMENT; return a; }, P = part(Uint16Array, 3 * n), U = part(Uint16Array, 2 * n), N = part(Int8Array, 3 * n), L = part(Uint8Array, t); at += at % 2; const T = part(Uint16Array, 3 * t), cloths = {};
+  for (const l of new Set(L)) {
+    const to = new Map(), pos = [], nor = [], uv = [], index = [];
+    for (let i = 0; i < t; i++) if (L[i] === l) for (let k = 0; k < 3; k++) { const v = T[3 * i + k]; if (!to.has(v)) { to.set(v, to.size); for (let c = 0; c < 3; c++) { pos.push(f[c] + (P[3 * v + c] / 65535) * f[3 + c]); nor.push(N[3 * v + c] / 127); } for (let c = 0; c < 2; c++) uv.push(f[6 + c] + (U[2 * v + c] / 65535) * f[8 + c]); } index.push(to.get(v)); }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(index); g.normalizeNormals(); cloths[l] = { g, uv: Float32Array.from(uv), pat: Float32Array.from(uv) };
+  }
+  return cloths;
+}
+/** Puts a fabric on cloths of modelOf(). */
+export function laid(cloth, shapes, { scale = 1, turn = false } = {}) { for (const s of shapes) for (let i = 0; i < s.uv.length; i += 2) { const u = s.uv[i] / scale, v = s.uv[i + 1] / scale; s.uv[i] = (turn ? v : u) / cloth.wide; s.uv[i + 1] = (turn ? -u : v) / cloth.tall; } return shapes; }
+
+/** The same shapes with fewer triangles where they are flat; every point that stays keeps its place on the cloth. */
+export function light(shapes, share = 0.38, error = 0.012, edges = false /* true: edges keep all their points, for pieces that meet there */) {
+  for (const { g, uv } of shapes) {
+    const P = Float32Array.from(g.attributes.position.array), N = g.attributes.normal.array, n = P.length / 3, A = new Float32Array(5 * n); for (let i = 0; i < n; i++) { A.set([N[3 * i], N[3 * i + 1], N[3 * i + 2], uv[2 * i], uv[2 * i + 1]], 5 * i); }
+    const T = Uint32Array.from(g.index.array); g.setIndex([...MeshoptSimplifier.simplifyWithAttributes(T, P, 3, A, 5, [0.35, 0.35, 0.35, 0.1, 0.1], null, 3 * Math.round((share * T.length) / 3), error, edges ? ["LockBorder"] : ["Prune"])[0]]);
+  }
+  return shapes;
+}
 
 /** Builds the items named on the command line (all when none is named) into public/models, or the folder after --out. */
 export async function makeItems(ITEMS) {

@@ -2,7 +2,7 @@
 //
 //   node tools/wardrobe/leggings.mjs [strawberry-leggings sweet-treats-leggings ...] [--friends cat,bear,penguin] [--out <folder>]
 //
-// Reads public/models/pastel-leggings-<cat|bear|penguin>.glb (not changed) and writes <look>-<cat|bear|penguin>.glb.
+// Reads art/character/control_rig/originals/new-cloth/pastel-leggings-<cat|bear|penguin>.glb (not changed) and writes <look>-<cat|bear|penguin>.glb.
 // Koala, kangaroo and tiger wear the cat's, like with the Pastel Leggings.
 //   edges    the waist and the two hems are smoothed (the Pastel Leggings have small nicks there)
 //   picture  every drawing is laid on the cloth by itself, so none is stretched between the legs
@@ -274,7 +274,7 @@ const WIDTH = { VEC2: 2, VEC3: 3, VEC4: 4 };
 for (const id of wanted) for (const friend of FRIENDS) {
   const look = LOOKS[id], groups = [];
   for (const group of look.print) groups.push({ ...group, stamps: await Promise.all(group.drawings.map(([picture, long]) => stamp(picture, long))) });
-  const f = openGlb(path.join(MODELS, `pastel-leggings-${friend}.glb`));
+  const f = openGlb(path.join(REPO, `art/character/control_rig/originals/new-cloth/pastel-leggings-${friend}.glb`));
   const part = f.g.meshes[0].primitives[0];
   const read = (id) => { const all = f.acc(id), n = WIDTH[f.g.accessors[id].type]; return Array.from({ length: all.length / n }, (_, i) => [...all.subarray(n * i, n * i + n)]); };
   const index = [...f.acc(part.indices)];

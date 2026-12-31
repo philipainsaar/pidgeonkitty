@@ -166,17 +166,5 @@ export default function Snow360IcecreamPowerScene({remaining=0,mobile=false,spee
     </>}
     {!mobile && <canvas ref={canvasRef}
       style={{position:"absolute",inset:0,width:"100%",height:"100%",display:"block"}}/>}
-    {!sprinklesOnly&&remaining>7.6&&<div className="snow360-candy-title"
-      style={{position:"absolute",top:"34%",left:"50%",transform:"translateX(-50%)",
-        whiteSpace:"nowrap",maxWidth:"95vw",color:"#fff4ff",
-        font:"1000 clamp(18px,4vw,32px) Fredoka,system-ui,sans-serif",letterSpacing:".07em",
-        textShadow:"0 0 18px #f49ccd,1px 2px #a367a1",textAlign:"center"}}>
-      ✦ ICE-CREAM POWER ✦
-    </div>}
-    <style>{`
-      @keyframes snow360CandyTitle {from{opacity:0;transform:translate(-50%,15px) scale(.76)}25%{opacity:1;transform:translate(-50%,0) scale(1.08)}70%{opacity:1}to{opacity:0;transform:translate(-50%,-9px) scale(1)}}
-      .snow360-candy-title{animation:snow360CandyTitle 1.55s ease both}
-      @media(prefers-reduced-motion:reduce){.snow360-candy-title{animation:none!important}}
-    `}</style>
   </div>;
 }

@@ -5,7 +5,7 @@
  * point and carries `extras.snow360Held` (JSON):
  *   { heldItem, pawBone: "Bone_013", orientBone: "Bone_000", pawRest: [x,y,z], balloon? }
  * The item is NOT skinned to the paw, so it doesn't swing around with the arm:
- *   - position: follows the right paw centre (pawRest carried by pawBone)
+ *   - position: follows the right paw centre (pawRest carried by the last bone of the arm that begins with pawBone)
  *   - rotation: the upright, relaxed look of the idle pose, carried only by the hips
  *     (orientBone), so whole-body moves like flips still take it along
  *   - balloon: floats up on a damped spring above the paw (world up), and the string
@@ -18,7 +18,9 @@
  * every frame AFTER the AnimationMixer update, and held.dispose() when unequipped.
  */
 import * as THREE from "three";
+import { ARM_CHAINS } from "./snow360ArmChains.js";
 import { withMetalShine } from "./snow360MetalShine.js";
+import { foldOnSnow, withSnowFold } from "./snow360SnowFold.js";
 
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
@@ -185,7 +187,8 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
     return null;
   }
   const names = body.skeleton.bones.map((b) => b.name);
-  const iPaw = names.indexOf(config.pawBone);
+  const iArm = names.indexOf(config.pawBone);
+  const iPaw = Math.max(iArm, names.indexOf(ARM_CHAINS.find(([shoulder]) => shoulder === config.pawBone)?.at(-1)));
   const iHip = names.indexOf(config.orientBone);
   // pawRest is in character rest space; bring it into the body mesh's geometry space
   // (the space skinning starts from). characterToGeometry also turns the bone deform
@@ -195,7 +198,7 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
 
   const item = found.root.clone(true);
   item.traverse((o) => {
-    if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; o.material = withMetalShine(o.material); }
+    if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; o.material = withSnowFold(withMetalShine(o.material)); foldOnSnow(o, character); }
   });
   // Item bounds around the grip (item space), for the arm lift.
   item.position.set(0, 0, 0); item.quaternion.identity(); item.scale.set(1, 1, 1);
@@ -208,6 +211,7 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
   }
   parent.add(item);
 
+  let away = null; // 1 = put away, because the paws are needed (climbing, crawling)
   const paw = new THREE.Vector3();
   const hipQ = new THREE.Quaternion();
   const scale = new THREE.Vector3(1, 1, 1);
@@ -222,6 +226,7 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
     paw.copy(pawRest).applyMatrix4(_m);
     boneDeformWorld(body, iHip, _m).multiply(characterToGeometry);
     _m.decompose(_p, hipQ, scale);
+    scale.multiplyScalar(Math.max(0.01, 1 - away));
     body.matrixWorld.decompose(_p, bodyQ, _s);
   }
 
@@ -279,7 +284,7 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
   }
 
   // ---- arm lift: swing the arm up (about the character's forward axis) so the item clears the ground
-  const arm = body.skeleton.bones[iPaw];
+  const arm = body.skeleton.bones[iArm];
   const lift = { angle: 0, base: new THREE.Quaternion(), written: null, max: 1.5, clearance: 0.03 };
   const pivot = new THREE.Vector3();
   const axis = new THREE.Vector3();
@@ -300,9 +305,13 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
     return pivot.y + _v.copy(r).applyAxisAngle(axis, angle).y;
   }
 
-  function applyLift(dt) {
-    // The mixer rewrites the arm only if the clip animates it: otherwise undo last frame's lift.
+  /** The mixer rewrites the arm only if the clip animates it: otherwise undo last frame's lift. */
+  function lowerArm() {
     if (lift.written && arm.quaternion.equals(lift.written)) arm.quaternion.copy(lift.base);
+  }
+
+  function applyLift(dt) {
+    lowerArm();
     lift.base.copy(arm.quaternion);
     samplePose();
     ground.setFromMatrixPosition(character.matrixWorld);
@@ -339,6 +348,15 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
     /** Current arm lift in radians (0 when the item clears the ground on its own). */
     get armLift() { return lift.angle; },
     update(dt = 1 / 60) {
+      const busy = character.userData.snow360PawsBusy > 0.4 ? 1 : 0;
+      away = away === null ? busy : away + Math.sign(busy - away) * Math.min(Math.abs(busy - away), dt * 6);
+      item.visible = away < 1;
+      if (!item.visible) {
+        lowerArm();
+        lift.angle = 0; lift.written = null;
+        if (balloon) balloon.started = false;
+        return;
+      }
       if (balloon) samplePose();
       else applyLift(dt);
       if (balloon) {
@@ -351,7 +369,7 @@ export function attachHeldItem(character, gltfScene, { parent = character } = {}
     /** Snap the balloon back above the paw (after a teleport or character switch). */
     reset() { if (balloon) balloon.started = false; },
     dispose() {
-      if (lift.written && arm.quaternion.equals(lift.written)) arm.quaternion.copy(lift.base);
+      lowerArm();
       item.removeFromParent();
       balloon?.string?.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); // our private copy
     },

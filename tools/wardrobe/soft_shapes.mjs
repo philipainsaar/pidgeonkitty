@@ -204,7 +204,7 @@ export function second(body, keep, off, { soft = 2, triangles, arms = false, leg
   let index = [];
   for (let i = 0; i < tri.length; i += 3) if (good[tri[i]] && good[tri[i + 1]] && good[tri[i + 2]]) index.push(tri[i], tri[i + 1], tri[i + 2]);
   // Small loose crumbs at the edge go.
-  { const up = new Map(), top = (x) => { while (up.get(x) !== undefined && up.get(x) !== x) x = up.get(x); return x; }; for (let i = 0; i < index.length; i += 3) for (const k of [1, 2]) { const a = top(index[i]), b = top(index[i + k]); if (a !== b) up.set(a, b); } const size = new Map(); for (let i = 0; i < index.length; i += 3) { const t = top(index[i]); size.set(t, (size.get(t) || 0) + 1); } index = index.filter((_, i) => size.get(top(index[3 * Math.floor(i / 3)])) > 60); }
+  { const up = new Map(), top = (x) => { for (let n; (n = up.get(x)) !== undefined && n !== x; x = n) { const far = up.get(n); if (far !== undefined) up.set(x, far); } return x; }; for (let i = 0; i < index.length; i += 3) for (const k of [1, 2]) { const a = top(index[i]), b = top(index[i + k]); if (a !== b) up.set(a, b); } const size = new Map(); for (let i = 0; i < index.length; i += 3) { const t = top(index[i]); size.set(t, (size.get(t) || 0) + 1); } index = index.filter((_, i) => size.get(top(index[3 * Math.floor(i / 3)])) > 60); }
   if (triangles && index.length / 3 > triangles) index = Array.from(MeshoptSimplifier.simplify(Uint32Array.from(index), Float32Array.from(out.flatMap((p) => p.toArray())), 3, triangles * 3, 0.02)[0]);
   // Patterns: 0 = body, 1 / 2 = left / right arm, 3 / 4 = left / right leg below the height `legs`, 5 / 6 = what looks up / down.
   const ends = [1, -1].map((s) => { const a = body.bone(s > 0 ? "Bone_013" : "Bone_018"), b = body.bone(s > 0 ? "Bone_011" : "Bone_016"), d = b.clone().sub(a).normalize(), y = V(0, 1, 0).addScaledVector(d, -d.y).normalize(); return { a, d, y, x: y.clone().cross(d), s }; });
@@ -292,13 +292,17 @@ async function picture(shapes, { size = 1024, gap = 5, quality = 88 }) {
   return result;
 }
 
-/** Writes shapes as a .glb without bones. materials: { name: { shapes, size, rough, sheen, coat, fur, tile, art } }. */
+/**
+ * Writes shapes as a .glb without bones. materials: { name: { shapes, size, rough, sheen, coat, fur, tile, art } }.
+ * A shape may have tint(p, a, b): a colour that its picture is multiplied with, point by point, for slow changes of colour over a repeated fabric.
+ */
 export async function writeShapes(file, node, materials) {
   const g = { asset: { version: "2.0", generator: "SNOW360 soft shapes" }, extensionsUsed: ["EXT_texture_webp", "EXT_meshopt_compression"], extensionsRequired: ["EXT_texture_webp"], scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: node, mesh: 0 }], meshes: [{ name: node, primitives: [] }], materials: [], textures: [], images: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }], accessors: [], bufferViews: [], buffers: [] };
   const parts = []; let length = 0;
   const put = (data) => { const b = Buffer.from(data.buffer, data.byteOffset, data.byteLength), o = length; parts.push(b, Buffer.alloc((4 - (b.length % 4)) % 4)); length += Math.ceil(b.length / 4) * 4; g.bufferViews.push({ buffer: 0, byteOffset: o, byteLength: b.length }); return g.bufferViews.length - 1; };
   const accessor = (data, type, more = {}) => { const n = { SCALAR: 1, VEC2: 2, VEC3: 3 }[type]; g.accessors.push({ bufferView: put(data), componentType: data instanceof Float32Array ? 5126 : data instanceof Uint16Array ? 5123 : 5125, count: data.length / n, type, ...more }); return g.accessors.length - 1; };
-  const texture = (webp) => { g.images.push({ bufferView: put(webp), mimeType: "image/webp" }); g.textures.push({ sampler: 0, extensions: { EXT_texture_webp: { source: g.images.length - 1 } } }); return { index: g.textures.length - 1 }; };
+  const known = new Map(), texture = (webp) => { if (!known.has(webp)) known.set(webp, newTexture(webp)); return { index: known.get(webp).index }; }; // the same picture only once
+  const newTexture = (webp) => { g.images.push({ bufferView: put(webp), mimeType: "image/webp" }); g.textures.push({ sampler: 0, extensions: { EXT_texture_webp: { source: g.images.length - 1 } } }); return { index: g.textures.length - 1 }; };
   const use = (name, value) => { if (!g.extensionsUsed.includes(name)) g.extensionsUsed.push(name); return { [name]: value }; };
   const report = [];
   for (const [name, m] of Object.entries(materials)) {
@@ -310,17 +314,19 @@ export async function writeShapes(file, node, materials) {
       for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = m.paint(roll(x, y)); for (let k = 0; k < 3; k++) data[3 * (y * S + x) + k] = toByte(c[k]); }
       art = { map: await sharp(data, { raw: { width: S, height: S, channels: 3 } }).webp({ quality: 90 }).toBuffer(), unit: m.tile }; for (const s of shapes) for (let i = 0; i < s.uv.length; i++) s.uv[i] /= m.tile;
     } else art = await picture(shapes, m);
-    const count = shapes.reduce((n, s) => n + s.g.attributes.position.count, 0), pos = new Float32Array(3 * count), nor = new Float32Array(3 * count), uv = new Float32Array(2 * count), index = []; let base = 0;
+    const count = shapes.reduce((n, s) => n + s.g.attributes.position.count, 0), pos = new Float32Array(3 * count), nor = new Float32Array(3 * count), uv = new Float32Array(2 * count), index = [], tints = shapes.some((s) => s.tint) && new Float32Array(3 * count).fill(1); let base = 0;
+    if (tints) for (const s of shapes) { const P = s.g.attributes.position; if (s.tint) for (let i = 0; i < P.count; i++) tints.set(s.tint(V(P.getX(i), P.getY(i), P.getZ(i)), s.pat[2 * i], s.pat[2 * i + 1]), 3 * (base + i)); base += P.count; } base = 0;
     for (const s of shapes) { const P = s.g.attributes.position, N = s.g.attributes.normal; for (let i = 0; i < P.count; i++) { const p = toRest(V(P.getX(i), P.getY(i), P.getZ(i))); p.toArray(pos, 3 * (base + i)); nor.set([-N.getZ(i), N.getY(i), N.getX(i)], 3 * (base + i)); uv.set([s.uv[2 * i], s.uv[2 * i + 1]], 2 * (base + i)); } for (const i of s.g.index.array) index.push(base + i); base += P.count; }
     // Order the points the way they are used and drop unused ones: smaller files, faster drawing.
     const [order, used] = MeshoptEncoder.reorderMesh(Uint32Array.from(index), true, true), re = (a, n) => { const o = new Float32Array(used * n); for (let i = 0; i < count; i++) if (order[i] !== 0xffffffff) for (let k = 0; k < n; k++) o[order[i] * n + k] = a[i * n + k]; return o; };
     const list = MeshoptEncoderIndex(index, order), P = re(pos, 3), lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9]; for (let i = 0; i < P.length; i++) { lo[i % 3] = Math.min(lo[i % 3], P[i]); hi[i % 3] = Math.max(hi[i % 3], P[i]); }
-    const material = { name, doubleSided: true, pbrMetallicRoughness: { baseColorTexture: texture(art.map), metallicFactor: 0, roughnessFactor: m.rough ?? 0.9 }, ...(art.normal ? { normalTexture: texture(art.normal) } : {}), extensions: { ...(m.sheen ? use("KHR_materials_sheen", { sheenColorFactor: ink(m.sheenColor || "#ffffff").map((x) => +(x * m.sheen).toFixed(4)), sheenRoughnessFactor: 0.5 }) : {}), ...(m.coat ? use("KHR_materials_clearcoat", { clearcoatFactor: m.coat, clearcoatRoughnessFactor: 0.35 }) : {}) } };
+    const material = { name, doubleSided: true, pbrMetallicRoughness: { baseColorTexture: texture(art.map), metallicFactor: 0, roughnessFactor: m.rough ?? 0.9 }, ...(art.normal ? { normalTexture: texture(art.normal) } : {}), ...(art.orm ? { occlusionTexture: { ...texture(art.orm), strength: m.hollow ?? 1 }, extras: { relief: { light: m.relief ?? 1, shine: m.shine ?? 1 } } } : {}), extensions: { ...(m.sheen ? use("KHR_materials_sheen", { sheenColorFactor: ink(m.sheenColor || "#ffffff").map((x) => +(x * m.sheen).toFixed(4)), sheenRoughnessFactor: 0.5 }) : {}), ...(m.coat ? use("KHR_materials_clearcoat", { clearcoatFactor: m.coat, clearcoatRoughnessFactor: 0.35 }) : {}) } };
+    if (art.orm) Object.assign(material.pbrMetallicRoughness, { metallicRoughnessTexture: texture(art.orm), roughnessFactor: Math.min(1, (m.rough ?? 0.9) / 0.75) }); // shadow, shine and metal in one picture
     if (!Object.keys(material.extensions).length) delete material.extensions;
     if (m.fur) material.extras = { fur: { ...m.fur, length: +(m.fur.length / SCALE).toFixed(4), density: Math.round(art.unit / m.fur.hair), hair: undefined } };
     g.materials.push(material);
-    g.meshes[0].primitives.push({ attributes: { POSITION: accessor(P, "VEC3", { min: lo, max: hi }), NORMAL: accessor(re(nor, 3), "VEC3"), TEXCOORD_0: accessor(re(uv, 2), "VEC2") }, indices: accessor(used < 65536 ? Uint16Array.from(list) : Uint32Array.from(list), "SCALAR"), material: g.materials.length - 1 });
-    report.push(`${name} ${list.length / 3} triangles, picture ${((art.map.length + (art.normal?.length || 0)) / 1000) | 0} kB, ${(1000 * art.unit / (m.art ? art.size : m.tile ? 256 : m.size || 1024) / SCALE).toFixed(1)} mm a pixel`);
+    g.meshes[0].primitives.push({ attributes: { POSITION: accessor(P, "VEC3", { min: lo, max: hi }), NORMAL: accessor(re(nor, 3), "VEC3"), TEXCOORD_0: accessor(re(uv, 2), "VEC2"), ...(tints ? { COLOR_0: accessor(re(tints, 3), "VEC3") } : {}) }, indices: accessor(used < 65536 ? Uint16Array.from(list) : Uint32Array.from(list), "SCALAR"), material: g.materials.length - 1 });
+    report.push(`${name} ${list.length / 3} triangles, picture ${((art.map.length + (art.normal?.length || 0) + (art.orm?.length || 0)) / 1000) | 0} kB, ${(1000 * art.unit / (m.art ? art.size : m.tile ? 256 : m.size || 1024) / SCALE).toFixed(1)} mm a pixel`);
   }
   g.buffers.push({ byteLength: length });
   const json = Buffer.from(JSON.stringify(g)), J = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 32)]), head = Buffer.alloc(20), mid = Buffer.alloc(8);

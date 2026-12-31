@@ -7,8 +7,8 @@ import { useSnowModel, SnowGLBInstances, SnowGLBVisual } from "./snow64VisualMod
 import { useSnow64Texture } from "./snow64VisualMaterials";
 import { resolveSnow360Rider } from "./snow360RiderConfig";
 import useSnow360Character from "./useSnow360Character";
-import { STUDIO_MOMENTS, WELCOME_MOMENTS, createFriendMoments } from "./snow360FriendMoments";
-import { frameFriend, slideView } from "./snow360StudioFrame";
+import { STUDIO_MOMENTS, WELCOME_MOMENTS, createFriendMoments, likesMove } from "./snow360FriendMoments";
+import { frameFriend, glide, slideView, standing } from "./snow360StudioFrame";
 import { WARDROBE_SLOTS } from "./snow360WardrobeCatalog";
 import Snow360SkinnedWardrobe, { preloadSnow360Outfit } from "./Snow360SkinnedWardrobe";
 import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
@@ -155,20 +155,30 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
   const studioCam = useMemo(() => new THREE.Vector3(), []), studioAim = useMemo(() => new THREE.Vector3(), []);
   const studioShot = useRef(null);
   const aim = useMemo(() => new THREE.Vector3(), []), goal = useMemo(() => new THREE.Vector3(), []);
+  // How far a roll has taken the friend from its place: the camera goes along.
+  const hips = useMemo(() => character.getObjectByName("Bone_000"), [character]);
+  const hipsAt = useMemo(() => new THREE.Vector3(), []), along = useMemo(() => new THREE.Vector3(), []);
   const matchingGameCamera = useMemo(() => new THREE.Vector3(), []), gameAim = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
     animator.reset();
     return () => {animator.dispose();previousPhase.current = null;};
   }, [animator]);
+  // The hill rises behind the friend: in a headstand or a roll, ears, hats and capes lie on that snow.
+  useEffect(() => {
+    character.userData.snow360Ground = (x, z) => groundY(x, z) - .013 * profile.scale; // as deep as the feet stand
+    return () => { delete character.userData.snow360Ground; };
+  }, [character, groundY, profile]);
   const animate = (name, speed = 1, id = 0, fade = .18) => {
     animator.setPose(name,id?`${name}:${id}`:name,{oneShot:name==="SnowboardRemount",timeScale:speed,fadeSeconds:fade});
     animator.setSpeed(name,speed);
   };
 
   // What the friend does by itself on the welcome screen and in Style Studio.
+  const wearing = useRef(outfit);
+  wearing.current = outfit;
   const moments = useMemo(() => {
-    const seconds = name => clips[name]?.duration;
+    const seconds = name => likesMove(name, wearing.current) ? clips[name]?.duration : undefined;
     return profile.wardrobe ? {
       welcome: createFriendMoments(seconds, WELCOME_MOMENTS), studio: createFriendMoments(seconds, STUDIO_MOMENTS),
     } : null;
@@ -222,7 +232,7 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
     else if (inStudio) animate(clips[styleStudio.animation] ? styleStudio.animation
       : clips.Idle_Breathe ? "Idle_Breathe" : "SnowboardIdle", styleStudio.speed||1);
     else if (!playing || t < .95) animate(waveName, .9);
-    else if (t < WALK_END) animate(clips.Walk ? "Walk" : "Run", .9);
+    else if (t < WALK_END) animate(clips.Walk && !profile.plush ? "Walk" : "Run", .9); // the friends hurry to their board
     else if(t < MOUNT_END) animate("SnowboardRemount",clips.SnowboardRemount.duration/(MOUNT_END-WALK_END));
     else animate("SnowboardCruise");
     animator.update(inStudio && !styleStudio.playing ? 0 : dt);
@@ -242,6 +252,13 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
         : lerp(.10, profile.bindingHeight, mountP) + (!playing ? .026 * Math.sin(clock.elapsedTime * 2.3) : 0);
     }
     animator.swing(inStudio && !styleStudio.playing ? 0 : dt);
+    if (hips && !playing) {
+      hips.getWorldPosition(hipsAt);
+      const away = Math.hypot(hipsAt.x, hipsAt.z - z), part = Math.max(0, away - .3) / Math.max(.001, away);
+      const x = hipsAt.x * part, back = (hipsAt.z - z) * part;
+      hipsAt.set(x, groundY(x, z + back) - y, back);
+    } else hipsAt.set(0, 0, 0);
+    along.lerp(hipsAt, 1 - Math.exp(-7 * dt));
     if (board.current) {
       // Style Studio is a dressing room: the board stays out of the shot.
       board.current.visible = studioBlend.current < .5;
@@ -295,22 +312,23 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
       const room = styleStudio?.room || null;
       const dir = STUDIO_VIEW_DIRS[styleStudio?.view] || STUDIO_VIEW_DIRS.front;
       const outline = character.userData.snow360Outline;
-      const wantedShot = frameFriend({ vw, vh, room, tanV, dir,
+      const wantedShot = frameFriend({ vw, vh, room, tanV, dir, size: s,
         stored: Math.max(.5, (characterBounds.max.y - characterBounds.min.y) * s),
         outline: room && outline?.map(([x, y, z]) => [x * s, y * s, -z * s]) }); // the friend stands with its face to -z
       // Opening the clothes or a taller hat lets the camera glide; a turned phone or another view is right at once.
       const layout = `${vw}x${vh} ${styleStudio?.view}`;
       const shot = studioShot.current;
-      if (shot?.layout === layout && studioBlend.current > .02)
-        for (const key of ["middle", "distance", "x", "y"]) shot[key] = THREE.MathUtils.damp(shot[key], wantedShot[key], 6, dt);
+      if (shot?.layout === layout && studioBlend.current > .02) glide(shot, wantedShot, dt);
       else studioShot.current = { ...wantedShot, layout };
       const { middle, distance } = studioShot.current;
       // Rider group sits at the ground; local Y bounds are scaled by profile.scale.
       studioAim.set(0, y + .12 + (-.12 - .013 * s) + characterBounds.min.y * s + middle, z);
-      studioCam.copy(dir).multiplyScalar(distance * Math.max(.7, Math.min(1.7, styleStudio?.zoom || 1))).add(studioAim);
+      studioCam.copy(standing(dir, studioShot.current)).multiplyScalar(distance * Math.max(.7, Math.min(1.7, styleStudio?.zoom || 1))).add(studioAim);
       goal.lerp(studioCam, studioBlend.current);
       aim.lerp(studioAim, studioBlend.current);
     }
+    goal.addScaledVector(along, 1 - walkP);
+    aim.addScaledVector(along, 1 - walkP);
     camera.position.copy(goal);
     camera.lookAt(aim);
     camera.fov = lerp(lerp(mobile ? 55 : 50, mobile ? 43 : 42, returnP),

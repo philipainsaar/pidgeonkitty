@@ -1,143 +1,44 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useState } from "react";
+import Snow360Picture from "./Snow360Picture";
+import { readNotices, slopePictures } from "./snow360SlopePictures";
 
-// The existing game owns the trick logic and .snow64-trick DOM element.
-// This layer only mirrors its display, without changing game source or scoring.
-const NAME_PATTERN = /^(?:CORK 720|INDY GRAB|TAIL GRAB|NOSE GRAB|FRONTFLIP|BACKFLIP|METHOD|1080|720|360|180|OLLIE)$/;
-const TOKEN_PATTERN = /\b(?:CORK 720|INDY GRAB|TAIL GRAB|NOSE GRAB|FRONTFLIP|BACKFLIP|METHOD|1080|720|360|180|OLLIE)\b|×\d+|\+\d[\d,]*/g;
-const AIR_PATTERN = /^AIR COMBO ×(\d+)\s+(.+?)(\s+\+\d+ QUEUED)?$/;
-
-// In-air text gives the combo count and current trick. Remember names as they
-// are shown so an ongoing sequence can be displayed THPS4-style on one line.
-function advanceTrickDisplay(raw, track) {
-  const matched = AIR_PATTERN.exec(raw);
-  if (!matched) {
-    if (!raw || /CLEAN|WIPEOUT|RIDER DOWN|GETTING UP|RUN FOR YOUR BOARD/.test(raw)) {
-      track.count = 0;
-      track.current = "";
-      track.names = [];
-    }
-    return raw;
-  }
-
-  const count = Number(matched[1]);
-  const current = matched[2].trim();
-  const queued = matched[3] || "";
-
-  if (count < track.count || (count <= 1 && !track.count)) {
-    track.names = [];
-    track.current = "";
-  }
-
-  if (NAME_PATTERN.test(current)) {
-    if (count > track.count || current !== track.current || !track.names.length) {
-      track.names.push(current);
-      track.names = track.names.slice(-3);
-    }
-    track.current = current;
-  }
-  track.count = count;
-  const names = track.names.length ? track.names.join(" + ") : current;
-  return `AIR COMBO ×${count}  ${names}${queued}`;
-}
-
-function StyledTrickParts({ text }) {
-  const parts = useMemo(() => {
-    const result = [];
-    let cursor = 0;
-    let colorIndex = 0;
-    for (const match of text.matchAll(TOKEN_PATTERN)) {
-      const start = match.index;
-      const token = match[0];
-      const end = start + token.length;
-      if (start > cursor) {
-        result.push(<span className="snow360-trick-plain" key={`plain-${cursor}`}>{text.slice(cursor, start)}</span>);
-      }
-      if (NAME_PATTERN.test(token)) {
-        result.push(
-          <span className="snow360-trick-name" key={`name-${start}`}
-            style={{ animationDelay: `${-(colorIndex++ * 2.4)}s` }}>{token}</span>
-        );
-      } else if (token.startsWith("+") && text.slice(end).startsWith(" QUEUED")) {
-        result.push(<span className="snow360-trick-plain" key={`queued-${start}`}>{token}</span>);
-      } else {
-        result.push(<span className="snow360-trick-points" key={`points-${start}`}>{token}</span>);
-      }
-      cursor = end;
-    }
-    if (cursor < text.length) {
-      result.push(<span className="snow360-trick-plain" key={`last-${cursor}`}>{text.slice(cursor)}</span>);
-    }
-    return result;
-  }, [text]);
-  return <>{parts}</>;
-}
+// The game owns the trick logic and writes its words into .snow360-air-notices.
+// This layer shows them as pictures only (snow360Pictures.js). The words stay in
+// the page, unseen: for screen readers, and for the music, which listens to them.
+const Row = ({ names, className }) => names.length > 0 && <p className={className}>{names.map((name, i) => <Snow360Picture key={i} name={name} />)}</p>;
 
 function Snow360TrickOverlay() {
-  const [text, setText] = useState("");
-  const overlay = useRef(null);
+  const [shown, setShown] = useState(null);
 
   useEffect(() => {
-    const tracker = { count: 0, current: "", names: [] };
-    let previousRaw = "";
-    let lastCheck = -100;
-    let request = 0;
-    let currentEl = null;
-
-    // Leave the underlying React text node in place so the soundtrack's
-    // .snow64-trick.textContent reader keeps working without changes.
+    let request = 0, lastCheck = -100, last = "null", track = {};
     document.documentElement.classList.add("snow360-trick-overlay-ready");
-
     const tick = (now) => {
       request = requestAnimationFrame(tick);
-      // 30 Hz position synchronization for the original floating animation.
-      if (now - lastCheck < 32) return;
+      if (now - lastCheck < 48) return;
       lastCheck = now;
-      const el = document.querySelector("main .snow64-trick");
-      const layer = overlay.current;
-      if (!layer) return;
-
-      if (!el) {
-        layer.style.display = "none";
-        currentEl = null;
-        previousRaw = "";
-        tracker.count = 0;
-        tracker.current = "";
-        tracker.names = [];
-        return;
-      }
-      if (el !== currentEl) {
-        currentEl = el;
-        previousRaw = "";
-      }
-      const raw = el.textContent?.trim() || "";
-      if (raw !== previousRaw) {
-        previousRaw = raw;
-        setText(advanceTrickDisplay(raw, tracker));
-      }
-
-      const rect = el.getBoundingClientRect();
-      const originalStyle = window.getComputedStyle(el);
-      if (!raw || rect.width < 1 || rect.height < 1 || originalStyle.display === "none") {
-        layer.style.display = "none";
-        return;
-      }
-      layer.style.display = "block";
-      layer.style.left = `${rect.left + rect.width / 2}px`;
-      layer.style.fontSize = originalStyle.fontSize;
-      // If the combo wraps, extend upward so it does not cover the air meter.
-      layer.style.top = `${rect.top - Math.max(0, layer.offsetHeight - rect.height)}px`;
+      const notices = document.querySelector("main .snow360-air-notices");
+      if (!notices) track = {};
+      const next = notices?.childElementCount ? slopePictures(readNotices(Array.from(notices.children, (el) => ({ text: el.textContent ?? "", trick: el.classList.contains("snow64-trick") }))), track) : null;
+      if (!next) { track.names = []; track.count = 0; }
+      const same = JSON.stringify(next);
+      if (same !== last) { last = same; setShown(next); }
     };
     request = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(request);
-      document.documentElement.classList.remove("snow360-trick-overlay-ready");
-    };
+    return () => { cancelAnimationFrame(request); document.documentElement.classList.remove("snow360-trick-overlay-ready"); };
   }, []);
 
-  return <div ref={overlay} className="snow360-trick-overlay" aria-hidden="true">
-    <StyledTrickParts text={text} />
+  if (!shown) return null;
+  const { bar, row, icon, waiting, lives, stars, more, clouds } = shown;
+  return <div className="snow360-trick-overlay" aria-hidden="true">
+    {bar && <p key={bar.name} className="snow360-pop-bar"><Snow360Picture name={bar.name} /><i><b style={{ width: `${bar.share * 100}%` }} /></i></p>}
+    <Row className="snow360-pop-row" names={row} />
+    {icon.length > 0 && <p key={`${row.join()}|${icon.join()}`} className="snow360-pop-icon">{icon.map((name, i) => <Snow360Picture key={i} name={name} />)}{waiting > 0 && <small>{Array.from({ length: waiting }, (_, i) => <Snow360Picture key={i} name="waits" />)}</small>}</p>}
+    {lives && <Row className="snow360-pop-row" names={lives} />}
+    {stars > 0 && <p key={`stars${stars}${more}`} className="snow360-pop-row snow360-pop-stars">{Array.from({ length: stars }, (_, i) => <Snow360Picture key={i} name="star" />)}{more && <Snow360Picture name="rainbow" />}</p>}
+    <Row className="snow360-pop-row snow360-pop-clouds" names={Array(clouds).fill("cloud")} />
   </div>;
 }
 

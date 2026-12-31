@@ -6,6 +6,7 @@ import { useFrame } from "@react-three/fiber";
 import { resolveWardrobe, wardrobeFitIds } from "./snow360WardrobeCatalog";
 import Snow360HeldItem from "./Snow360HeldItem.jsx";
 import { fitSnow360Outfit, wearSnow360Outfit } from "./snow360Dressing.js";
+import { plushReady, showPlushLayers } from "./snow360PlushCoat.js";
 
 /** Set catalog-driven morphs (e.g. BootsOn_Tuck) on the character's own meshes. */
 function applyMorphs(root, morphs) {
@@ -69,9 +70,12 @@ function loadClothesFit() {
   return clothesFit;
 }
 
-/** Moves swinging parts after the pose of this frame is set. Mounted late, so its useFrame runs after the animator's. */
-function SwingingParts({ worn }) {
-  useFrame((_, delta) => { for (const sway of worn.current?.sways || []) sway.update(delta); });
+/** Moves swinging parts after the pose of this frame is set, and grows the friend's fur up close. Mounted late, so its useFrame runs after the animator's. */
+function SwingingParts({ character, worn }) {
+  useFrame(({ camera, gl }, delta) => {
+    for (const sway of worn.current?.sways || []) sway.update(delta);
+    showPlushLayers(character, camera, gl.domElement.height);
+  });
   return null;
 }
 
@@ -90,6 +94,8 @@ export default function Snow360SkinnedWardrobe({ character, characterId = "alien
   const itemOf = (url) => ids.get(url)?.split("__")[1];
   const garments = useMemo(() => files.map((url, i) => ({ url, scene: scenes[i], item: itemOf(url) })), [resolved, scenes.map((scene) => scene.uuid).join()]);
   const fit = use(table);
+  const fur = useMemo(() => plushReady(character), [character]);
+  if (fur) use(fur);
   const fitted = fitSnow360Outfit(character, { characterId, outfit, resolved, garments, fit });
   const dressed = use(fitted.first);
   const worn = useRef(null);
@@ -107,7 +113,7 @@ export default function Snow360SkinnedWardrobe({ character, characterId = "alien
 
   return (
     <Suspense fallback={null}>
-      {late && <SwingingParts worn={worn} />}
+      {late && <SwingingParts character={character} worn={worn} />}
       {late && resolved.helds.map((url) => <Snow360HeldItem key={url} character={character} url={url} itemId={itemOf(url)} hue={outfit.colours?.[itemOf(url)]} />)}
     </Suspense>
   );

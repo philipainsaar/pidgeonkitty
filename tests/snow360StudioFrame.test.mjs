@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
-import { frameFriend, outlineOf, slideView } from "../components/snow360StudioFrame.js";
+import { frameFriend, glide, outlineOf, slideView, standing } from "../components/snow360StudioFrame.js";
 
 const FOV = 43;
 const tanV = Math.tan((FOV / 2) * (Math.PI / 180));
@@ -101,4 +101,36 @@ test("the outline of several pieces is that of all of them together", () => {
   assert.ok(outline.every(([x]) => x >= 0));
   assert.ok(Math.abs(Math.max(...outline.map((p) => p[1])) - 2.1) < 1e-6);
   assert.ok(Math.abs(Math.max(...outline.map((p) => p[0])) - 0.5) < 1e-6);
+});
+
+test("with the shoes open the camera comes down to the feet, on every screen", () => {
+  const shoes = []; // the largest pairs: 0.41 m to each side, 0.41 m to the front
+  for (const foot of [-0.2, 0.2]) for (let a = 0; a < 6.28; a += 0.2) for (const y of [0, 0.26]) shoes.push([foot + 0.21 * Math.cos(a), y, -0.12 + 0.29 * Math.sin(a)]);
+  for (const [vw, vh, free] of [[1200, 900, { left: 48, right: 720, top: 120, bottom: 846 }], [844, 390, { left: 74, right: 503, top: 6, bottom: 378 }], [390, 844, { left: 16, right: 374, top: 118, bottom: 430 }]]) {
+    for (const size of [1, 1.4]) for (const view of Object.keys(VIEWS)) {
+      const dir = dirOf(view), whole = { vw, vh, stored: 1.7 * size, outline: outlineOf([friend().map((v) => v * size)]), dir, tanV, size };
+      const shot = frameFriend({ ...whole, room: { ...free, near: "feet" } }), far = frameFriend({ ...whole, room: free });
+      assert.ok(shot.distance < 0.75 * far.distance, `${vw}x${vh} ${view}: ${shot.distance} of ${far.distance}`);
+      assert.ok(shot.rise > 0.1 && shot.rise < 0.25, "low, but above the snow");
+      const camera = new THREE.PerspectiveCamera(FOV, vw / vh, 0.08, 230), target = new THREE.Vector3(0, shot.middle, 0);
+      camera.position.copy(standing(dir, shot)).multiplyScalar(shot.distance).add(target);
+      camera.lookAt(target); slideView(camera, shot, vw, vh); camera.updateMatrixWorld(true);
+      const seen = shoes.map((p) => new THREE.Vector3(...p).multiplyScalar(size).project(camera));
+      const box = { left: Math.min(...seen.map((v) => ((v.x + 1) / 2) * vw)), right: Math.max(...seen.map((v) => ((v.x + 1) / 2) * vw)), top: Math.min(...seen.map((v) => ((1 - v.y) / 2) * vh)), bottom: Math.max(...seen.map((v) => ((1 - v.y) / 2) * vh)) };
+      inside(box, free, 3, `${vw}x${vh} ${view} ${size}`);
+      assert.ok(box.right - box.left > 0.6 * (free.right - free.left) || box.bottom - box.top > 0.6 * (free.bottom - free.top), `${vw}x${vh} ${view}: large`);
+    }
+  }
+});
+
+test("the camera glides to a new shot, and stands where the view says when it is not about shoes", () => {
+  const base = { vw: 1200, vh: 900, stored: 2, outline: outlineOf([friend()]), dir: dirOf("front"), tanV }, free = { left: 48, right: 720, top: 120, bottom: 846 };
+  const shot = frameFriend({ ...base, room: free }), feet = frameFriend({ ...base, room: { ...free, near: "feet" } });
+  const at = standing(base.dir, shot);
+  assert.ok(Math.hypot(at.x - base.dir.x, at.y - base.dir.y, at.z - base.dir.z) < 1e-9);
+  const before = shot.distance;
+  glide(shot, feet, 1 / 60);
+  assert.ok(shot.distance < before && shot.distance > feet.distance);
+  for (let i = 0; i < 180; i++) glide(shot, feet, 1 / 60);
+  for (const key of Object.keys(feet)) assert.ok(Math.abs(shot[key] - feet[key]) < 1e-3, key);
 });

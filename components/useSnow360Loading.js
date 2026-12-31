@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useProgress } from "@react-three/drei";
 
 const PAUSE = 60; // milliseconds
+// The server and the page begin with the same: what is really loaded is only read once the page is there.
+const BEFORE = { percent: 0, done: false, started: false };
 
 const now = () => {
   const { active, progress, total } = useProgress.getState();
@@ -15,7 +17,7 @@ const now = () => {
  * the same moment, and drawing the page again for each of them is more than React allows.
  */
 export default function useSnow360Loading() {
-  const [state, setState] = useState(now);
+  const [state, setState] = useState(BEFORE);
   useEffect(() => {
     let timer = 0;
     const read = () => {

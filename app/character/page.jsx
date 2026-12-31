@@ -11,7 +11,7 @@ export default function CharacterPage() {
       <h1 style={{ font: "700 1.6rem system-ui, sans-serif", marginBottom: 16 }}>
         Alien Cat · SNOW360
       </h1>
-      <p style={{color:"#a8bdce"}}>Drag to inspect the plush shape. Preview every riding motion and character animation below. <a href="/" style={{color:"#d5efa4"}}>Play SNOW360</a></p>
+      <p style={{color:"#a8bdce"}}>Drag to inspect the plush shape. Preview every riding motion and character animation below. <a href="/snowboard" style={{color:"#d5efa4"}}>Play SNOW360</a></p>
       <CharacterViewer />
     </main>
   );

@@ -5,7 +5,8 @@
 //     -> public/models/friends/<item>-<friend>.glb    one built-in piece of the catalog, loaded when it is worn
 //     -> public/models/friends/<picture>-<hash>.webp  pictures, shared by all files that use them
 //
-// Shapes, weights and pictures are copied byte for byte. Only the skin pictures of a body are made smaller
+// Shapes, weights and pictures are copied byte for byte, except the head of a friend with a shape of its own
+// (components/snow360HeadShape.js, the round heads): what it wears follows in the game. Only the skin pictures of a body are made smaller
 // when they are larger than BODY_PICTURE. Left out: pieces and moves nobody uses, notes from Blender, and the
 // baked shadows of the pieces in WRONG_SHADOWS, which do not match their shape and made dark smudges on white fur.
 // Run it again after changing a wardrobe file; tests/snow360FriendFiles.test.mjs fails when they do not match.
@@ -17,6 +18,7 @@ import { createHash } from "node:crypto";
 import * as THREE from "three";
 import sharp from "sharp"; // comes with Next.js
 import { CHARACTERS, REPO, fromRepo, local, openGlb } from "./control_rig/glb.mjs";
+import { reshapeHead } from "./head_shape.mjs";
 import { WRONG_SHADOWS } from "./control_rig/shapes.mjs";
 
 const { WARDROBE_CATEGORIES } = await fromRepo("components/snow360WardrobeCatalog.js");
@@ -127,7 +129,10 @@ function tidy(g) {
     mesh.extras = mesh.extras?.targetNames && { targetNames: mesh.extras.targetNames };
   }
   for (const node of g.nodes) node.extras = node.extras?.wardrobeSlot && { wardrobeSlot: node.extras.wardrobeSlot };
-  for (const material of g.materials) material.extras = material.extras?.fur && { fur: material.extras.fur };
+  for (const material of g.materials) {
+    const { fur, plush, glass, relief, band } = material.extras || {};
+    material.extras = fur || plush || glass || relief || band ? { fur, plush, glass, relief, band } : undefined; // read by the game: fluffy clothes, the friends' coat, glass eyes, the soft lamp on raised cloth, straps that stay even
+  }
   for (const list of [g.scenes, g.skins, g.animations, g.textures, g.images]) for (const one of list || []) delete one.extras;
 }
 
@@ -202,9 +207,10 @@ for (const friend of CHARACTERS) {
   const stamp = hash(fs.readFileSync(source)).slice(0, 16);
   const open = () => openGlb(source);
 
-  async function write(url, wanted, { largest = Infinity, extras } = {}) {
+  async function write(url, wanted, { largest = Infinity, extras, body = false } = {}) {
     const f = open();
     keepOnly(f.g, wanted);
+    if (body) reshapeHead(f, id);
     dropWrongShadows(f.g);
     tidy(f.g);
     await takeOutPictures(f, largest);
@@ -217,7 +223,7 @@ for (const friend of CHARACTERS) {
   }
 
   const body = await write(friendFile(id), (node) => !PIECE_NODES.has(node.name) && !node.extras?.wardrobeSlot,
-    { largest: BODY_PICTURE, extras: { snow360Frame: frameOf(open()) } });
+    { largest: BODY_PICTURE, extras: { snow360Frame: frameOf(open()) }, body: true });
   const pieces = [];
   for (const item of PIECES) pieces.push(await write(pieceFile(item.id, id), (node) => item.wear.nodes.includes(node.name)));
   table.push({ friend: id, "before (MB)": fs.statSync(source).size / 1e6, "alone (MB)": body / 1e6, "a piece, on average": pieces.reduce((a, b) => a + b, 0) / pieces.length / 1e6, "largest piece": Math.max(...pieces) / 1e6 });

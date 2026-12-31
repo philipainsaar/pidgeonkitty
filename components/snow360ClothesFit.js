@@ -3,16 +3,20 @@
  *
  *  fitWeights  a garment follows the skin right under it (neck, shoulders, arms), not whatever it was rigged with;
  *              small separate parts (buttons, buckles, beads) stay rigid
+ *  holdBands   a strap round a sleeve stays an even band when the arm reaches out, and the cloth beside it goes along
+ *  sewn        those small parts ride on the cloth they sit on, not on the skin below it
  *  coveredBy   which points of a surface are safely covered by opaque clothing, so they need not be drawn, and how
  *              far covered skin steps back; nothing changes near an opening or under see-through fabric
- *  antennaFreedom / holdAntennae   a hat or bow around an antenna holds it, so it swings less
+ *  antennaFreedom / holdAntennae   a hat or bow around an antenna holds it, so it swings less (the game holds its bones: snow360SoftBend.js)
  *
  * Everything is in rest space: SmartRigArmature, glTF axes, metres.
  */
+import { ARM_POINTS } from "./snow360ArmPoints.js";
 import { BufferAttribute, BufferGeometry, DoubleSide, Matrix4, Quaternion, Ray, Triangle, Vector3 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
-import { reweight } from "./snow360LegField.js";
+import { fewer, reweight } from "./snow360LegField.js";
 import { ARM_CHAINS } from "./snow360ArmChains.js";
+import { SAME_ARMS } from "./snow360OpenMoves.js";
 
 const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const ARM = ["Bone_013", "Bone_012", "Bone_011", "Bone_018", "Bone_017", "Bone_016"], HEAD = "Bone_015", HEADS = new Set([HEAD, "Bone_014"]);
@@ -81,8 +85,13 @@ export function clothReach(p, tri) { const l = []; for (let t = 0, s = Math.max(
 function offBody(skin, x, y, z, reach = .22) { P.set(x, y, z); let best = reach; const { p, faces: f } = skin, ix = skin.g.index.array; skin.bvh.shapecast({ boundsTraverseOrder: box => box.distanceToPoint(P), intersectsBounds: (box, leaf, score) => score < best,
   intersectsRange: (first, count) => { for (let ti = first; ti < first + count; ti++) { if (skin.arm[ix[3 * ti]] > .5 || offPlane(p, ix, f, ti) >= best) continue; const d = loadT(p, ix, ti).closestPointToPoint(P, Q).distanceTo(P); if (d < best) best = d; } return false; } }); return best; }
 
+/** Points the makers of a piece never tied to a bone (Blender's "neutral_bone", the ear covers of two snow hoods) go with the bone most of the piece follows. */
+function tied(old) { const LOOSE = "neutral_bone"; if (!old.some(l => l.some(([b]) => b === LOOSE))) return old; const sum = new Map(); for (const l of old) for (const [b, x] of l) if (b !== LOOSE) sum.set(b, (sum.get(b) || 0) + x);
+  const [most] = [...sum].sort((a, b) => b[1] - a[1])[0] || []; return most ? old.map(l => l.map(([b, x]) => [b === LOOSE ? most : b, x])) : old; }
+
 /** New weight lists for a garment. old[i] = [[bone, weight]...]; returns the same shape, at most four bones each. */
 export function fitWeights(position, index, old, skin, { near = .03, far = .09, rigid = .085, follow = true, stiff = false, arms = true, wrap = false, hang = 0, drape = false } = {}) {
+  old = tied(old);
   if (stiff) old = old.map(l => l.some(([b]) => antenna(b)) ? l.map(([b, x]) => [antenna(b) ? HEAD : b, x]) : l);
   let head = 0; for (const l of old) for (const [b, x] of l) if (HEADS.has(b)) head += x; if (head > .97 * old.length) return old.map(() => [[HEAD, 1]]);      // helmets and stiff hats
   const w = weld(position, index), n = w.first.length, nn = normalsOf(w.p, w.tri), deg = new Uint16Array(n); for (let t = 0; t < w.tri.length; t++) deg[w.tri[t]] += 2;
@@ -113,22 +122,135 @@ export function fitWeights(position, index, old, skin, { near = .03, far = .09, 
   const parts = new Map(); for (let j = 0; j < n; j++) { const r = find(j); (parts.get(r) || parts.set(r, []).get(r)).push(j); }
   if (parts.size > 1) for (const list of parts.values()) { const lo = [9, 9, 9], hi = [-9, -9, -9]; for (const j of list) for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], w.p[3 * j + c]); hi[c] = Math.max(hi[c], w.p[3 * j + c]); }
     if (Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) > rigid) continue; const m = new Map(); for (const j of list) for (const [b, x] of res[j]) m.set(b, (m.get(b) || 0) + x / list.length); for (const j of list) res[j] = m; }
-  const top = new Map(), done = res.map(m => { if (top.has(m)) return top.get(m); const t = [...m].sort((a, b) => b[1] - a[1]).slice(0, 4), s = t.reduce((a, b) => a + b[1], 0) || 1, l = t.map(([b, x]) => [b, x / s]); top.set(m, l); return l; });
+  const top = new Map(), done = res.map(m => { if (top.has(m)) return top.get(m); const t = [...fewer(m)].sort((a, b) => b[1] - a[1]).slice(0, 4), s = t.reduce((a, b) => a + b[1], 0) || 1, l = t.map(([b, x]) => [b, x / s]); top.set(m, l); return l; });
   return Array.from(w.of, j => done[j]);
+}
+
+const EVEN = .08, BESIDE = [.006, .025];
+/**
+ * A strap round a sleeve stays an even band. By itself it would follow the skin point by point, and on these short arms one edge of it lies
+ * near the shoulder and the other near the paw: an arm that reaches out would pull it into a triangle. So all points across a band move
+ * alike, mixed softly along it (EVEN), and the cloth goes with it: fully up to BESIDE[0] metres away, not at all from BESIDE[1] on.
+ *
+ * `bands` = [{ tri: corners, way: [x, y, z] }], from materials with extras { band: way }: the way across the band, along the arm at x > 0;
+ * the other arm's is its mirror image. `lists` = those of fitWeights; returns new ones. Small pieces keep theirs, they ride on the cloth: sewn().
+ */
+export function holdBands(position, index, lists, bands) {
+  if (!bands?.length) return lists;
+  const { of, first } = weld(position, index), out = first.map(i => lists[i]), users = new Map(), at = (i, o) => o.fromArray(position, 3 * i);
+  for (const list of out) users.set(list, (users.get(list) || 0) + 1);
+  for (const { tri, way } of bands) for (const side of [1, -1]) {
+    const own = []; for (let t = 0; t < tri.length; t += 3) if (position[3 * tri[t]] * side > 0) own.push(tri[t], tri[t + 1], tri[t + 2]);
+    if (!own.length) continue;
+    const across = new Vector3(way[0] * side, way[1], way[2]).normalize(), flat = p => p.addScaledVector(across, -p.dot(across)), names = [...new Set(own.flatMap(i => lists[i].map(([b]) => b)))], N = names.length, S = N + 4, spots = new Float64Array(own.length / 3 * S);
+    for (let t = 0, s = 0; t < own.length; t += 3, s += S) { // one spot per triangle: where it lies along the band, its size, its bones
+      const a = at(own[t], new Vector3()), b = at(own[t + 1], new Vector3()), c = at(own[t + 2], new Vector3()); spots[s + 3] = M.copy(b).sub(a).cross(Q.copy(c).sub(a)).length(); flat(a.add(b).add(c).divideScalar(3)).toArray(spots, s);
+      for (let e = 0; e < 3; e++) for (const [b, x] of lists[own[t + e]]) spots[s + 4 + names.indexOf(b)] += x / 3;
+    }
+    const sum = new Float64Array(N), even = p => { flat(p); sum.fill(0); let all = 0; for (let s = 0; s < spots.length; s += S) { const k = spots[s + 3] * Math.exp(-((p.x - spots[s]) ** 2 + (p.y - spots[s + 1]) ** 2 + (p.z - spots[s + 2]) ** 2) / (2 * EVEN * EVEN)); all += k; for (let c = 0; c < N; c++) sum[c] += k * spots[s + 4 + c]; } return names.map((b, c) => [b, sum[c] / all]); };
+    const { g, bvh } = bvhOf(position, Uint32Array.from(own)), near = g.boundingBox || (g.computeBoundingBox(), g.boundingBox), hit = {};
+    first.forEach((i, j) => {
+      if (users.get(lists[i]) > 1 || near.distanceToPoint(at(i, P)) > BESIDE[1]) return; const h = bvh.closestPointToPoint(P, hit, 0, BESIDE[1]), k = h ? 1 - ss(...BESIDE, h.distance) : 0; if (k < .001) return;
+      const m = new Map(out[j].map(([b, x]) => [b, x * (1 - k)])); for (const [b, x] of even(P)) m.set(b, (m.get(b) || 0) + k * x);
+      const top = [...fewer(m)].sort((a, b) => b[1] - a[1]).slice(0, 4), t = top.reduce((a, b) => a + b[1], 0); out[j] = top.map(([b, x]) => [b, x / t]);
+    });
+  }
+  return Array.from(of, j => out[j]);
+}
+
+const SEWN = [.04, .09], LOW = [.15, .21], TASSEL = .22, CRUMB = .02;
+/**
+ * Small pieces sewn on a garment (tufts of fluff, buttons, hearts, zip pulls) ride on its cloth. By themselves they would follow the skin
+ * below, and where that changes fast (the nape, between back and head) they would part from the cloth and from each other.
+ * Pieces that touch and are not larger than TASSEL together (metres) ride as one, but a CRUMB that lies right on the cloth (a sprinkle)
+ * rides alone. SEWN: up to here from the cloth a piece rides on it, from there on it follows the skin. Below LOW, on the lower legs and
+ * feet, cloth and pieces follow the same soft rule anyway.
+ *
+ * `surfaces` = [{ position, index, lists }], the parts of ONE garment with the lists of fitWeights, where all points of a small piece share
+ * one list. Returns the new lists of every surface. Pieces that swing on bones of their own (Sway_) keep them.
+ * `flat` of a surface = triangles that lie flat on its cloth (embroidery: extras.patch of a material); each of their points goes exactly with the cloth below.
+ */
+export function sewn(surfaces) { return surfaces.some(s => s.flat?.length) ? embroidered(surfaces) : ridden(surfaces); }
+/** For every flat point its place on the cloth below: calls set(surface, point, [[point of the cloth (counted through all surfaces), share], ...]). */
+function onCloth(surfaces, set) {
+  const where = new Float32Array(surfaces.reduce((n, s) => n + s.position.length, 0)), tri = [], flat = surfaces.map(s => new Set(s.flat || [])); let base = 0;
+  surfaces.forEach((s, k) => { where.set(s.position, 3 * base); for (const i of s.index) if (!flat[k].has(i)) tri.push(i + base); base += s.position.length / 3; });
+  if (!tri.length) return; const { g, bvh } = bvhOf(where, new Uint32Array(tri)), ix = g.index.array, hit = {}, part = new Vector3(), [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  surfaces.forEach((s, k) => { for (const i of flat[k]) {
+    if (!bvh.closestPointToPoint(P.fromArray(s.position, 3 * i), hit, 0, SEWN[0])) continue; const at = [0, 1, 2].map(q => ix[3 * hit.faceIndex + q]);
+    Triangle.getBarycoord(hit.point, a.fromArray(where, 3 * at[0]), b.fromArray(where, 3 * at[1]), c.fromArray(where, 3 * at[2]), part); set(k, i, at.map((j, q) => [j, Math.max(0, part.getComponent(q))]).filter(([, share]) => share));
+  } });
+}
+function embroidered(surfaces) {
+  const lists = ridden(surfaces.map(s => { if (!s.flat?.length) return s; const flat = new Set(s.flat); return { ...s, index: s.index.filter(i => !flat.has(i)) }; })), cloth = lists.flat(), out = lists.map(l => l.slice());
+  onCloth(surfaces, (k, i, at) => {
+    const mix = new Map(); for (const [j, share] of at) for (const [bone, x] of cloth[j]) mix.set(bone, (mix.get(bone) || 0) + x * share);
+    const top = [...fewer(mix)].sort((p, q) => q[1] - p[1]).slice(0, 4), sum = top.reduce((s, [, x]) => s + x, 0); out[k][i] = top.map(([bone, x]) => [bone, x / sum]);
+  });
+  return out;
+}
+/** Where the cloth was moved outwards (nudge), what lies flat on it moves exactly as far. `moved` = the places of every surface afterwards; changes those of the flat points. */
+export function onTop(surfaces, moved) {
+  if (!surfaces.some(s => s.flat?.length)) return moved; const by = []; surfaces.forEach((s, k) => { for (let i = 0; i < s.position.length; i++) by.push(moved[k][i] - s.position[i]); });
+  onCloth(surfaces, (k, i, at) => { for (let c = 0; c < 3; c++) moved[k][3 * i + c] = surfaces[k].position[3 * i + c] + at.reduce((s, [j, share]) => s + share * by[3 * j + c], 0); });
+  return moved;
+}
+function ridden(surfaces) {
+  const cloth = [], tri = [], pieces = [], where = new Float32Array(surfaces.reduce((n, s) => n + s.position.length, 0)); let base = 0;
+  for (const { position, index, lists } of surfaces) {
+    where.set(position, 3 * base); const spots = new Map();
+    lists.forEach((list, i) => { cloth.push(list); if (!spots.has(list)) spots.set(list, { list, points: [], lo: [9, 9, 9], hi: [-9, -9, -9] }); const s = spots.get(list); s.points.push(base + i); for (let c = 0; c < 3; c++) { s.lo[c] = Math.min(s.lo[c], position[3 * i + c]); s.hi[c] = Math.max(s.hi[c], position[3 * i + c]); } });
+    const small = new Set([...spots.values()].filter(s => s.hi.some((x, c) => x - s.lo[c] > 1e-4)));      // a point of plain cloth has its list for itself
+    for (const s of small) if ((s.lo[1] + s.hi[1]) / 2 > LOW[0] - .1 && !s.list.some(([b]) => /^Sway/i.test(b))) pieces.push(s);
+    for (let t = 0; t < index.length; t += 3) if (!small.has(spots.get(lists[index[t]]))) tri.push(index[t] + base, index[t + 1] + base, index[t + 2] + base);
+    base += lists.length;
+  }
+  if (!pieces.length || !tri.length) return surfaces.map(s => s.lists);
+  const { g, bvh } = bvhOf(where, new Uint32Array(tri)), ix = g.index.array, now = new Map(), size = l => Math.max(...[0, 1, 2].map(c => Math.max(...l.map(s => s.hi[c])) - Math.min(...l.map(s => s.lo[c]))));
+  for (const s of pieces) {
+    s.hits = []; for (let i = 0; i < s.points.length; i += Math.ceil(s.points.length / 10)) { const hit = bvh.closestPointToPoint(P.fromArray(where, 3 * s.points[i]), {}, 0, SEWN[1]); if (hit) s.hits.push(hit); }
+    s.near = Math.min(Infinity, ...s.hits.map(h => h.distance)); s.alone = s.near < .004 && size([s]) < CRUMB;
+  }
+  const up = pieces.map((_, i) => i), find = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < pieces.length; i++) for (let j = 0; j < i; j++) if (!pieces[i].alone && !pieces[j].alone && [0, 1, 2].every(c => pieces[i].lo[c] < pieces[j].hi[c] + .003 && pieces[j].lo[c] < pieces[i].hi[c] + .003)) up[find(i)] = find(j);
+  const heaps = new Map(); pieces.forEach((s, i) => { const r = find(i); (heaps.get(r) || heaps.set(r, []).get(r)).push(s); });
+  for (const heap of [...heaps.values()].flatMap(l => size(l) < TASSEL ? [l] : l.map(s => [s]))) {
+    const own = new Map(), hold = new Map(), near = Math.min(...heap.map(s => s.near)); let all = 0, mid = 0;
+    for (const { list, lo, hi } of heap) { mid += (lo[1] + hi[1]) / 2 / heap.length; for (const [b, x] of list) own.set(b, (own.get(b) || 0) + x / heap.length); }
+    const k = (1 - ss(...SEWN, near)) * ss(...LOW, mid); if (!(k > .01)) continue;
+    for (const { distance, faceIndex, point } of heap.flatMap(s => s.hits)) if (distance < near + .01) for (let c = 0; c < 3; c++) { const i = ix[3 * faceIndex + c], share = (distance + .003) ** -2 / (1e-4 + Q.fromArray(where, 3 * i).distanceTo(point)); all += share; for (const [b, x] of cloth[i]) hold.set(b, (hold.get(b) || 0) + x * share); }
+    const mix = new Map([...own].map(([b, x]) => [b, x * (1 - k)])); for (const [b, x] of hold) mix.set(b, (mix.get(b) || 0) + k * x / all);
+    const top = [...fewer(mix)].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((a, b) => a + b[1], 0), done = top.map(([b, x]) => [b, x / sum]); for (const { list } of heap) now.set(list, done);
+  }
+  return surfaces.map(s => s.lists.map(list => now.get(list) || list));
 }
 
 const ray = new Ray(), KEY = (a, b, c) => (a + 64) * 65536 + (b + 64) * 256 + (c + 64);
 /** Spots (x, y, z ...) where a garment slides off the skin in some move: its cover does not count there. */
-const NEAR = .02;
-export function slipGrid(spots) { if (!spots?.length) return null; const grid = new Map(); for (let s = 0; s < spots.length; s += 3) { const k = KEY(Math.floor(spots[s] / NEAR), Math.floor(spots[s + 1] / NEAR), Math.floor(spots[s + 2] / NEAR)); (grid.get(k) || grid.set(k, []).get(k)).push(spots[s], spots[s + 1], spots[s + 2]); }
-  return (x, y, z) => { const a = Math.floor(x / NEAR), b = Math.floor(y / NEAR), c = Math.floor(z / NEAR); for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (let q = c - 1; q <= c + 1; q++) { const l = grid.get(KEY(u, v, q)); if (l) for (let i = 0; i < l.length; i += 3) if ((l[i] - x) ** 2 + (l[i + 1] - y) ** 2 + (l[i + 2] - z) ** 2 < NEAR * NEAR) return true; } return false; }; }
-/** Distance from each welded point of `under` out to the covers ({ bvh, g, slips? }), Infinity when nothing covers it. `sure` leaves out the slips. */
+const NEAR = .02, ARM_CELL = .025;
+let armGrid = null;
+export const unpackArms = () => ints(ARM_POINTS);
+/** The measured point of the arms nearest to a place, as its number in ARM_POINTS; -1 when none is near. The friends' arms are alike, but their files have different points. */
+export function armPoint(x, y, z) {
+  if (!armGrid) { const p = unpackArms(); armGrid = { p, grid: new Map() }; for (let i = 0; i < p.length; i += 3) { const k = KEY(Math.floor(p[i] / ARM_CELL), Math.floor(p[i + 1] / ARM_CELL), Math.floor(p[i + 2] / ARM_CELL)); (armGrid.grid.get(k) || armGrid.grid.set(k, []).get(k)).push(i); } }
+  const a = Math.floor(x / ARM_CELL), b = Math.floor(y / ARM_CELL), c = Math.floor(z / ARM_CELL), { p, grid } = armGrid; let best = ARM_CELL * ARM_CELL, at = -3;
+  for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (let q = c - 1; q <= c + 1; q++) for (const i of grid.get(KEY(u, v, q)) || []) { const e = (p[i] - x) ** 2 + (p[i + 1] - y) ** 2 + (p[i + 2] - z) ** 2; if (e < best) { best = e; at = i; } }
+  return at / 3;
+}
+/** Is this place on a part of the arms that `k` marks? One bit for each of ARM_POINTS. */
+export const sunkGrid = marks => marks && ((x, y, z) => { const i = armPoint(x, y, z); return i >= 0 && (marks[i >> 3] >> (i & 7) & 1) === 1; });
+export function slipGrid(spots, near = NEAR) { if (!spots?.length) return null; const grid = new Map(); for (let s = 0; s < spots.length; s += 3) { const k = KEY(Math.floor(spots[s] / near), Math.floor(spots[s + 1] / near), Math.floor(spots[s + 2] / near)); (grid.get(k) || grid.set(k, []).get(k)).push(spots[s], spots[s + 1], spots[s + 2]); }
+  return (x, y, z) => { const a = Math.floor(x / near), b = Math.floor(y / near), c = Math.floor(z / near); for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (let q = c - 1; q <= c + 1; q++) { const l = grid.get(KEY(u, v, q)); if (l) for (let i = 0; i < l.length; i += 3) if ((l[i] - x) ** 2 + (l[i + 1] - y) ** 2 + (l[i + 2] - z) ** 2 < near * near) return true; } return false; }; }
+/**
+ * Distance from each welded point of `under` out to the covers ({ bvh, g, slips?, clear? }), Infinity when nothing covers it. `sure` leaves out the slips.
+ * `clear` = the see-through part of the same garment: what lies right under it is seen, even with solid cloth further out (an arm in a clear sleeve, beside the body).
+ */
 export function coverage(under, covers, { sure = false, reach = .06, inside = .006 } = {}) {
   const n = under.p.length / 3, d = new Float32Array(n).fill(Infinity);
-  for (const { bvh, g, slips } of covers) { const box = g.boundingBox || (g.computeBoundingBox(), g.boundingBox);
+  for (const { bvh, g, slips, clear } of covers) { const box = g.boundingBox || (g.computeBoundingBox(), g.boundingBox);
     for (let i = 0; i < n; i++) { const x = under.p[3 * i], y = under.p[3 * i + 1], z = under.p[3 * i + 2]; if (x < box.min.x - reach || x > box.max.x + reach || y < box.min.y - reach || y > box.max.y + reach || z < box.min.z - reach || z > box.max.z + reach) continue;
       const nx = under.n[3 * i], ny = under.n[3 * i + 1], nz = under.n[3 * i + 2]; ray.origin.set(x + nx * 1e-4, y + ny * 1e-4, z + nz * 1e-4); ray.direction.set(nx, ny, nz); let h = bvh.raycastFirst(ray, DoubleSide, 0, reach), q = h ? h.distance : Infinity;
-      if (q === Infinity) { ray.direction.set(-nx, -ny, -nz); h = bvh.raycastFirst(ray, DoubleSide, 0, inside); if (h) q = 0; } if (q < d[i] && !(sure && slips?.(x, y, z))) d[i] = q; } }
+      if (q === Infinity) { ray.direction.set(-nx, -ny, -nz); h = bvh.raycastFirst(ray, DoubleSide, 0, inside); if (h) q = 0; } if (clear && q < Infinity && (ray.direction.set(nx, ny, nz), clear.bvh.raycastFirst(ray, DoubleSide, 0, q))) continue; if (q < d[i] && !(sure && slips?.(x, y, z))) d[i] = q; } }
   return d;
 }
 /** Distance from each covered point to the nearest point that is not covered (an opening), looked up as far as `far(i)`. */
@@ -145,15 +267,17 @@ export const TUCK = { skin: .008, cloth: .004 };
  * What solid cloth does to the surface below it (`d` from coverage()):
  *   hide  1 = safely covered, need not be drawn. A rim stays along every opening, wider where the cloth hangs looser.
  *         `sure` = coverage() without the spots where cloth slides off in some move; those are always drawn.
+ *   sunk  1 = part of an arm that need not be drawn while the friend claps: it pushes through the back of its sleeve there, with the
+ *         cloth right behind it (`sunk` in the options = where that is, see sunkGrid()).
  *   p     the surface with its covered part stepped back by up to `tuck` metres, fading to nothing at every opening.
  */
-export function coveredBy(under, d, { rim = .018, loose = 2, tuck = 0, fade = .04, sure = d } = {}) {
-  const n = d.length, need = i => rim + loose * sure[i], gap = gapToOpening(under, sure, need), open = tuck ? gapToOpening(under, d, () => fade) : null, hide = new Uint8Array(n), p = Float32Array.from(under.p);
-  for (let i = 0; i < n; i++) { if (sure[i] < Infinity && gap[i] >= need(i) - 1e-6) hide[i] = 1; const t = open && d[i] < Infinity ? tuck * ss(.004, fade, open[i]) : 0; if (t > 0) for (let c = 0; c < 3; c++) p[3 * i + c] -= under.n[3 * i + c] * t; }
-  return { hide, p };
+export function coveredBy(under, d, { rim = .018, loose = 2, tuck = 0, fade = .04, sure = d, sunk: spots = null } = {}) {
+  const n = d.length, need = i => rim + loose * sure[i], gap = gapToOpening(under, sure, need), open = tuck ? gapToOpening(under, d, () => fade) : null, hide = new Uint8Array(n), sunk = spots && open && new Uint8Array(n), p = Float32Array.from(under.p);
+  for (let i = 0; i < n; i++) { if (sure[i] < Infinity && gap[i] >= need(i) - 1e-6) hide[i] = 1; else if (sunk && under.arm?.[i] > .3 && spots(under.p[3 * i], under.p[3 * i + 1], under.p[3 * i + 2])) sunk[i] = 1; const t = open && d[i] < Infinity ? tuck * ss(.004, fade, open[i]) : 0; if (t > 0) for (let c = 0; c < 3; c++) p[3 * i + c] -= under.n[3 * i + c] * t; }
+  return { hide, p, sunk };
 }
 /** coveredBy() for a set of covers. */
-export const beneath = (under, covers, tuck) => coveredBy(under, coverage(under, covers), { tuck, ...(covers.some(c => c.slips) ? { sure: coverage(under, covers, { sure: true }) } : {}) });
+export const beneath = (under, covers, tuck) => coveredBy(under, coverage(under, covers), { tuck, sunk: covers.some(c => c.sunk) ? (x, y, z) => covers.some(c => c.sunk?.(x, y, z)) : null, ...(covers.some(c => c.slips) ? { sure: coverage(under, covers, { sure: true }) } : {}) });
 /** The same for an inner garment `cloth` under other clothes. It is only left out where the skin under it is safely covered too: a sleeve beside a skirt must not vanish. */
 export function beneathCloth(skin, cloth, covers, tuck) {
   const res = beneath(cloth, covers, tuck), safe = beneath(skin, covers, 0).hide, ix = skin.g.index.array, hit = {};
@@ -184,11 +308,12 @@ export function nudge(position, spots, { inner = .008, reach = .032 } = {}) {
 }
 export const packSpots = spots => Int16Array.from(spots, v => Math.round(v * 1e4)), unpackSpots = ints => Float32Array.from(ints, v => v / 1e4);
 /** One entry of clothes_fit.json, unpacked: v = follow setting, s = nudges, o = spots where the cloth slides off the skin,
+ *  k = points of the arms (ARM_POINTS) that push through the back of a sleeve in a clap,
  *  a = how freely antennae may swing at most while it is worn, b = its faces point inwards: draw both sides, h = held items: see check_held.mjs. */
 const ints = t => { const b = typeof Buffer === "undefined" ? Uint8Array.from(atob(t), c => c.charCodeAt(0)) : Uint8Array.from(Buffer.from(t, "base64")); return unpackSpots(new Int16Array(b.buffer)); };
-export const readFit = f => ({ v: f?.v || 0, calm: f?.a ?? 1, spots: f?.s ? ints(f.s) : null, slips: f?.o ? ints(f.o) : null, arms: f?.m || null });
+export const readFit = f => ({ v: f?.v || 0, calm: f?.a ?? 1, spots: f?.s ? ints(f.s) : null, slips: f?.o ? ints(f.o) : null, sunk: f?.k ? Uint8Array.from(atob(f.k), c => c.charCodeAt(0)) : null, arms: f?.m || null });
 /** Stiff or roomy clothes hold the arms back a little: `m` = { move: 0..1 }, how far both arms stay in their relaxed idle pose. In an outfit the strictest item counts. Board grabs are left alone. */
-export const armsOf = fits => { const m = {}; for (const f of fits) for (const [k, v] of Object.entries(f?.arms || f?.m || {})) m[k] = Math.max(m[k] || 0, v); return m; };
+export const armsOf = fits => { const m = {}; for (const f of fits) for (const [k, v] of Object.entries(f?.arms || f?.m || {})) m[k] = Math.max(m[k] || 0, v); for (const [seated, standing] of Object.entries(SAME_ARMS)) if (m[standing]) m[seated] = Math.max(m[seated] || 0, m[standing]); return m; };
 export { ARM_CHAINS };
 export const GRABS = /Indy|Method|grab/i;
 /** The same easing for baked poses: `m` holds one 4 x 4 matrix (posed * inverse bind) per bone, in the order of `bones`. Returns a new array. */

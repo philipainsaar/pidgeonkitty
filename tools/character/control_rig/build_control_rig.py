@@ -15,9 +15,9 @@ from pathlib import Path
 from mathutils import Matrix, Vector, Euler, Quaternion
 
 ARGS = sys.argv[sys.argv.index('--') + 1:]; ROOT, OUT = map(Path, ARGS[:2]); PART = [int(x) for x in ARGS[2].split('/')] if len(ARGS) > 2 else None; OUT.mkdir(parents=True, exist_ok=True); DUMP = ROOT / 'cat'
-sys.path.insert(0, str(Path(__file__).parent)); sys.dont_write_bytecode = True; import importlib; TAU = math.tau
+sys.path.insert(0, str(Path(__file__).parent)); sys.dont_write_bytecode = True; import importlib; from soft_arms import CHAIN, bent, held; TAU = math.tau
 if len(ARGS) > 3: sys.path.insert(0, str(Path(ARGS[3]).parent))
-MOVES = importlib.import_module(Path(ARGS[3]).stem if len(ARGS) > 3 else 'moves').MOVES
+TABLE = importlib.import_module(Path(ARGS[3]).stem if len(ARGS) > 3 else 'moves'); MOVES, ON_SNOW = TABLE.MOVES, TABLE.ON_SNOW
 REPO = Path(__file__).resolve().parents[3]
 data = json.loads((DUMP / 'rig.json').read_text()); BONES = data['bones']; FPS = 24
 C = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1))); Ci = C.inverted()   # glTF -> Blender
@@ -126,7 +126,9 @@ def apply(pose, frame):
     put(PB['CTRL_root'], frame, location=pose['root@']); q, b = pose['squash'], pose['breath']
     put(PB['CTRL_hips'], frame, location=pose['hips@'], scale=(1 + .6 * q, 1 + .6 * q, 1 - q)); put(PB['CTRL_chest'], frame, scale=(1 + b, 1 + 1.3 * b, 1 + .4 * b))
     for s in 'LR':
-        x, y, z, toe = pose['foot_' + s]; put(PB['CTRL_foot_' + s], frame, location=(x, y, z), rotation_euler=(toe, 0, 0)); put(PB['CTRL_knee_' + s], frame, location=(x, y, z))
+        x, y, z, toe = pose['foot_' + s]; put(PB['CTRL_foot_' + s], frame, location=(x, y, z), rotation_euler=(toe, 0, 0))
+        # 'knees': the point a knee looks at turns with the foot. For legs that trail behind, or it would lie in line with them and the knees turn apart.
+        a = toe * pose.get('knees', 0); put(PB['CTRL_knee_' + s], frame, location=(x, y - .532 * (math.cos(a) - 1) - .105 * math.sin(a), z - .532 * math.sin(a) + .105 * (math.cos(a) - 1)))
 def keyed(keys, f, what):
     k = sorted(keys); a = max(x for x in k if x <= f); b = min(x for x in k if x >= f); u = 0 if a == b else (f - a) / (b - a); return [p + (q - p) * u for p, q in zip(keys[a][what], keys[b][what])]
 def blinks(n):                                         # quick natural blinks for moves without a shipped blink track
@@ -161,12 +163,43 @@ def simulate(names, hz, damp, gain, parents, loop):
     if loop: out.append(out[0])
     return out
 
+# ---------------------------------------------------------------- what the controls cannot do: worked out on the baked bones
+def soft(W, pose):
+    """Arms in one piece, or bent softly to where the pose wants the paw; a head pressed down like a cushion (`press`)."""
+    D = {b: np.array(W[b] @ bind[b].inverted()) for b in BONES}; new = {}
+    for s, chain in CHAIN.items():
+        new.update({b: D[chain[0]] for b in chain[1:]})
+        paw = pose and pose.get('paw_' + s)
+        if paw:
+            arm = np.linalg.inv(D['Bone_008']) @ D[chain[0]]
+            if 'place' in paw: paw = held(s, D['Bone_008'], arm, **paw)
+            new.update({b: D['Bone_008'] @ m for b, m in zip(chain, bent(s, arm, **paw))})
+    q = pose.get('press', 0) if pose else 0
+    if q:
+        at = np.eye(4); at[:3, 3] = (0, .72, .07); squash = np.diag((1 + .45 * q, 1 - q, 1 + .45 * q, 1)); flat = D['Bone_015'] @ at @ squash @ np.linalg.inv(at) @ np.linalg.inv(D['Bone_015'])
+        for b in BONES:
+            if b in ('Bone_015', 'Bone_014') or 'Antenna' in b: new[b] = flat @ D[b]
+    for b, d in new.items(): W[b] = Matrix(d.tolist()) @ bind[b]
+    return W
+def firm():
+    """The points of the cat that carry it: no ears, antennae or tail, which fold on the snow (components/snow360SnowFold.js)."""
+    e = data['body']; n = e['verts']; f = np.frombuffer((DUMP / e['file']).read_bytes(), np.float32, 19 * n); p = f[:3 * n].reshape(n, 3); w = f[11 * n:].reshape(n, 4, 2); swing = sum(w[:, k, 1] * np.isin(w[:, k, 0], [i for i, b in enumerate(BONES) if b.startswith('ACATX')]) for k in range(4))
+    keep = np.flatnonzero((swing < .02) & ~((p[:, 1] > 1.28) & (abs(p[:, 0]) > .2)))[::3]; return np.c_[p[keep], np.ones(len(keep))], w[keep, :, 0].astype(int), w[keep, :, 1]
+FIRM = firm()
+def on_snow(rows, sink):
+    """Puts every frame on the snow, `sink` metres deep (soft things give way), and smooths the way."""
+    p, ix, w = FIRM; low = []
+    for W in rows: M = np.array([W[b] @ bind[b].inverted() for b in BONES]); low.append(np.einsum('vk,vkj,vj->v', w, M[ix][:, :, 1, :], p).min())
+    up = -np.array(low) - np.array(sink); up = np.convolve(np.r_[up[-2], up, up[1]], (.25, .5, .25), 'valid'); up[0] = up[-1] = 0
+    for W, y in zip(rows, up):
+        for b in BONES: W[b] = Matrix.Translation((0, float(y), 0)) @ W[b]
+
 motions = []; report = {}
 if PART: MOVES = dict(sorted(MOVES.items(), key=lambda m: -m[1][0])[PART[0]::PART[1]])       # longest first, so the shares take equally long
 rig.animation_data_create()
 for name, (end, loop, src, step, antenna, tail, about) in MOVES.items():
     a = bpy.data.actions.new(name); a.use_fake_user = True; rig.animation_data.action = a
-    keys = {f: src(f / end) for f in range(0, end + 1, step)} if callable(src) else src; shut = [src(f / end)['eyes'] for f in range(end + 1)] if callable(src) else [None]
+    keys = {f: src(f / end) for f in range(0, end + 1, step)} if callable(src) else src; shut = [src(f / end)['eyes'] for f in range(end + 1)] if callable(src) else [keyed({k: {'eyes': [p['eyes']]} for k, p in src.items()}, f, 'eyes')[0] for f in range(end + 1)] if all(p['eyes'] is not None for p in src.values()) else [None]
     for f, pose in keys.items(): apply(pose, f)
     for fc in curves(a):
         for k in fc.keyframe_points: k.interpolation = 'BEZIER'; k.handle_left_type = k.handle_right_type = 'AUTO_CLAMPED' if not loop else 'AUTO'
@@ -189,7 +222,8 @@ for name, (end, loop, src, step, antenna, tail, about) in MOVES.items():
         scene.frame_set(f); W = {}; raised.append([round(.55 + PB['CTRL_arm_L'].rotation_euler.y, 3), round(.55 - PB['CTRL_arm_R'].rotation_euler.y, 3)])
         for b in BONES:
             d = deform.pose.bones[b].matrix @ deform.data.bones[b].matrix_local.inverted(); W[b] = Ci @ d @ C @ bind[b]
-        rows.append(W)
+        rows.append(soft(W, src(f / end) if callable(src) else None))
+    if name in ON_SNOW: on_snow(rows, [src(f / end).get('sink', 0) for f in range(end + 1)])
     channels = []; times = [round(f / FPS, 6) for f in range(end + 1)]; local = {}
     for b in BONES:
         par = data['parent'].get(b); T, Q, S = [], [], []; prev = None; local[b] = []
