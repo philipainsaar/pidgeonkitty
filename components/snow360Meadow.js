@@ -160,8 +160,14 @@ export const SLIDE = [[9.5, 4.6, 12.1], [10.3, 4.57, 12.28], [11.15, 4.46, 12.36
 
 /** The height of the snow, under the water too. Soft little waves, flat around everything that is built. */
 export const ground = (x, z) => bare(x, z) + pudding(x, z) + cloth(x, z);
-/** The snow alone, without the jellies and the picnic on it. */
+const KEEPS = 1024, known = new Float64Array(3 * KEEPS).fill(NaN);
+/** The snow alone, without the jellies and the picnic on it. Everybody asks for it all the time, mostly where they stood before: those places are remembered. */
 export function bare(x, z) {
+  const at = 3 * ((Math.imul(Math.round(x * 4096), 73856093) ^ Math.imul(Math.round(z * 4096), 19349663)) & (KEEPS - 1));
+  if (known[at] === x && known[at + 1] === z) return known[at + 2];
+  const high = snowAt(x, z); known[at] = x; known[at + 1] = z; known[at + 2] = high; return high;
+}
+function snowAt(x, z) {
   let calm = 1;
   for (const block of BLOCKS) calm = Math.min(calm, smooth(0.5, 2.6, away(block, x, z)));
   const far = fromMid(x, z), near = shore(x, z), heart = Math.abs(x - POOL_MID.x) < 11 && Math.abs(z - POOL_MID.z) < 11 ? pooled(x, z) : 9;

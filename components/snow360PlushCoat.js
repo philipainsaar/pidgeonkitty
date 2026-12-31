@@ -219,6 +219,7 @@ export function createPlushLayers(mesh, count = furOf(mesh.material)?.layers) {
     layer.userData.plushLid = !!short;
     return layer;
   });
+  mesh.renderOrder = 3; // the skin comes after its hairs: most of it is covered then
   if (furOf(skin) === VELVET && !short) { // two of the same friend share their materials, but not their eyes
     const eyes = { shut: 0 };
     for (const one of [mesh, ...layers]) one.onBeforeRender = () => { coat.shut.value = eyes.shut; };
@@ -230,7 +231,10 @@ export function createPlushLayers(mesh, count = furOf(mesh.material)?.layers) {
 /** Which of `count` layers to draw when `wanted` are enough: spread evenly, the outermost one always among them. */
 export const plushLayerShown = (i, wanted, count) => Math.floor((i + 1) * wanted / count) > Math.floor(i * wanted / count);
 
-let touch = null; // phones and tablets draw the fewest layers
+let touch = null; // phones and tablets draw the fewest layers, until somebody knows better:
+let left = Infinity;
+/** So many layers less than a laptop are drawn on phones and tablets (snow360Pace.js). */
+export const spareHairs = (count) => { left = count; };
 
 /**
  * How many layers this computer can draw: all of them, until the picture rate stays under about 50 a second. Then two fewer, and so on.
@@ -265,7 +269,7 @@ export function showPlushLayers(character, camera, height) {
   const size = Math.hypot(at[4], at[5], at[6]);
   const away = Math.max(0.1, Math.hypot(at[12] - eye[12], at[13] + size - eye[13], at[14] - eye[14]));
   const metre = size * 0.5 * height * camera.projectionMatrix.elements[5] / (camera.isOrthographicCamera ? 1 : away); // in pixels
-  const spared = touch ? Infinity : TUFTS.layers - pace(performance.now());
+  const spared = touch ? left : TUFTS.layers - pace(performance.now());
   const lid = layers.find((layer) => layer.userData.plushLid), shut = lid ? shutOf(lid) : 0;
   for (const layer of layers) {
     const { plushLayer, plushLid } = layer.userData, fur = furOf(layer.material);

@@ -8,6 +8,7 @@ import { BIG_CUP, BLOCKS, PICNIC, PLACES, TABLE, TEAS, inBlock } from "./snow360
 import { SIGN_DOTS, paintSign, pictureAt } from "./snow360CafeSign";
 import { CELL, GRID, cellOf, createCupFace, paintFaces } from "./snow360CupFaces";
 import { FRIEND_IN_VIEW, GONE, lookThrough } from "./snow360LookThrough";
+import { MOVES } from "./snow360Spares";
 import { carriedPlace } from "./snow360OpenMoves";
 import { macaron, tint } from "./Snow360MeadowJellies";
 import { drawn, icing, useSnowMaterial, waffle, wrap } from "./Snow360MeadowScenery";
@@ -74,7 +75,7 @@ export function Tea({ thing, draws }) {
     const cloud = turned([[high * 0.86, 0], [high * 0.9, 0.018], [high * 0.62, 0.04], [high * 0.66, 0.052], [high * 0.34, 0.075], [0, 0.084]].map(([a, b]) => [a, b + foot + tall - 0.012]), look.cream, 28, 18); parts.push(cloud);
     const pour = together(tea), rest = pour.attributes.position.array.slice(), wide = (y) => low + ((high - low) * y) / tall - 0.006;
     /** So much tea is left. It gets narrower on its way down, as the glass does; otherwise it would cover the pearls and the face. */
-    const level = (fill) => { const { position } = pour.attributes; for (let i = 0; i < position.count; i++) { const y = rest[3 * i + 1], k = wide(y * fill) / wide(y); position.setXYZ(i, rest[3 * i] * k, y * fill, rest[3 * i + 2] * k); } position.needsUpdate = true; };
+    const level = (fill) => { const { position } = pour.attributes; for (let i = 0; i < position.count; i++) { const y = rest[3 * i + 1], k = wide(y * fill) / wide(y); position.setXYZ(i, rest[3 * i] * k, y * fill, rest[3 * i + 2] * k); } position.needsUpdate = true; }; pour.attributes.position.setUsage(THREE.DynamicDrawUsage);
     return { solid: together(parts), tea: pour, level, glass: together(glass).translate(0, foot, 0), foot, full,
       matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }), milk: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 }),
       clear: new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.2, depthWrite: false }) };
@@ -287,7 +288,7 @@ function Cakes({ friend, character, draws, matte }) {
     }); for (const all of Object.values(refs.current)) all.instanceMatrix.needsUpdate = true; };
     draws.current.add(draw); return () => { draws.current.delete(draw); };
   }, [cakes, character, draws, friend]);
-  return Object.keys(kinds).map((kind) => <instancedMesh key={kind} ref={(mesh) => { if (mesh) refs.current[kind] = mesh; else delete refs.current[kind]; }} args={[kinds[kind], matte, Math.max(1, cakes.filter((cake) => cake.kind === kind).length)]} frustumCulled={false} castShadow />);
+  return Object.keys(kinds).map((kind) => <instancedMesh key={kind} ref={(mesh) => { if (mesh) refs.current[kind] = mesh; else delete refs.current[kind]; }} args={[kinds[kind], matte, Math.max(1, cakes.filter((cake) => cake.kind === kind).length)]} userData={MOVES} frustumCulled={false} castShadow />);
 }
 
 /** Everything there is to eat and drink. `day` tells how much it glows. */

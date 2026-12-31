@@ -7,6 +7,7 @@ import { resolveWardrobe, wardrobeFitIds } from "./snow360WardrobeCatalog";
 import Snow360HeldItem from "./Snow360HeldItem.jsx";
 import { fitSnow360Outfit, wearSnow360Outfit } from "./snow360Dressing.js";
 import { plushReady, showPlushLayers } from "./snow360PlushCoat.js";
+import { leanFriend } from "./snow360Lean.js";
 
 /** Set catalog-driven morphs (e.g. BootsOn_Tuck) on the character's own meshes. */
 function applyMorphs(root, morphs) {
@@ -75,6 +76,7 @@ function SwingingParts({ character, worn }) {
   useFrame(({ camera, gl }, delta) => {
     for (const sway of worn.current?.sways || []) sway.update(delta);
     showPlushLayers(character, camera, gl.domElement.height);
+    leanFriend(character, camera, gl.domElement.height);
   });
   return null;
 }
