@@ -96,7 +96,7 @@ function Light({ controls, day, sky }) {
   </>;
 }
 
-const SEEN = 14; // pictures behind the loading screen: every friend is drawn in its first twelve
+const SEEN = 16, ROUND = 12; // pictures behind the loading screen: every friend is drawn in its first twelve, and the camera looks once all round
 /** The loading screen, until all friends are there and the first pictures are drawn. */
 function Arrival({ there }) {
   const { percent, started } = useSnow360Loading(), [ready, setReady] = useState(false);
@@ -124,6 +124,12 @@ function Prepares({ there, onLit }) {
     if (!there) return; let done = false; const lit = () => { if (!done) { done = true; onLit(); } }, late = setTimeout(lit, 20000);
     gl.compileAsync(scene, camera).then(() => brings(gl, scene, () => done)).then(lit, lit); return () => { done = true; clearTimeout(late); };
   }, [there, gl, scene, camera, onLit]);
+  return null;
+}
+/** Turns once all round behind the loading screen. What is seen for the first time stops a phone for a moment, up to 150 milliseconds each; so that is over before one can see it. */
+function LooksRound({ controls }) {
+  const turn = useRef({ count: 0, from: 0 });
+  useFrame(() => { const { look } = controls.current, now = turn.current; if (now.count > ROUND) return; if (!now.count) now.from = look.yaw; look.yaw = now.from + (now.count === ROUND ? 0 : (now.count * 2 * Math.PI) / ROUND); now.count++; }, -1);
   return null;
 }
 // The scenery is here before the friend is: its programs can be started already.
@@ -266,6 +272,7 @@ export default function Snow360Meadow() {
         {lit && wantsSpeed() && <Snow360MeadowSpeed />}
         <Light controls={controls} day={day} sky={sky} />
         {!lit && <Prepares there={(here !== null && all) || broken} onLit={onLit} />}
+        {lit && <LooksRound controls={controls} />}
         <Suspense fallback={null}>
           <Snow360MeadowScenery mobile={mobile} />
           <StartsEarly /><Spares />

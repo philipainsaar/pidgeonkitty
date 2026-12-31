@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { BIG_CUP, BLOCKS, PICNIC, PLACES, TABLE, TEAS, inBlock } from "./snow360Meadow";
-import { SIGN_DOTS, paintSign, pictureAt } from "./snow360CafeSign";
+import { createSignStory } from "./snow360SignStory";
 import { CELL, GRID, cellOf, createCupFace, paintFaces } from "./snow360CupFaces";
 import { FRIEND_IN_VIEW, GONE, lookThrough } from "./snow360LookThrough";
 import { MOVES } from "./snow360Spares";
@@ -123,20 +124,19 @@ function bubbles() {
     c.strokeStyle = "rgba(168,62,116,.30)"; c.lineWidth = 7; c.beginPath(); c.roundRect(rim + 2, rim + 3, w - 2 * rim - 4, h - 2 * rim - 4, h * 0.36 - rim * 0.7); c.stroke();
     c.save(); c.beginPath(); c.roundRect(rim + 8, rim + 8, w - 2 * rim - 16, h * 0.3, h * 0.22); c.clip(); const g = c.createLinearGradient(0, rim, 0, rim + h * 0.3); g.addColorStop(0, "rgba(255,255,255,.17)"); g.addColorStop(1, "rgba(255,255,255,.02)"); c.fillStyle = g; c.fillRect(0, 0, w, h); c.restore();
   });
-  const story = drawn(...SIGN_DOTS, (c) => paintSign(c, 0)), pen = story.image.getContext("2d"); story.wrapS = story.wrapT = frame.wrapS = frame.wrapT = THREE.ClampToEdgeWrapping; far.wrapT = near.wrapT = THREE.ClampToEdgeWrapping;
-  const uniforms = { uNear: { value: near }, uFrame: { value: frame }, uStory: { value: story }, uGone: { value: 0 }, uGlow: { value: 0 } }, material = new THREE.MeshStandardMaterial({ map: far, transparent: true, roughness: 0.35 });
+  const story = createSignStory(); frame.wrapS = frame.wrapT = THREE.ClampToEdgeWrapping; far.wrapT = near.wrapT = THREE.ClampToEdgeWrapping;
+  const uniforms = { uNear: { value: near }, uFrame: { value: frame }, uStory: { value: story.picture }, uGone: { value: 0 }, uGlow: { value: 0 } }, material = new THREE.MeshStandardMaterial({ map: far, transparent: true, roughness: 0.35 });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uNear, uFrame, uStory; uniform float uGone, uGlow;")
       .replace("#include <map_fragment>", `{ vec2 at = vMapUv; float x = at.x * 0.94; vec4 pane = texture2D(map, vec2(x + uGone * 0.4, at.y));
-        vec4 swims = texture2D(uNear, vec2(x + uGone, at.y + 0.022 * sin(12.566 * (x + uGone) + uGone * 31.4159265))), rim = texture2D(uFrame, at), told = texture2D(uStory, at, -1.0);
+        vec4 swims = texture2D(uNear, vec2(x + uGone, at.y + 0.022 * sin(12.566 * (x + uGone) + uGone * 31.4159265))), rim = texture2D(uFrame, at), told = texture2D(uStory, at, -1.0); told.rgb /= max(told.a, 0.004); told.rgb = mix(pow(told.rgb * 0.9478672986 + 0.0521327014, vec3(2.4)), told.rgb * 0.0773993808, vec3(lessThanEqual(told.rgb, vec3(0.04045))));
         pane.rgb = mix(mix(pane.rgb, swims.rgb, swims.a * 0.5), vec3(1.0), 0.06); pane.rgb = mix(pane.rgb, told.rgb, clamp((told.a - 0.03) / 0.95, 0.0, 1.0)); pane.rgb = mix(pane.rgb, rim.rgb, rim.a);
         vec2 off = abs(at - 0.5) * vec2(${SIGN.wide.toFixed(2)}, ${SIGN.high.toFixed(2)}) - vec2(${(SIGN.wide / 2 - SIGN.high * 0.36).toFixed(4)}, ${(SIGN.high * 0.14).toFixed(4)}); float out_ = length(max(off, 0.0)) - ${(SIGN.high * 0.36 - 0.006).toFixed(4)};
         diffuseColor.rgb *= pane.rgb; diffuseColor.a *= 1.0 - smoothstep(-0.002, 0.002, out_); }`)
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uGlow;");
   };
-  let last = 0; const tell = (time) => { const next = pictureAt(time); if (next === last) return; last = next; paintSign(pen, time); story.needsUpdate = true; };
-  return { material, uniforms, tell, dispose() { for (const one of [far, near, frame, story, material]) one.dispose(); } };
+  return { material, uniforms, tell: story.tell, dispose() { for (const one of [far, near, frame, story, material]) one.dispose(); } };
 }
 
 const STRIPES = ["#ff9fc3", "#fff7f0"];
@@ -189,8 +189,8 @@ function Cafe({ snow, crust, matte, draws, day }) {
   }, [block, w, d, top, front]);
   const topping = useMemo(() => { const own = lookThrough(snow); own.color.setRGB(1.4, 0.96, 1.12); return own; }, [snow]);
   useEffect(() => disposeAll([made.house, made.glow, made.slab, made.cream, made.berries, made.label, made.warm, made.sign, ...made.bulbs, ...made.lights, made.lit, topping]), [made, topping]);
-  const inView = useRef(true), look = useCallback(() => { inView.current = true; }, []); // its stories only go on while one can see it
-  useEffect(() => { let time = 0; const draw = (dt, camera) => { const { glow } = day; time += dt; if (inView.current && Math.hypot(camera.position.x - block.x, camera.position.z - block.z) < SEEN) made.sign.tell(time); inView.current = false; made.sign.uniforms.uGone.value = (time * 0.034) % 5; made.sign.uniforms.uGlow.value = 0.12 + 0.4 * glow; made.lights.forEach((light, i) => { light.emissiveIntensity = 0.2 + (0.35 + 0.65 * glow) * (0.5 + 0.5 * Math.sin(time * 2.4 + i * PI)); }); made.warm.emissiveIntensity = 0.62 * glow; made.lit.emissiveIntensity = 0.1 + 0.95 * glow; }; draws.current.add(draw); return () => { draws.current.delete(draw); }; }, [draws, day, made, block]);
+  const gl = useThree((all) => all.gl), inView = useRef(true), look = useCallback(() => { inView.current = true; }, []); // its stories only go on while one can see it
+  useEffect(() => { let time = 0; const draw = (dt, camera) => { const { glow } = day; time += dt; made.sign.tell(gl, time, inView.current && Math.hypot(camera.position.x - block.x, camera.position.z - block.z) < SEEN); inView.current = false; made.sign.uniforms.uGone.value = (time * 0.034) % 5; made.sign.uniforms.uGlow.value = 0.12 + 0.4 * glow; made.lights.forEach((light, i) => { light.emissiveIntensity = 0.2 + (0.35 + 0.65 * glow) * (0.5 + 0.5 * Math.sin(time * 2.4 + i * PI)); }); made.warm.emissiveIntensity = 0.62 * glow; made.lit.emissiveIntensity = 0.1 + 0.95 * glow; }; draws.current.add(draw); return () => { draws.current.delete(draw); }; }, [draws, day, made, block, gl]);
   return <group position={[block.x, 0, block.z]} rotation={[0, block.turn, 0]}>
     <mesh geometry={made.house} material={matte} castShadow receiveShadow /><mesh geometry={made.glow} material={made.warm} /><mesh geometry={made.slab} material={crust} castShadow receiveShadow />
     <mesh geometry={made.cream} material={topping} position={[0, top, 0]} castShadow receiveShadow /><mesh geometry={made.label} material={made.sign.material} onBeforeRender={look} />{made.bulbs.map((bulb, i) => <mesh key={i} geometry={bulb} material={made.lights[i]} />)}<mesh geometry={made.berries} material={made.lit} />

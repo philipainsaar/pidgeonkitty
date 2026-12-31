@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHARACTERS, HIGH, ROUND, SCENES, SIGN_DOTS, TICKS, WIDE, onSign, paintSign, pictureAt } from "../components/snow360CafeSign.js";
+import { CHARACTERS, HIGH, ROUND, SCENES, SIGN_DOTS, TICKS, WIDE, laySign, onSign, paintSheet, pictureAt, signSheet } from "../components/snow360CafeSign.js";
 
 /** Notes down what a scene shows. */
 const watch = (scene, t, beat = 0) => { const seen = { text: [], faces: [], pearls: [], wash: 0 };
@@ -38,5 +38,17 @@ test("one story follows the other without a jump", () => {
 test("it can be painted, with lines only", () => {
   const all = new Set(); for (let t = 0; t < ROUND; t += 1 / 60) all.add(pictureAt(t)); assert.ok(all.size > ROUND * TICKS && all.size < ROUND * TICKS * 1.4, `${all.size} pictures a round`);
   let strokes = 0; const c = new Proxy({}, { get: (own, key) => own[key] ?? (key === "fillText" || key === "strokeText" ? assert.fail("nothing is typed") : (...all) => { if (key === "stroke" || key === "fill") strokes++; for (const one of all) if (typeof one === "number") assert.ok(Number.isFinite(one), String(key)); }), set: (own, key, value) => { own[key] = value; return true; } });
-  for (let t = 0; t < ROUND; t += 0.37) paintSign(c, t); assert.ok(strokes > 1000); assert.ok(SIGN_DOTS[0] <= 1024);
+  paintSheet(c); assert.ok(strokes > 300, String(strokes)); assert.ok(SIGN_DOTS[0] <= 1024);
+});
+
+test("every piece is painted once, on one sheet, and none lies on another", () => {
+  const { wide, high, spots } = signSheet(), all = [...spots].map(([one, [x, y]]) => [x, y, x + one.wide, y + one.high, one.key]); assert.ok(wide <= 2048 && high <= 2048, `${wide} x ${high}`); assert.equal(new Set(all.map(([, , , , key]) => key)).size, all.length);
+  for (const [x, y, right, low, key] of all) assert.ok(x >= 0 && y >= 0 && right <= wide && low <= high && (x >= 4 || y >= 4), key);
+  for (let i = 0; i < all.length; i++) for (let k = 0; k < i; k++) { const a = all[i], b = all[k]; assert.ok(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1], `${a[4]} on ${b[4]}`); }
+});
+
+test("a picture of the sign is only a list of pieces that are on the sheet", () => {
+  const { spots, most } = signSheet(), colours = new Set(); // seven rounds: the faces hop to a beat of their own
+  for (let t = 0; t < ROUND * 7; t += 1 / 24) { let n = 0; laySign(t, (piece, x, y, colour, wide = piece.wide, high = piece.high) => { n++; if (piece && !spots.has(piece)) assert.fail(`${piece.key} at ${t}`); if (![x, y, wide, high].every(Number.isInteger)) assert.fail("dot on dot, or it is blurred"); colours.add(colour); }); assert.ok(n > 40 && n <= most, `${n} pieces at ${t}`); }
+  for (const colour of colours) assert.match(colour, /^#[0-9a-f]{6}$|^rgba\([\d., ]+\)$/);
 });

@@ -5,6 +5,9 @@
  *   sounds.play("step", { on: "snow" })       one sound; see PLAYS
  *   sounds.follow(dt, { glide, slide, roll, sledge, water, ice, night })    what goes on: each from 0 to 1. At night the music box plays softer and lower
  *   sounds.on = false                         everything off (and it stops working for it)
+ *
+ * Phones and tablets make the same sounds with half the work, and a little ahead: a vivo (Snapdragon 4 Gen 2) needed 30 of 100 parts of a
+ * processor only for the sounds, and the browser kept 4 milliseconds in reserve, so while it was drawing there were 60 gaps a second: crackling.
  */
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), any = (a, b) => a + Math.random() * (b - a);
 const hertz = (note) => 440 * 2 ** ((note - 69) / 12);
@@ -28,24 +31,29 @@ export const DANCE = { beats: 10, long: 5, low: [[0, 48], [1, 55], [2, 53], [3, 
 /** How high the small voices are. */
 export const VOICES = { "alien-cat": 1.12, "alien-bear": 0.82, "alien-penguin": 1.2, "alien-koala": 1, "alien-kangaroo": 1.06, "alien-tiger": 0.9 };
 
-export function createMeadowSounds(context = null) {
-  let ctx = context, on = true, main, plain, loud = 1, room, music, noise, winds = null, wool = null, buses = {}, next = 0, bar = 0, last = {}, dark = 0;
+/** For phones and tablets. ahead: seconds of sound in reserve (more would come too late after a tap); rate: samples a second; echo: seconds of the room, for one side; late: a sound starts so many seconds later, as several are made in one go, and one that starts in the past clicks */
+const LIGHT = { ahead: 0.03, rate: 32000, echo: 1, late: 0.02 }, touches = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+const STILL = 0.002, RESTS = 0.4, LOOKS = 0.05; // a wind so faint for so many seconds is not made at all; seconds from one look at the winds to the next
+
+export function createMeadowSounds(context = null, light = touches()) {
+  let ctx = context, on = true, main, plain, loud = 1, room, music, noise, winds = null, wool = null, wet = false, looked = 0, buses = {}, next = 0, bar = 0, last = {}, dark = 0;
 
   function build() {
     const Context = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
     if (!ctx && !Context) return false;
-    ctx ??= new Context();
-    const rate = ctx.sampleRate, limit = ctx.createDynamicsCompressor(); limit.threshold.value = -14; limit.ratio.value = 5; limit.attack.value = 0.004; limit.release.value = 0.2;
+    if (!ctx) try { ctx = light ? new Context({ latencyHint: LIGHT.ahead, sampleRate: LIGHT.rate }) : new Context(); } catch { ctx = new Context(); } // some know no other rate than their own
+    const rate = ctx.sampleRate, same = light ? 48000 / rate : 1, limit = ctx.createDynamicsCompressor(); limit.threshold.value = -14; limit.ratio.value = 5; limit.attack.value = 0.004; limit.release.value = 0.2;
     main = ctx.createGain(); main.gain.value = VOLUME; wool = ctx.createBiquadFilter(); wool.type = "lowpass"; wool.frequency.value = 19000; wool.Q.value = 0.3; main.connect(wool).connect(limit).connect(ctx.destination); // under water everything is heard as through wool
     buses = Object.fromEntries(Object.entries(LEVELS).map(([kind, level]) => { const bus = ctx.createGain(); bus.gain.value = level; bus.connect(main); return [kind, bus]; }));
-    noise = ctx.createBuffer(1, rate * 2, rate); const data = noise.getChannelData(0); for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    noise = ctx.createBuffer(1, rate * 2, rate); const data = noise.getChannelData(0); for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) / Math.sqrt(same); // as loud at every pitch, whatever the rate
     // A soft room, like snow around: short, without bright echoes.
-    const echo = ctx.createBuffer(2, Math.floor(rate * 1.6), rate); for (const side of [0, 1]) { const wave = echo.getChannelData(side); let low = 0; for (let i = 0; i < wave.length; i++) { const u = i / wave.length; low += (Math.random() * 2 - 1 - low) * (0.5 - 0.36 * u); wave[i] = low * (1 - u) ** 3.2; } }
+    const long = Math.floor(rate * 1.6), echo = ctx.createBuffer(light ? 1 : 2, light ? Math.floor(rate * LIGHT.echo) : long, rate);
+    for (let side = 0; side < echo.numberOfChannels; side++) { const wave = echo.getChannelData(side); let low = 0; for (let i = 0; i < wave.length; i++) { const u = i / long, follows = 0.5 - 0.36 * u; low += (Math.random() * 2 - 1 - low) * (light ? 1 - (1 - follows) ** same : follows); wave[i] = low * (1 - u) ** 3.2; } }
     const hall = ctx.createConvolver(); hall.buffer = echo; room = ctx.createGain(); room.gain.value = 0.55; room.connect(hall).connect(main);
     music = ctx.createGain(); music.gain.value = MUSIC; music.connect(main); const far = ctx.createGain(); far.gain.value = 0.8; music.connect(far).connect(room);
     winds = Object.fromEntries([["air", 420, 0.5, 0.012], ["glide", 620, 0.9, 0.20], ["slide", 1500, 0.8, 0.12], ["roll", 330, 1.1, 0.36], ["sledge", 2300, 0.9, 0.07], ["water", 520, 1.4, 0.16], ["ice", 3400, 0.8, 0.05], ["rapids", 980, 0.55, 0.3], ["falls", 1500, 0.6, 0.075], ["deep", 210, 0.8, 0.5]].map(([name, pitch, width, much]) => {
       const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain(); source.buffer = noise; source.loop = true; source.playbackRate.value = 0.8 + 0.07 * name.length;
-      filter.type = "bandpass"; filter.frequency.value = pitch; filter.Q.value = width; gain.gain.value = 0; source.connect(filter).connect(gain).connect(main); source.start(); return [name, { filter, gain, pitch, much, now: 0, time: name.length }];
+      filter.type = "bandpass"; filter.frequency.value = pitch; filter.Q.value = width; gain.gain.value = 0; source.connect(filter).connect(gain); source.start(); return [name, { filter, gain, pitch, much, now: 0, time: name.length, blows: false, faint: 0 }]; // it is only made while it blows
     }));
     next = ctx.currentTime + 1.2; bar = 0;
     return true;
@@ -219,21 +227,24 @@ export function createMeadowSounds(context = null) {
     sleep() { if (ctx?.state === "running") ctx.suspend(); },
     play(kind, options = {}) {
       if (!on || !main || !PLAYS[kind] || ctx.state === "suspended") return;
-      const t = ctx.currentTime + 0.005 + (options.late ?? 0); if (t - (last[kind] ?? -9) < (REST[kind] ?? 0.03)) return; last[kind] = t; plain = buses[kind]; loud = LEVELS[kind]; PLAYS[kind](t, options);
+      const t = ctx.currentTime + (light ? LIGHT.late : 0.005) + (options.late ?? 0); if (t - (last[kind] ?? -9) < (REST[kind] ?? 0.03)) return; last[kind] = t; plain = buses[kind]; loud = LEVELS[kind]; PLAYS[kind](t, options);
     },
     follow(dt, goes) {
       if (!on || !main || ctx.state === "suspended") return;
-      dark = goes.night ?? 0; wool.frequency.setTargetAtTime(goes.under ? 760 : 19000, ctx.currentTime, goes.under ? 0.05 : 0.09);
+      dark = goes.night ?? 0; if (Boolean(goes.under) !== wet) { wet = !wet; wool.frequency.setTargetAtTime(wet ? 760 : 19000, ctx.currentTime, wet ? 0.05 : 0.09); }
       if (next < ctx.currentTime - 1) next = ctx.currentTime + 0.3;
+      const looks = (looked += dt) >= LOOKS; if (looks) looked = 0;
       for (const [name, wind] of Object.entries(winds)) {
         const goal = name === "air" ? 1 : name === "deep" ? (goes.under ? 1 : 0) : clamp(goes[name] ?? 0); wind.time += dt; wind.now += (goal - wind.now) * Math.min(1, dt * (goal > wind.now ? 5 : 4));
+        wind.faint = Math.max(goal, wind.now) < STILL ? wind.faint + dt : 0; const makes = wind.faint < RESTS; if (makes !== wind.blows) { wind.blows = makes; if (makes) wind.gain.connect(main); else wind.gain.disconnect(); }
+        if (!makes || !looks) continue;
         const blows = 0.8 + 0.2 * Math.sin(wind.time * 1.3) + 0.12 * Math.sin(wind.time * 3.1);
         wind.gain.gain.setTargetAtTime(wind.now * wind.much * blows, ctx.currentTime, 0.05); wind.filter.frequency.setTargetAtTime(wind.pitch * (0.8 + 0.45 * wind.now + 0.12 * Math.sin(wind.time * 0.9)), ctx.currentTime, 0.08);
       }
       plays();
     },
     /** Lets go of everything; the next wake() begins anew. */
-    dispose() { const old = ctx; ctx = main = winds = wool = null; last = {}; if (old?.state !== "closed") old?.close?.(); },
+    dispose() { const old = ctx; ctx = main = winds = wool = null; wet = false; looked = 0; last = {}; if (old?.state !== "closed") old?.close?.(); },
     kinds: Object.keys(PLAYS), context: () => ctx,
   };
 }
