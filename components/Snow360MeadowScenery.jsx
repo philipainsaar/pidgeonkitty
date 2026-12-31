@@ -10,6 +10,7 @@ import { SNOW64_TEXTURE_PATHS } from "./snow64Appearance";
 import { describeSnowModel } from "./snow64VisualModels";
 import { lookThrough } from "./snow360LookThrough";
 import { NIGHT_NOW } from "./snow360MeadowDay";
+import { MOVES, STANDS } from "./snow360Spares";
 import { BELOW, hides } from "./snow360Deep";
 import Snow360MeadowPool from "./Snow360MeadowPool";
 import { BLOCKS, CREAM, EDGE, HILLS, MID, POND, POOL_MID, POSTS, TREES, bare, ground, inBlock, pooled, shore } from "./snow360Meadow";
@@ -160,7 +161,8 @@ export function icing(w, d, seed) {
       parts.push(outerHalf(shape, turned ? "getX" : "getZ", side)); at += r * 2 + any() * 0.09;
     }
   }
-  return mergeGeometries(parts.map((part) => { const flat = part.index ? part.toNonIndexed() : part; for (const name of Object.keys(flat.attributes)) if (!["position", "normal", "uv"].includes(name)) flat.deleteAttribute(name); return flat; }));
+  const all = mergeGeometries(parts.map((part) => { const flat = part.index ? part.toNonIndexed() : part; for (const name of Object.keys(flat.attributes)) if (!["position", "normal", "uv"].includes(name)) flat.deleteAttribute(name); return flat; }));
+  all.userData.snow360Fine = 6; return all; // flat drops: a little thinner and they are inside the waffle
 }
 
 const ICING = [[1.38, 0.93, 1.08], [1.08, 0.97, 1.42], [0.93, 1.3, 1.14]]; // strawberry, lilac, mint: from above one sees where each step ends
@@ -239,7 +241,7 @@ function Hills() {
 
 function Trees({ mobile }) {
   const files = useGLTF(TREE_FILES), models = useMemo(() => files.map(describeSnowModel), [files]);
-  const PARTS = 6, groups = useMemo(() => TREE_FILES.map((_, kind) => { const trees = TREES.filter((tree, i) => tree.kind === kind && (!mobile || i < 40 || i % 2)); return Array.from({ length: PARTS }, (_, part) => trees.filter(({ x, z }) => Math.floor((Math.atan2(x - MID.x, z - MID.z) / (2 * Math.PI) + 0.5) * PARTS) % PARTS === part)).filter(({ length }) => length); }), [mobile]); // in parts all around, so that only those in view are drawn
+  const PARTS = 6, groups = useMemo(() => TREE_FILES.map((_, kind) => { const trees = TREES.filter((tree) => tree.kind === kind); return Array.from({ length: PARTS }, (_, part) => trees.filter(({ x, z }) => Math.floor((Math.atan2(x - MID.x, z - MID.z) / (2 * Math.PI) + 0.5) * PARTS) % PARTS === part)).filter(({ length }) => length); }), [mobile]); // in parts all around, so that only those in view are drawn
   return models.map((model, kind) => model?.meshes.map((mesh, i) => groups[kind].map((trees, part) => <Grove key={`${kind}:${i}:${part}`} model={model} mesh={mesh} trees={trees} />)));
 }
 function Grove({ model, mesh, trees }) {
@@ -253,7 +255,7 @@ function Grove({ model, mesh, trees }) {
     });
     ref.current.instanceMatrix.needsUpdate = true; ref.current.computeBoundingSphere();
   }, [model, mesh, trees]);
-  return <instancedMesh ref={ref} args={[mesh.geometry, material, trees.length]} castShadow />;
+  return <instancedMesh ref={ref} args={[mesh.geometry, material, trees.length]} userData={STANDS} castShadow />;
 }
 
 /** The end of the meadow: a hedge of whipped cream with sugar pearls. */
@@ -277,7 +279,7 @@ function CreamHedge({ snow }) {
     for (const { current } of [cream, pearls]) { current.instanceMatrix.needsUpdate = true; current.computeBoundingSphere(); }
     pearls.current.instanceColor.needsUpdate = true;
   }, [sweet]);
-  return <><instancedMesh ref={cream} args={[swirl, snow, CREAM.length]} castShadow receiveShadow /><instancedMesh ref={pearls} args={[pearl, sugar, sweet.length]} castShadow /></>;
+  return <><instancedMesh ref={cream} args={[swirl, snow, CREAM.length]} userData={STANDS} castShadow receiveShadow /><instancedMesh ref={pearls} args={[pearl, sugar, sweet.length]} userData={STANDS} castShadow /></>;
 }
 
 /** A gift with a ribbon and a bow; its middle is the middle of this group. */
@@ -324,7 +326,7 @@ export function Ring({ thing, ref }) {
   }, [mid]);
   return <group ref={ref}><group position={[0, tube, 0]}>
     <mesh geometry={dough} material={crust} castShadow receiveShadow /><mesh geometry={icing} material={sugar} castShadow receiveShadow />
-    <instancedMesh ref={sprinkles} args={[pill, candy, COUNT]} />
+    <instancedMesh ref={sprinkles} args={[pill, candy, COUNT]} userData={MOVES} />
   </group></group>;
 }
 

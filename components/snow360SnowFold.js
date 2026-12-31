@@ -22,6 +22,8 @@
  */
 import { Quaternion, Vector2, Vector3, Vector4 } from "three";
 import { onHeadShape } from "./snow360HeadShape.js";
+import { leanRange, leanShade } from "./snow360Lean.js";
+import { borrowsBones, givesBack } from "./snow360SharedBones.js";
 import { SAME_ARMS } from "./snow360OpenMoves.js";
 import { ROUND, SOFT, createSoftBend } from "./snow360SoftBend.js";
 
@@ -80,20 +82,20 @@ export function withSnowFold(material) {
 
 /** Seconds of the clap in which both arms are in front. */
 export const CLAP_TIME = [0.25, 3.5];
-/** In a clap the round back of an arm would push through its sleeve. What the cloth hides anyway is left out then: the last triangles of the body. */
-export function drawArms({ userData: { snow360Clap: parts }, drawRange }, claps) {
-  if (parts) drawRange.count = claps ? parts.clapping : parts.always;
-}
-
 const plays = new WeakMap(); // character -> its createSnowPlay()
 const folding = new WeakSet();
 
 export function foldOnSnow(mesh, character) {
   if (folding.has(mesh)) return;
   folding.add(mesh);
-  const { onBeforeRender, onAfterRender } = mesh;
-  mesh.onBeforeRender = function (...all) { onBeforeRender.apply(this, all); const play = plays.get(character); play?.show(); drawArms(mesh.geometry, play?.claps()); };
-  mesh.onAfterRender = function (...all) { onAfterRender.apply(this, all); uSnowSpot.value.w = 0; };
+  const { onBeforeRender, onAfterRender, onBeforeShadow, onAfterShadow } = mesh;
+  mesh.onBeforeRender = function (...all) { onBeforeRender.apply(this, all); const play = plays.get(character); play?.show();
+    leanRange(mesh.geometry, play?.claps()); // in a clap the round back of an arm would push through its sleeve: what the cloth hides anyway is left out then, the last triangles of the body
+    borrowsBones(mesh);
+  };
+  mesh.onAfterRender = function (...all) { onAfterRender.apply(this, all); uSnowSpot.value.w = 0; givesBack(mesh); };
+  mesh.onBeforeShadow = function (...all) { onBeforeShadow.apply(this, all); leanShade(mesh, all[3], plays.get(character)?.claps()); borrowsBones(mesh); };
+  mesh.onAfterShadow = function (...all) { onAfterShadow.apply(this, all); givesBack(mesh); };
 }
 
 const CROWN = [0, 1.376, 0.08]; // the top of all heads as they were modelled, and as the moves know it

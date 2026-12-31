@@ -114,7 +114,7 @@ export default function Snow360MeadowTent({ friend, day, draws }) {
   }, []);
   useEffect(() => () => { const done = (one) => { if (Array.isArray(one)) one.forEach(done); else if (one?.dispose) { one.map?.dispose(); one.bumpMap?.dispose(); one.dispose(); } }; Object.values(made).forEach(done); }, [made]);
   // The curtains: folded together at the side of the door, held by a ribbon, or drawn before it.
-  const silks = useMemo(() => [-1, 1].map(() => sheet(40, 26, (u, v) => [u, v, 0, u * 1.7, v * 2.4])), []);
+  const silks = useMemo(() => [-1, 1].map(() => sheet(40, 26, (u, v) => [u, v, 0, u * 1.7, v * 2.4])), []); for (const { attributes } of silks) attributes.position.setUsage(THREE.DynamicDrawUsage); // they move
   useEffect(() => () => { for (const one of silks) one.dispose(); }, [silks]);
   const bulbs = useRef(null);
   useEffect(() => {

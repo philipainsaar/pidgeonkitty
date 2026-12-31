@@ -154,7 +154,8 @@ function fadeValue(seconds) {
   return t * t * (3 - 2 * t);
 }
 
-export default function Snow64HDRSky({ stateRef, mobile = false }) {
+/** `last`: the sky is painted after everything solid, only where nothing stands in front of it. The picture is the same, and most of its work is saved. */
+export default function Snow64HDRSky({ stateRef, mobile = false, last = false }) {
   const { camera, scene } = useThree();
   const dome = useRef(null);
 
@@ -170,15 +171,15 @@ export default function Snow64HDRSky({ stateRef, mobile = false }) {
       uNightMix: { value: 0 },
       uDeep: { value: 0 },
     },
-    vertexShader: SKY_VERTEX,
+    vertexShader: last ? SKY_VERTEX.replace(/}\s*$/, "gl_Position.z = gl_Position.w; }") : SKY_VERTEX, // as far away as can be
     fragmentShader: SKY_FRAGMENT,
     side: THREE.BackSide,
-    depthTest: false,
+    depthTest: last,
     depthWrite: false,
     fog: false,
     transparent: false,
     toneMapped: false,
-  }), []);
+  }), [last]);
 
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
@@ -204,7 +205,7 @@ export default function Snow64HDRSky({ stateRef, mobile = false }) {
       geometry={geometry}
       material={material}
       frustumCulled={false}
-      renderOrder={-1000}
+      renderOrder={last ? 1000 : -1000}
       castShadow={false}
       receiveShadow={false}
     />

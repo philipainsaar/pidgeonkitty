@@ -97,7 +97,7 @@ function clearOf(wide, p, place, heading, free) {
 function createCord(parts = 14, sides = 6, thick = 0.016) {
   const shape = new THREE.BufferGeometry(), place = new THREE.BufferAttribute(new Float32Array((parts + 1) * sides * 3), 3), normal = place.clone(), index = [];
   for (let i = 0; i < parts; i++) for (let k = 0; k < sides; k++) { const [a, b] = [i * sides + k, i * sides + ((k + 1) % sides)]; index.push(a, a + sides, b, b, a + sides, b + sides); }
-  shape.setAttribute("position", place); shape.setAttribute("normal", normal); shape.setIndex(index);
+  place.setUsage(THREE.DynamicDrawUsage); shape.setAttribute("position", place); shape.setAttribute("normal", normal); shape.setIndex(index);
   const mesh = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({ color: "#ff8dbb", roughness: 0.85, side: THREE.DoubleSide })); mesh.name = "cord"; mesh.castShadow = true; mesh.frustumCulled = false;
   const along = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3(), n = new THREE.Vector3(), line = Array.from({ length: parts + 1 }, () => new THREE.Vector3());
   mesh.userData.hang = (from, to, sag, lowest, balls = [], around = null) => {

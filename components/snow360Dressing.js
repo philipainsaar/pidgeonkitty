@@ -27,6 +27,8 @@ import { furOf } from "./snow360PlushFurs.js";
 import { addStalkBones } from "./snow360Antennae.js";
 import { addEarBones, earsOf } from "./snow360Ears.js";
 import { readyForSnow, withSnowFold } from "./snow360SnowFold.js";
+import { leanList } from "./snow360Lean.js";
+import { createSharedBones, sharesBones } from "./snow360SharedBones.js";
 import { armLean, hasHeadShape, onHeadShape } from "./snow360HeadShape.js";
 import { createSnow360Moves, movesInfo } from "./snow360Moves.js";
 import { readIdleArms, setArmEase } from "./snow360PoseLayers.js";
@@ -371,7 +373,8 @@ function ownGeometry(origin, source, piece) {
   }
   geometry.setIndex(piece.index ? own.index : index);
   geometry.setDrawRange(0, piece.index ? piece.index.length : Infinity);
-  geometry.userData.snow360Clap = piece.clap ? { always: piece.index.length, clapping: piece.clap } : null; // see drawArms() in snow360SnowFold.js
+  geometry.userData.snow360Clap = piece.clap ? { always: piece.index.length, clapping: piece.clap } : null; // see leanRange() in snow360Lean.js
+  leanList(geometry, piece, piece.index ?? index?.array, () => own.piece === piece);
   return geometry;
 }
 
@@ -386,10 +389,12 @@ function tidyGarments({ own, copies }, pieces) {
 }
 
 /** The character's whole skeleton for one mesh, plus the garment's own swinging bones. */
-function wholeSkeleton(source, { info, bones }, swaying) {
+function wholeSkeleton(source, origin, swaying) {
+  const { info, bones } = origin;
   const toRest = toRestSpace(source, info.bind);
   const list = info.bones.map((name) => bones.get(name));
-  const inverses = info.bones.map((name) => new Matrix4().fromArray(info.bind[name]).invert().multiply(toRest));
+  const rests = info.bones.map((name) => new Matrix4().fromArray(info.bind[name]).invert());
+  const inverses = rests.map((rest) => rest.clone().multiply(toRest));
   const names = new Set(info.bones);
   source.skeleton.bones.forEach((bone, i) => {
     if (names.has(bone.name)) return;
@@ -397,7 +402,9 @@ function wholeSkeleton(source, { info, bones }, swaying) {
     list.push(swaying?.get(bone.name) || bones.get(info.bones[0]));
     inverses.push(source.skeleton.boneInverses[i].clone());
   });
-  return new Skeleton(list, inverses);
+  const skeleton = new Skeleton(list, inverses);
+  if (list.length === rests.length) sharesBones(skeleton, origin.shared ??= createSharedBones(list, rests), toRest);
+  return skeleton;
 }
 
 function facing(source, inward) {

@@ -7,6 +7,7 @@ import { LAMPS, bare } from "./snow360Meadow";
 import { tint } from "./Snow360MeadowJellies";
 import { drawn } from "./Snow360MeadowScenery";
 import { lookThrough } from "./snow360LookThrough";
+import { STANDS } from "./snow360Spares";
 
 const PI = Math.PI, SIZE = 0.2;
 const pipe = (points, r, colour, n = 60, thin = 1) => {
@@ -59,7 +60,7 @@ export default function Snow360MeadowLamps({ day, draws, mobile }) {
     draws.current.add(draw); return () => { draws.current.delete(draw); };
   }, [count, day, draws, made]);
   return <>
-    <instancedMesh ref={stems} args={[made.stem, made.leaf, LAMPS.length]} castShadow receiveShadow /><instancedMesh ref={berries} args={[made.body, made.red, LAMPS.length]} castShadow /><instancedMesh ref={seeds} args={[made.pips, made.gold, LAMPS.length]} />
+    <instancedMesh ref={stems} args={[made.stem, made.leaf, LAMPS.length]} userData={STANDS} castShadow receiveShadow /><instancedMesh ref={berries} args={[made.body, made.red, LAMPS.length]} userData={STANDS} castShadow /><instancedMesh ref={seeds} args={[made.pips, made.gold, LAMPS.length]} userData={STANDS} />
     <mesh geometry={made.pools} material={made.pool} renderOrder={1} />
     {LAMPS.map(({ x, z, turn, berry, out }, i) => <sprite key={i} material={made.halo} position={[x + out * Math.sin(turn), bare(x, z) + berry - 0.02, z + out * Math.cos(turn)]} scale={[1.5, 1.5, 1]} renderOrder={5} />)}
     {Array.from({ length: count }, (_, i) => <pointLight key={i} ref={(light) => { if (light) lights.current[i] = light; }} color="#ff8d86" intensity={0} distance={7} decay={1.6} />)}

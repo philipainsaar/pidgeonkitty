@@ -9,6 +9,7 @@ import { LIES, PLANTS, UNDER, bedAt, createShoal, deepAt, leans } from "./snow36
 import { CAUSTICS, WATER_TIME, glows, pastel, scallop, turned, watery } from "./Snow360MeadowPool";
 import { soap } from "./Snow360MeadowWaters";
 import { FRIEND_IN_VIEW, GONE } from "./snow360LookThrough";
+import { STANDS } from "./snow360Spares";
 
 const { PI, sin, cos, abs, min, max, hypot, random } = Math, any = (a, b) => a + random() * (b - a);
 const smooth = (a, b, v) => { const u = min(1, max(0, (v - a) / (b - a))); return u * u * (3 - 2 * u); };
@@ -89,7 +90,7 @@ const sways = (material, name, code) => {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uTime: WATER_TIME, uPasses: PASSES });
     shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime; uniform vec4 uPasses;").replace("#include <begin_vertex>", `#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec3 at = instanceMatrix[3].xyz;\n${code}\n#endif`);
-  }; material.customProgramCacheKey = () => name; return material;
+  }; material.customProgramCacheKey = () => name; material.userData.bends = true; return material;
 };
 
 /** Right in front of the camera, and before the friend, it is looked through. */
@@ -118,7 +119,7 @@ function Many({ kind, shape, material, lies, tones, sinks, rests, children }) {
       mesh.current.setMatrixAt(i, puts(at, one, { shape, lies, sinks, rests }).matrix); mesh.current.setColorAt(i, tones(one.tone, tone));
     }); mesh.current.instanceMatrix.needsUpdate = true; mesh.current.instanceColor.needsUpdate = true; mesh.current.computeBoundingSphere();
   }, [list, shape, lies, sinks, rests, tones]);
-  return <instancedMesh ref={mesh} args={[shape, material, list.length]} castShadow={kind !== "pebble"} receiveShadow>{children}</instancedMesh>;
+  return <instancedMesh ref={mesh} args={[shape, material, list.length]} userData={STANDS} castShadow={kind !== "pebble"} receiveShadow>{children}</instancedMesh>;
 }
 const candy = (u, to) => pastel(u, to), sea = (u, to) => to.set("#a9f0cf").lerp(new THREE.Color(u < 0.5 ? "#c3ccff" : "#a5e9f5"), (u * 2) % 1), pale = (u, to) => pastel(u, to).lerp(new THREE.Color("#fff6ee"), 0.55);
 

@@ -1,8 +1,9 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import "./snow360SparedLight";
 import Snow64HDRSky from "./Snow64HDRSky";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
 import Snow360MeadowScenery from "./Snow360MeadowScenery";
@@ -18,6 +19,10 @@ import { BACK, START } from "./snow360Meadow";
 import { createMeadowSounds } from "./snow360MeadowSounds";
 import { createDay } from "./snow360MeadowDay";
 import { paintHaze } from "./Snow360MeadowDeep";
+import { registerSnowCulling } from "./snow360InstanceCulling";
+import { createSpares } from "./snow360Spares";
+import { createPace, paceOf } from "./snow360Pace";
+import { spareHairs } from "./snow360PlushCoat";
 
 /** The slope is a page of its own. It leads back to /#snowboard: then the friend stands beside the board. */
 const SLOPE = "/snowboard", FROM_SLOPE = "#snowboard", PATIENCE = 40; // seconds until the loading screen goes in any case
@@ -71,7 +76,7 @@ const tap = (does) => ({ onPointerDown: does, onClick: (event) => { if (event.de
 
 /** The light of the day, of the evening and of the night: [ambient, from the sky, from the ground, the sun or the moon], with how strong each is. */
 const LIGHTS = { day: [["#ffffff", 1.05], ["#eef4ff", 1.25], ["#cfc4e8"], ["#fff0e2", 2.1]], warm: [["#ffe9ee", 0.95], ["#ffdce8", 1.15], ["#cdb6e6"], ["#ffbe96", 2]], night: [["#c3bcff", 0.66], ["#b6bcff", 0.82], ["#a58ed2"], ["#d3d6ff", 0.95]] };
-function Light({ controls, mobile, day, sky }) {
+function Light({ controls, day, sky }) {
   const ambient = useRef(null), dome = useRef(null), sun = useRef(null), { scene } = useThree();
   const tones = useMemo(() => Object.fromEntries(Object.entries(LIGHTS).map(([when, list]) => [when, list.map(([colour, strong]) => [new THREE.Color(colour), strong])])), []);
   useFrame((_, dt) => {
@@ -83,7 +88,7 @@ function Light({ controls, mobile, day, sky }) {
   return <>
     <ambientLight ref={ambient} intensity={1.05} />
     <hemisphereLight ref={dome} args={["#eef4ff", "#cfc4e8", 1.25]} />
-    <directionalLight ref={(light) => { controls.current.sun = sun.current = light; }} intensity={2.1} color="#fff0e2" castShadow={!mobile}
+    <directionalLight ref={(light) => { controls.current.sun = sun.current = light; }} intensity={2.1} color="#fff0e2" castShadow
       shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-radius={5}
       shadow-camera-left={-17} shadow-camera-right={17} shadow-camera-top={17} shadow-camera-bottom={-17} shadow-camera-near={1} shadow-camera-far={48} />
   </>;
@@ -114,6 +119,33 @@ function Prepares({ there, onLit }) {
 // The scenery is here before the friend is: its programs can be started already.
 function StartsEarly() { const all = useThree(); useEffect(() => { all.gl.compile(all.scene, all.camera); }, []); return null; }
 
+/** Leaves out what cannot be seen (snow360Spares.js). */
+function Spares() {
+  const gl = useThree((all) => all.gl), scene = useThree((all) => all.scene);
+  useEffect(() => { const spare = createSpares(scene); spare.looks(); return registerSnowCulling(scene, (camera) => spare(camera, gl.domElement.height, gl.shadowMap.enabled)); }, [gl, scene]);
+  return null;
+}
+
+const PACE = "snow360-pace"; // how much this phone could draw the last time
+/** Phones and tablets show what the laptop shows, as sharp as they can at a good pace (snow360Pace.js). `lit`: the game has begun. */
+function Pace({ lit, onSharp }) {
+  const gl = useThree((all) => all.gl), pace = useRef(null), count = useRef(0);
+  const shows = useCallback(() => { const { sharp, hairs } = pace.current.look; onSharp(Math.min(window.devicePixelRatio || 1, sharp)); spareHairs(hairs); }, [onSharp]);
+  useLayoutEffect(() => {
+    let start = null; try { start = window.localStorage.getItem(PACE); } catch { /* then it guesses */ }
+    if (start === null) { const card = gl.getContext(), names = card.getExtension("WEBGL_debug_renderer_info"); start = paceOf(names ? card.getParameter(names.UNMASKED_RENDERER_WEBGL) : ""); }
+    pace.current = createPace(Number(start)); shows();
+    if (process.env.NODE_ENV !== "production") window.snow360Pace = pace.current;
+    return () => { spareHairs(Infinity); gl.shadowMap.autoUpdate = true; };
+  }, [gl, shows]);
+  useFrame(() => {
+    const { look } = pace.current; gl.shadowMap.autoUpdate = look.shade === 1; if (count.current++ % look.shade === 0) gl.shadowMap.needsUpdate = true;
+    if (!lit || !pace.current.sees(performance.now())) return;
+    shows(); try { window.localStorage.setItem(PACE, pace.current.step); } catch { /* the next time it guesses again */ }
+  });
+  return null;
+}
+
 export default function Snow360Meadow() {
   const controls = useRef(null), memory = useRef(null), trails = useRef([]), sky = useRef({ t: 40, night: 0 }), [day] = useState(createDay), [dark, setDark] = useState(false), page = useRef(null), fingers = useRef(new Map());
   controls.current ??= createControls();
@@ -121,6 +153,7 @@ export default function Snow360Meadow() {
   const [outfit, setOutfit] = useState(null), [friendId, setFriendId] = useState(null), [mobile, setMobile] = useState(null), [touch, setTouch] = useState(false);
   const [offer, setOffer] = useState(null), [near, setNear] = useState(0), [next, setNext] = useState("Jump"), [extra, setExtra] = useState(null), [water, setWater] = useState({ does: null, swims: false }), [stars, setStars] = useState(null), [trick, setTrick] = useState(null), [here, setHere] = useState(null), [sneaks, setSneaks] = useState(false), [picking, setPicking] = useState(false), [gifts, setGifts] = useState({ given: 0, of: 5 }), [broken, setBroken] = useState(false);
   const [leaving, setLeaving] = useState(false); // on the way to the slope
+  const [sharp, setSharp] = useState(1.25); // dots for one unit of the page, on phones and tablets
   const [lit, setLit] = useState(false), onLit = useCallback(() => setLit(true), []); // everything is ready to be drawn
   const [dressing, setDressing] = useState(null); // in the changing tent: { before, clip, playing, speed, view }
 
@@ -213,15 +246,16 @@ export default function Snow360Meadow() {
 
   return <><main ref={page} className={dressing ? "s360-m s360-m-tent" : "s360-m"} data-touch={touch || undefined}>
     <div className="s360-m-view" {...turn}>
-      {mobile !== null && friendId && <Canvas shadows={mobile ? false : "percentage"} dpr={[1, mobile ? 1.25 : 1.6]} camera={{ position: [0, 2.6, -13], fov: 42, near: 0.08, far: 260 }}
+      {mobile !== null && friendId && <Canvas shadows="percentage" dpr={mobile ? sharp : [1, 1.6]} camera={{ position: [0, 2.6, -13], fov: 42, near: 0.08, far: 260 }}
         gl={{ antialias: true, powerPreference: "high-performance" }}>
         <color attach="background" args={["#d9e3f1"]} /><fog attach="fog" args={["#d9e3f1", 26, 92]} />
-        <Snow64HDRSky stateRef={sky} mobile={mobile} />
-        <Light controls={controls} mobile={mobile} day={day} sky={sky} />
+        <Snow64HDRSky stateRef={sky} mobile={mobile} last />
+        {mobile && <Pace lit={lit} onSharp={setSharp} />}
+        <Light controls={controls} day={day} sky={sky} />
         {!lit && <Prepares there={here !== null || broken} onLit={onLit} />}
         <Suspense fallback={null}>
           <Snow360MeadowScenery mobile={mobile} />
-          <StartsEarly />
+          <StartsEarly /><Spares />
           <Snow360RiderBoundary key={friendId} onError={fails}>
             <Suspense fallback={null}>
               <Snow360MeadowFriend friendId={friendId} outfit={outfit} mobile={mobile} controls={controls} memory={memory} trails={trails} sounds={sounds} day={day} onDressing={onDressing} onOffer={setOffer} onNear={setNear} onNext={setNext} onDips={onDips} onExtra={setExtra} onStars={setStars} onTrick={setTrick} onGifts={setGifts} onAway={onAway} onReady={ready} />
@@ -273,6 +307,8 @@ export default function Snow360Meadow() {
       .s360-m-wardrobe{position:fixed;inset:0;pointer-events:none}.s360-m-tent>:not(.s360-m-view,style,.s360-m-wait){display:none!important}
       .s360-m-view{position:absolute;inset:0;cursor:grab;touch-action:none}.s360-m-view:active{cursor:grabbing}
       .s360-m button,.s360-m-pill{font:inherit;font-size:15px;color:inherit;text-decoration:none;border:1.5px solid var(--edge);background:var(--glass);box-shadow:var(--drop);-webkit-backdrop-filter:blur(9px) saturate(1.25);backdrop-filter:blur(9px) saturate(1.25);border-radius:999px;cursor:pointer;touch-action:none;text-shadow:0 1px 0 #ffffffa6}
+      ${"" /* on phones and tablets every blurred button would have to be blurred anew in each picture: milk glass looks the same and costs nothing */}
+      .s360-m[data-touch]{--glass:linear-gradient(135deg,#ffffffc2,#fbf8ff94)}.s360-m[data-touch] :is(button,.s360-m-pill){-webkit-backdrop-filter:none;backdrop-filter:none}
       .s360-m button:hover,.s360-m-pill:hover{background:#ffffffb3}.s360-m button:active{transform:scale(.95)}
       .s360-m button:focus-visible,.s360-m-pill:focus-visible{outline:3px solid #ff9cc4;outline-offset:2px}
       .s360-m-pill{display:inline-block;padding:10px 16px;line-height:1.2;white-space:nowrap}@media (max-width:460px){.s360-m-slope{display:none}}

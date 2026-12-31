@@ -22,6 +22,7 @@ import { Snow64TextureProvider, useSnow64TerrainMaterials, useSnow64SkylineMater
 import { snow360Drift } from "./snow64SnowDrifts";
 import { applySnowbankSkylineGroups } from "./snow64SkylineFade";
 import Snow64HDRSky from "./Snow64HDRSky";
+import "./snow360SparedLight"; // before anything is drawn: light that is not there costs nothing
 import Snow360RiderSecret from "./Snow360RiderSecret";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
 import { resolveSnow360Rider, snow360CarvePose } from "./snow360RiderConfig";
