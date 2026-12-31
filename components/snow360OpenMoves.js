@@ -31,6 +31,9 @@
  *   treats          Drink_Tea: a draught from what it carries, twice in a row looks natural. Sit_Drink: the same, sitting. Sit_Eat: three bites of
  *                   something between its paws. When it drinks and bites: SIPS and BITES in snow360Treats.js.
  *   together        Sit_Wave, Sit_Clap, Sit_Dance: the wave, clap and dance of somebody who sits, in the same time as the standing ones.
+ *   ball games      Kick_Ball and Throw_Ball, once: when the foot meets the ball and when both paws have it: KICK, THROW and hands() in
+ *                   snow360BallGames.js. Whoever carries a big ball keeps the arms of Throw_Ball round it (HUGS) over every other move.
+ *                   Tennis_Ready between two strokes, Tennis_Swing once: STROKE in snow360Tennis.js.
  *   in the air      Glide, for as long as it sails; then Jump_Land. With something in its arms Carry_Glide, then Carry_Jump_Land.
  */
 import { Vector3 } from "three";
@@ -87,22 +90,28 @@ export const ringTilt = (share) => 0.17 * eased(0.1, 0.2, share) * (1 - eased(0.
 /** From a friend's place up to the surface of the water. */
 export const WATER = { Swim: 0.49, Swim_Fast: 0.47, Float_Idle: 0.66, Water_Pop: 0.62, Carry_Swim: 0.42, Carry_Float: 0.52 };
 /** These play once and keep their last pose. */
-export const PLAY_ONCE = new Set(["Roll_Forward", "Roll_Backward", "Flip_Forward", "Flip_Backward", "Headstand_Air", "Jump_Start", "Jump_Land", "Carry_Jump_Start", "Carry_Jump_Land", "Ledge_Up", "Ring_Climb", "Sit_Down", "Stand_Up", "Pick_Up", "Put_Down", "Give_Gift", "Get_Gift", "Hug_Friend", "High_Five", "Skate_Spin", "Dive_Down", "Water_Pop"]);
+export const PLAY_ONCE = new Set(["Roll_Forward", "Roll_Backward", "Flip_Forward", "Flip_Backward", "Headstand_Air", "Jump_Start", "Jump_Land", "Carry_Jump_Start", "Carry_Jump_Land", "Ledge_Up", "Ring_Climb", "Sit_Down", "Stand_Up", "Pick_Up", "Put_Down", "Give_Gift", "Get_Gift", "Hug_Friend", "High_Five", "Skate_Spin", "Dive_Down", "Water_Pop", "Kick_Ball", "Throw_Ball", "Tennis_Swing"]);
 /** Moves of somebody who sits, and the standing move each is made after: clothes and held things keep out of the way in the same manner. */
 export const SAME_ARMS = { Sit_Wave: "Wave_Hello", Sit_Clap: "Clap_Hands", Sit_Dance: "Dance_Happy" };
 /** What a friend also shows while it walks or runs on, and with which arms: 0 = the one that holds things, 1 = the other (snow360ArmLayer.js). */
 export const ON_THE_GO = { Wave_Hello: [1], Clap_Hands: [0, 1] };
+/** Both arms round a big ball: they stay as they are at this moment (0..1) of the move, whatever the rest of the friend does. */
+export const HUGS = { name: "Throw_Ball", share: 0.16 };
+/** So far ahead of the paws is then the middle of the ball. */
+export const BIG_BALL = 0.3;
+/** All moves whose arms can lie over another move. */
+export const ARMS_OF = { ...ON_THE_GO, [HUGS.name]: [0, 1] };
 /** Both paws are busy: a friend puts away what it holds. */
-export const NEEDS_PAWS = new Set(["Roll_Forward", "Roll_Backward", "Flip_Forward", "Flip_Backward", "Headstand_Air", "Sit_Clap", "Crawl", "Climb_Wall", "Ledge_Hold", "Ledge_Up", "Pick_Up", "Carry_Idle", "Carry_Walk", "Carry_Run", "Carry_Low", "Carry_Jump_Start", "Carry_Jump_Air", "Carry_Jump_Land", "Carry_Glide", "Put_Down", "Push", "Push_Low", "Push_Trot", "Push_Run", "Push_Heavy", "Swim", "Swim_Fast", "Float_Idle", "Dive_Down", "Dive_Swim", "Dive_Dash", "Dive_Idle", "Water_Pop", "Carry_Swim", "Carry_Float", "Ring_Climb", "Ring_Sit", "Ring_Paddle", "Ring_Carry", "Give_Gift", "Get_Gift", "Hug_Gift", "Swing", "Pull_Idle", "Pull_Walk", "Pull_Run", "Pull_Low", "Drink_Tea", "Sit_Drink", "Sit_Eat", "Hug_Friend", "High_Five"]);
+export const NEEDS_PAWS = new Set(["Throw_Ball", "Tennis_Ready", "Tennis_Swing", "Roll_Forward", "Roll_Backward", "Flip_Forward", "Flip_Backward", "Headstand_Air", "Sit_Clap", "Crawl", "Climb_Wall", "Ledge_Hold", "Ledge_Up", "Pick_Up", "Carry_Idle", "Carry_Walk", "Carry_Run", "Carry_Low", "Carry_Jump_Start", "Carry_Jump_Air", "Carry_Jump_Land", "Carry_Glide", "Put_Down", "Push", "Push_Low", "Push_Trot", "Push_Run", "Push_Heavy", "Swim", "Swim_Fast", "Float_Idle", "Dive_Down", "Dive_Swim", "Dive_Dash", "Dive_Idle", "Water_Pop", "Carry_Swim", "Carry_Float", "Ring_Climb", "Ring_Sit", "Ring_Paddle", "Ring_Carry", "Give_Gift", "Get_Gift", "Hug_Gift", "Swing", "Pull_Idle", "Pull_Walk", "Pull_Run", "Pull_Low", "Drink_Tea", "Sit_Drink", "Sit_Eat", "Hug_Friend", "High_Five"]);
 /** The top of a friend's head without ears and antennae, for low places: standing, crouching, crawling, pushing. Folded over they need 0.08 more. */
 export const HEAD_TOP = { Walk: 1.51, Crouch_Walk: 1.34, Crawl: 1.15, Push: 1.5, Push_Low: 1.37, Carry_Low: 1.37 };
 
 const paws = new WeakMap(), other = new Vector3();
-/** The middle of the thing a friend carries, in the world: between its paws and a little in front of them. */
-export function carriedPlace(character, out = new Vector3()) {
+/** The middle of the thing a friend carries, in the world: between its paws and a little in front of them (`ahead`; a big ball is farther out, BIG_BALL). */
+export function carriedPlace(character, out = new Vector3(), ahead = 0.16) {
   if (!paws.has(character)) paws.set(character, ["Bone_011", "Bone_016"].map((name) => character.getObjectByName(name)));
   const [left, right] = paws.get(character);
   left.getWorldPosition(out).add(right.getWorldPosition(other)).multiplyScalar(0.5);
-  return out.add(other.set(0, -0.01, 0.16).transformDirection(character.matrixWorld).multiplyScalar(0.16 * character.getWorldScale(size).y));
+  return out.add(other.set(0, -0.01, 0.16).transformDirection(character.matrixWorld).multiplyScalar(ahead * character.getWorldScale(size).y));
 }
 const size = new Vector3();

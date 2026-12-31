@@ -7,7 +7,8 @@
  *       x, z    where to, in the world, at most 1 long        jump, action   true for as long as the button is down
  *       trick   the name of a move to show off                crouch         true: stays small
  *       back    true: where it is steered lies behind it on the screen, so it walks backwards there instead of turning round
- *   friend.ice (snow360Ice.js: the pond at night; `night` in the input says how dark it is), friend.tricks (snow360TrickStars.js), friend.tent (snow360Tent.js), friend.snowman (snow360Snowman.js), friend.board (snow360Board.js: the way to the slope)
+ *   friend.ice (snow360Ice.js: the pond at night; `night` in the input says how dark it is), friend.tricks (snow360TrickStars.js), friend.tent (snow360Tent.js), friend.snowman (snow360Snowman.js), friend.board (snow360Board.js: the way to the slope), friend.sports (snow360BallGames.js: the goal, the hoop and their balls), friend.tennis (snow360Tennis.js)
+ *   friend.hugs: how much both arms are round a big ball (HUGS in snow360OpenMoves.js)
  *   friend.arms, friend.looks: what its arms do meanwhile (it waves or claps on the way), and how far its head turns to somebody
  *   friend.place, friend.heading, friend.move, friend.things, friend.offer (what the action button would do now)
  *   friend.water (snow360WaterSlide.js), friend.others (snow360Neighbours.js: the friends that live there), friend.toys (snow360Toys.js), friend.treats (snow360Treats.js), friend.gifts { given, of }
@@ -22,6 +23,8 @@ import { FLIGHT, windsHome } from "./snow360Sky.js";
 import { createSnowman, pawsIn } from "./snow360Snowman.js";
 import { createTent } from "./snow360Tent.js";
 import { createBoard } from "./snow360Board.js";
+import { BALL, createBallGames } from "./snow360BallGames.js";
+import { createTennis } from "./snow360Tennis.js";
 import { createTrickStars } from "./snow360TrickStars.js";
 import { createIce, createSkating } from "./snow360Ice.js";
 import { createTreats } from "./snow360Treats.js";
@@ -49,6 +52,8 @@ const reachOf = (thing) => (thing.snow ? pawsIn(thing.r) : thing.r) + (isHeavy(t
 /** How deep a thing lies in the water. What is carried floats, a light ball, and everything with a `seat`; snow stays on the shore (null). */
 export const draughtOf = (thing) => (thing.seat ? 0.12 : thing.size ? 0.33 * thing.size : weightOf(thing) < 0.5 ? 0.1 : null);
 const wideOf = (thing) => thing.r ?? thing.wide ?? thing.size * 0.5;
+/** What can be picked up: gifts, glasses of tea, and the two big balls. Those are carried farther in front. */
+const taken = (thing) => Boolean(thing.size || BALL[thing.play]), aheadOf = (thing) => (thing?.play ? 0.74 : CARRY.ahead);
 /** Moves to show off. Upside down it has to finish first. */
 export const TRICKS = { Wave_Hello: true, Clap_Hands: true, Dance_Happy: true, Roll_Over: false, Headstand: false };
 
@@ -219,6 +224,10 @@ export function createExplorer(world, lengths = {}) {
     const shows = s.arms.at(-1), to = shows && !shows.over && s.others?.company(place), off = to ? turnTo(s.heading, atan2(to.x - place.x, to.z - place.z)) : 0;
     s.looks += ((abs(off) < 2.3 ? clamp(off, -0.62, 0.62) : 0) - s.looks) * min(1, dt * 7);
   }
+  /** Both arms close round a big ball when it is picked up, and open again when it is put down or on its way. */
+  function hugs(dt) {
+    const has = s.mode === "put" ? s.thing?.play && played() < 0.66 : s.mode === "pick" ? s.thing?.play && played() > 0.08 : s.carries?.play || s.thing?.play && s.thing.hold > 0; s.hugs = clamp((s.hugs ?? 0) + (has ? 5 : -6) * dt, 0, 1);
+  }
   /** Before it shows something it turns to the friend beside it; for a roll it turns so that both roll side by side. On a slide it rolls along it, and stands on its head across it: long ears lie along the slide then, not through its rim. Tells whether it still turns. */
   function squares(dt) {
     const friend = s.others?.company(place), bed = UPSIDE_DOWN.has(wish.trick) && walksOn();
@@ -303,7 +312,7 @@ export function createExplorer(world, lengths = {}) {
       if (far < reach && abs(f.y - y) < 1.2) { x = f.x + (dx / far) * reach; z = f.z + (dz / far) * reach; touch ??= {}; }
     }
     for (const thing of things) {
-      if (thing === but || thing === s.carries || thing === s.ghost || thing.by || thing.on || thing.ready || thing.opens !== undefined || (parting && thing.afloat) || thing.y - y > 0.5 || y - thing.y > (thing.r ? 1.7 * thing.r : 0.5)) continue;
+      if (thing === but || thing === s.carries || thing === s.ghost || thing.by || thing.on || thing.ready || thing.opens !== undefined || (parting && (thing.afloat || thing.play)) || thing.y - y > 0.5 || y - thing.y > (thing.r ? 1.7 * thing.r : 0.5)) continue;
       const dx = x - thing.x, dz = z - thing.z, far = hypot(dx, dz) || 1e-6, reach = !thing.r ? r + wideOf(thing) : r === ROUND ? (thing.r > 0.58 ? thing.r + 0.56 : reachOf(thing)) : r + thing.r; // upright, its nose needs room in front of something high
       if (far < reach) { x = thing.x + (dx / far) * reach; z = thing.z + (dz / far) * reach; touch = { thing }; }
     }
@@ -346,7 +355,7 @@ export function createExplorer(world, lengths = {}) {
 
   function face(heading, most) { const d = turnTo(s.heading, heading); s.heading += clamp(d, -most, most); return abs(d) - min(abs(d), most); }
   /** With something in its arms it jumps with that. */
-  const jumps = (part) => (s.carries ? `Carry_Jump_${part}` : `Jump_${part}`), held = () => (s.carries ? { ahead: CARRY.ahead, r: 0.25 } : null);
+  const jumps = (part) => (s.carries ? `Carry_Jump_${part}` : `Jump_${part}`), held = () => (s.carries ? { ahead: aheadOf(s.carries), r: s.carries.play ? 0.33 : 0.25 } : null);
   const pace = (run) => (s.carries ? (run ? SPEED.rush : SPEED.carry) : run ? SPEED.run : SPEED.walk);
   function leave() { offGround = 0; s.rise = 0; enter("air"); play(jumps("Air"), { fade: 0.22 }); }
   function jump() { wantsJump = 9; enter("spring"); play(jumps("Start"), { speed: 1.9, fade: 0.07, again: true }); }
@@ -362,7 +371,7 @@ export function createExplorer(world, lengths = {}) {
     const thing = s.carries;
     if (!thing) return;
     const [x, z] = [sin(s.heading), cos(s.heading)], up = s.mode === "swim" ? 0.4 : 0.47;
-    Object.assign(thing, { x: place.x + x * CARRY.ahead, z: place.z + z * CARRY.ahead, y: place.y + up - 0.41 * thing.size, turn: s.heading, drift: { x: x * s.speed * 0.5, z: z * s.speed * 0.5, y: min(0, s.rise) * 0.6, turn: 0.35 } });
+    Object.assign(thing, { x: place.x + x * aheadOf(thing), z: place.z + z * aheadOf(thing), y: place.y + up - (thing.play ? 0.9 * thing.r : 0.41 * thing.size), turn: s.heading, drift: { x: x * s.speed * 0.5, z: z * s.speed * 0.5, y: min(0, s.rise) * 0.6, turn: 0.35 } });
     s.carries = null;
   }
   const still0 = () => ({ x: 0, z: 0, y: 0, turn: 0 });
@@ -422,6 +431,7 @@ export function createExplorer(world, lengths = {}) {
     if (s.mode === "climb" || s.mode === "ledge") return { kind: "drop", label: "Let go" };
     if (s.mode === "ride") return { kind: "off", label: "Hop off" };
     if (s.mode === "skate") return skating.offer();
+    if (s.mode === "tennis") return tennis.offer();
     if ((s.mode === "swing" || s.mode === "pull")) return toys.offers([])[0][1];
     if (s.mode === "rapids" || s.mode === "lift") return waters.offers()[0]?.[1] ?? null;
     const wet = s.mode === "swim" && !errands.length;
@@ -430,7 +440,7 @@ export function createExplorer(world, lengths = {}) {
       for (const thing of things) if (thing !== s.carries && !thing.by && !thing.ready && thing.opens === undefined && (thing.drift || thing.seat)) {
         const far = hypot(thing.x - fx, thing.z - fz);
         if (thing.seat && far < (thing.drift ? 1.3 : 1.15) && abs(thing.y - place.y) < 0.75) kinds.push([far - 0.3, { kind: "board", label: "Sit on it", thing }]);
-        if (thing.size && !s.carries && far < 0.95 && (wet || abs(thing.y - place.y) > 0.12)) kinds.push([far, { kind: "take", label: "Take along", thing }]);
+        if (taken(thing) && !s.carries && far < 0.95 && (wet || abs(thing.y - place.y) > 0.12)) kinds.push([far, { kind: "take", label: "Take along", thing }]);
       }
       if (kinds.length) return kinds.sort((a, b) => a[0] - b[0])[0][1];
       if (wet) return s.carries ? { kind: "loose", label: "Let go" } : null;
@@ -439,19 +449,20 @@ export function createExplorer(world, lengths = {}) {
     const ahead = (d) => [place.x + sin(s.heading) * d, place.z + cos(s.heading) * d];
     const glad = s.carries?.size && !s.carries.tea && standing().find((f) => s.others.wishes(f) && abs(f.y - place.y) < 0.3 && hypot(f.x - place.x, f.z - place.z) < 2 && cos(turnTo(s.heading, atan2(f.x - place.x, f.z - place.z))) > 0.2);
     if (glad) return { kind: "give", label: "Give the gift", friend: glad };
-    const play0 = [...(toys.offers([]) ?? []), ...waters.offers(), ...snowman.offers(), ...tent.offers(), ...board0.offers()], sweet = treats.offers()[0]?.[1];
+    const play0 = [...(toys.offers([]) ?? []), ...waters.offers(), ...snowman.offers(), ...tent.offers(), ...board0.offers(), ...sports.offers(), ...tennis.offers()], sweet = treats.offers()[0]?.[1];
     if (sweet) return sweet;
     if (s.carries) {
       if (play0.length) return play0.sort((a, b) => a[0] - b[0])[0][1];
-      const [x, z] = ahead(CARRY.ahead), under = floor(x, z, place.y);
+      const [x, z] = ahead(aheadOf(s.carries)), under = floor(x, z, place.y);
       const deep = water - ground(x, z);
       if (deep > 0.1 || (deep > 0.03 && water - place.y > 0.1)) return { kind: "loose", label: "Let go" };
       return abs(under - place.y) < 0.12 && !toys.bed?.(x, z, 0.3) ? { kind: "put", label: "Put down" } : null;
     }
     const [x, z] = ahead(0.45);
-    let best = null, far = 0.85;
-    for (const thing of things) if (thing.size && !thing.by && thing.opens === undefined && !(thing.tea && (thing.on || thing.gone)) && abs(thing.y - place.y) < (thing.on ? 0.35 : 0.2) && hypot(thing.x - x, thing.z - z) < far) { best = thing; far = hypot(thing.x - x, thing.z - z); }
-    if (best && !(play0.length && best.on && play0[0][0] < 0.3)) return { kind: "pick", label: "Pick up", thing: best };
+    let best = null, far = 0.85; const off = (thing) => hypot(thing.x - x, thing.z - z) * (thing.play ? 0.68 : 1); // a ball is big and rolls: one need not stand right before it
+    for (const thing of things) if (taken(thing) && !thing.by && thing.opens === undefined && !(thing.tea && (thing.on || thing.gone)) && abs(thing.y - place.y) < (thing.on ? 0.35 : 0.2) && off(thing) < far) { best = thing; far = off(thing); }
+    if (best?.play === "foot" && play0.some(([, { kind }]) => kind === "kick")) best = null; // before the goal it is kicked
+    if (best && !(play0.length && best.on && play0[0][0] < 0.3)) return { kind: "pick", label: best.play ? "Pick up the ball" : "Pick up", thing: best };
     if (play0.length) return play0.sort((a, b) => a[0] - b[0])[0][1];
     for (const block of blocks) if (block.seat) {
       const [lx, lz] = inBlock(block, place.x, place.z);
@@ -461,14 +472,14 @@ export function createExplorer(world, lengths = {}) {
   }
   /** Puts down what it carries: on the snow in front of it, or on a `spot`; `then` when it has let go. */
   function put(spot = null, then = null) {
-    s.thing = s.carries; s.puts = then; Object.assign(s.thing, spot ?? { x: place.x + sin(s.heading) * CARRY.ahead, z: place.z + cos(s.heading) * CARRY.ahead, turn: s.heading });
+    s.thing = s.carries; s.puts = then; Object.assign(s.thing, spot ?? { x: place.x + sin(s.heading) * aheadOf(s.carries), z: place.z + cos(s.heading) * aheadOf(s.carries), turn: s.heading });
     if (!spot) s.thing.y = floor(s.thing.x, s.thing.z, place.y);
     enter("put"); play("Put_Down", { speed: 1.15, fade: 0.14 });
   }
   function act(what) {
     const { kind, thing, block, friend } = what;
     if (kind === "whirl") return;                                        // turns round on its ring, and slides on
-    s.speed = 0; running = false; toys.act(what); treats.act(what); waters.act(what); snowman.act(what); tent.act(what); board0.act(what);
+    s.speed = 0; running = false; toys.act(what); treats.act(what); waters.act(what); snowman.act(what); tent.act(what); board0.act(what); sports.act(what); tennis.act(what);
     if (kind === "give") {                                               // both look at each other, then from paws to paws
       let time = 0;
       errands = [(dt) => {
@@ -499,7 +510,7 @@ export function createExplorer(world, lengths = {}) {
     if (kind === "take") {                                               // swims or wades to it, paws on it
       let time = 0; s.thing = thing;
       errands = [(dt) => {
-        const dx = thing.x - place.x, dz = thing.z - place.z, off = hypot(dx, dz) - CARRY.ahead, left = face(atan2(dx, dz), dt * 5), by = left > 0.8 ? 0 : clamp(off, -dt * 0.5, dt * clamp(off * 2.2, 0.35, 1));
+        const dx = thing.x - place.x, dz = thing.z - place.z, off = hypot(dx, dz) - aheadOf(thing), left = face(atan2(dx, dz), dt * 5), by = left > 0.8 ? 0 : clamp(off, -dt * 0.5, dt * clamp(off * 2.2, 0.35, 1));
         go(sin(s.heading) * by, cos(s.heading) * by, null, thing);
         if (s.mode === "swim") buoy(dt, off > 0.55 ? "Swim" : "Carry_Float", 0.8); else feet(by / dt, "Walk");
         if ((time += dt) > 2.5) { errands = []; s.thing = null; return false; }
@@ -516,9 +527,9 @@ export function createExplorer(world, lengths = {}) {
     if (kind === "sit") { enter("sitDown"); play("Sit_Down", { speed: 1.15, fade: 0.14 }); }
     if (kind === "put") put();
     if (kind === "pick") {                                               // steps up to it first
-      let time = 0; s.ghost = things.find(({ id }) => id === thing.on) ?? null;
+      let time = 0; s.ghost = things.find(({ id }) => id === thing.on) ?? null; if (thing.play) thing.roll = null;
       errands = [(dt) => {
-        const dx = thing.x - place.x, dz = thing.z - place.z, far = hypot(dx, dz), off = far - CARRY.ahead, left = face(atan2(dx, dz), dt * 6);
+        const dx = thing.x - place.x, dz = thing.z - place.z, far = hypot(dx, dz), off = far - aheadOf(thing), left = face(atan2(dx, dz), dt * 6);
         const by = left > 0.6 ? 0 : clamp(off, -dt * 0.3, dt * 0.7), { went } = go(sin(s.heading) * by, cos(s.heading) * by, null, thing);
         feet(went / dt * Math.sign(by), "Walk");
         if ((time += dt) > 2.5) { errands = []; s.ghost = null; return false; }
@@ -647,6 +658,8 @@ export function createExplorer(world, lengths = {}) {
   const snowman = s.snowman = createSnowman(world, { s, things, ground, go, face, feet, play, played, enter, tell, errand: (list) => { errands = list; } }); toys.round.push(...snowman.posts);
   const tent = s.tent = createTent(world, { s, ground, go, face, feet, play, enter, tell, long, jumps, errand: (list) => { errands = list; } }); toys.round.push(...tent.posts); tent.begins?.();
   const board0 = s.board = createBoard(world, { s, things, ground, go, face, feet, play, enter, tell, long, errand: (list) => { errands = list; } }); toys.round.push(...board0.posts);
+  const sports = s.sports = createBallGames(world, { s, things, ground, go, face, feet, play, played, enter, tell, long, errands: () => errands.length > 0, errand: (list) => { errands = list; } }); toys.round.push(...sports.posts);
+  const tennis = s.tennis = createTennis(world, { s, things, ground, go, face, feet, play, played, enter, tell, long, errands: () => errands.length > 0, errand: (list) => { errands = list; } }); toys.round.push(...tennis.posts);
   const tricks = s.tricks = createTrickStars(world, { s });
   const skating = createSkating(world, { s, things, ice, water, own: world.ground, floor, go, play, played, enter, tell, long, hop, busy: () => errands.length > 0, sinks: (thing) => draughtOf(thing) === null || thing.sledge, empties: (thing) => toys.empties(thing),
     jumps: () => { if (wantsJump >= 0.14) return false; jump(); return true; },
@@ -857,7 +870,7 @@ export function createExplorer(world, lengths = {}) {
       if (s.carries) { thing.held = k; if (k >= 1) { thing.hold = 0; s.carries = null; tell("give"); } }
       if (played() >= 1) { s.giving = null; s.going = 0; enter("ground"); play("Idle_Breathe", { fade: 0.25 }); }
     },
-    ...(toys.modes ?? {}), ...treats.modes, ...waters.modes, ...snowman.modes, ...tent.modes, ...board0.modes, ...skating.modes, ...diving.modes,
+    ...(toys.modes ?? {}), ...treats.modes, ...waters.modes, ...snowman.modes, ...tent.modes, ...board0.modes, ...sports.modes, ...tennis.modes, ...skating.modes, ...diving.modes,
 
     push(dt, want, input) {
       const ball = s.thing, weight = weightOf(ball), reach = reachOf(ball), takes = s.since < 0.22; // paws on it first
@@ -957,7 +970,7 @@ export function createExplorer(world, lengths = {}) {
     }
   }
 
-  function moment(dt, input) {
+  function moment(dt, input, last = true) { // `last`: the last one before the next picture
     const { x = 0, z = 0 } = input, amount = min(1, hypot(x, z)), pressed = (key) => !!input[key] && !was[key];
     const want = { amount: amount < 0.1 ? 0 : amount, heading: amount ? atan2(x, z) : undefined, jump: pressed("jump"), press: pressed("action"), extra: pressed("extra"), duck: pressed("crouch"), trick: input.trick && input.trick !== was.trick && (!PAIRS[input.trick] || s.others?.partner(place)) ? input.trick : pressed("extra") && s.mode !== "swing" ? "Roll_Over" : null }; // a hug needs somebody; the key for hyper speed rolls everywhere else
     if (want.heading === undefined) want.heading = s.heading;
@@ -968,7 +981,7 @@ export function createExplorer(world, lengths = {}) {
     const before = s.heading;
     // Backwards it only walks. Whoever runs, or looks another way, turns round first; on a slide too.
     s.backs = Boolean(input.back && want.amount && !input.run && ["ground", "air", "land", "spring"].includes(s.mode) && !errands.length && cos(turnTo(s.heading, want.heading)) < (s.backs ? -0.15 : -0.6) && !walksOn());
-    toys.begin(dt); modes[s.mode](dt, want, input); if (!AIRY.has(s.mode)) s.soars = null; if (s.mode === "ground") waters.takes?.(walksOn()); rollOn(dt); floatOn(dt); toys.step(dt); treats.step(dt); waters.step(dt); snowman.step(dt); tent.step(dt); skating.step(dt, input.night); gestures(dt);
+    toys.begin(dt); modes[s.mode](dt, want, input); if (!AIRY.has(s.mode)) s.soars = null; if (s.mode === "ground") waters.takes?.(walksOn()); rollOn(dt); floatOn(dt); toys.step(dt); treats.step(dt); waters.step(dt); snowman.step(dt); tent.step(dt); sports.step(dt); tennis.step(dt); hugs(dt); skating.step(dt, input.night); gestures(dt);
     if (s.partner && !errands.length && s.mode !== "pair") { s.others.forget(s.partner); s.partner = null; }
     s.shows = s.mode === "pair" ? { trick: s.move.name, id: s.shows?.trick === s.move.name ? s.shows.id : s.move.id, share: played() } : s.mode === "trick" ? { trick: s.move.name, id: s.move.id, share: played() } : s.mode === "whirl" ? { trick: "Skate_Spin", id: s.move.id, share: played() } : s.mode === "tumble" ? { trick: "Roll_Over", id: s.move.id, share: played() } : s.mode === "gesture" ? { trick: s.showing, id: s.move.id, share: played() } : s.flip?.asked ? { trick: s.flip.trick, id: s.move.id, share: s.flip.share } : s.arms.length && !s.arms.at(-1).over ? { trick: s.arms.at(-1).name, id: s.arms.at(-1).id, share: s.arms.at(-1).share } : null;
     s.others?.step(dt, s);
@@ -988,7 +1001,7 @@ export function createExplorer(world, lengths = {}) {
     if (s.others) { s.gifts.of = s.others.friends.length; const given = s.others.friends.filter(({ got }) => got).length; if (given === s.gifts.of && s.gifts.given === given - 1) { s.others.party(); tell("party"); } s.gifts.given = given; }
     renews(dt);
     if (s.rides) { const k = min(1, dt * 14); place.x += (s.rides.x - place.x) * k; place.z += (s.rides.z - place.z) * k; place.y = s.rides.y + SITS; }
-    s.offer = offer(); s.extra = toys.extra(); s.dips = diving.offers();
+    if (last) { s.offer = offer(); s.extra = toys.extra(); s.dips = diving.offers(); } // that is for the buttons
     s.lean += (clamp(turnTo(before, s.heading) / dt, -2, 2) * { glide: 0.2, ground: running ? 0.045 : 0, skate: 0.055 + 0.03 * s.speed, dive: 0.1 + 0.05 * s.speed, swim: 0.05 * max(0, s.speed - 1.2) }[s.mode] - s.lean || -s.lean) * min(1, dt * 6);
     s.posture = posture;
     const over = s.mode === "over" ? smooth(0.05, 0.95, played()) : 0;
@@ -1013,16 +1026,17 @@ export function createExplorer(world, lengths = {}) {
 
   s.step = (dt, input = {}) => {
     const parts = max(1, Math.ceil(min(dt, 0.1) * 60 - 0.01));
-    for (let i = 0; i < parts; i++) moment(min(dt, 0.1) / parts, input);
+    for (let i = 0; i < parts; i++) moment(min(dt, 0.1) / parts, input, i === parts - 1);
     return s;
   };
   /** How it is here now, so that another friend can go on from here: a world's own `start` and `things`. */
   s.leave = () => {
     const { carries } = s;
-    if (carries) { carries.x = place.x + sin(s.heading) * CARRY.ahead; carries.z = place.z + cos(s.heading) * CARRY.ahead; carries.turn = s.heading; carries.y = max(floor(carries.x, carries.z, place.y), water - draughtOf(carries)); }
+    if (carries) { carries.x = place.x + sin(s.heading) * aheadOf(carries); carries.z = place.z + cos(s.heading) * aheadOf(carries); carries.turn = s.heading; carries.y = max(floor(carries.x, carries.z, place.y), water - draughtOf(carries)); }
     if (s.dives) Object.assign(place, { x: s.dives.x, y: s.dives.y - 0.5, z: s.dives.z });
     return { start: { ...place, heading: s.heading, rides: (s.rides ?? s.climbs?.ring)?.id }, homes: s.others?.homes(), turn, snowman: s.snowman.state(), tent: s.tent.state(), tricks: s.tricks.state(), ice: ice.state(),
       things: () => things.map(({ hold, held, by, roll, drift, tilt, lies, ready, alone, afloat, passenger, perch, fast, dip, shown, gone, idle, ...thing }) => {
+        if (by === "game") return { ...thing, y: ground(thing.x, thing.z) };                       // in the middle of a game: then it lies there
         if (thing.tea && (by || gone)) return { ...thing, ...thing.spot, on: "cafe", fill: 1 };
         const f = by && s.others.friends.find(({ id }) => id === by); // still in somebody's paws: then it lies in front of them, open
         return f ? { ...thing, x: f.x + sin(f.heading) * CARRY.ahead, z: f.z + cos(f.heading) * CARRY.ahead, opens: 1 } : thing;

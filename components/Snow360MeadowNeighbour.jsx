@@ -36,9 +36,12 @@ async function lighter(character, most = 1024) {
   })).catch(() => {}); // then it keeps the large ones
 }
 const view = new THREE.Frustum(), eye = new THREE.Matrix4(), round = new THREE.Sphere(new THREE.Vector3(), 1.35);
+const AWAY = 6, NOW_AND_THEN = 0.3; // metres, seconds: whoever is farther away and out of sight moves on only now and then, and all at once when it comes into view
+/** Its bones are put into place by `draw`; while it is out of sight the scene need not go through them all. */
+const rests = (group) => { group.updateMatrixWorld = function (force) { if (this.visible || force === "now") THREE.Group.prototype.updateMatrixWorld.call(this, Boolean(force)); }; };
 
-/** One of the friends that live in the meadow. `f` is moved by snow360Neighbours.js; `draws` calls it when everything has its new place. */
-export default function Snow360MeadowNeighbour({ f, mobile, draws }) {
+/** One of the friends that live in the meadow. `f` is moved by snow360Neighbours.js; `draws` calls it when everything has its new place. `onHere(id)`: it is there, dressed and can be drawn. */
+export default function Snow360MeadowNeighbour({ f, mobile, draws, onHere }) {
   const { character, animator } = useSnow360Character(getSnow360Rider(f.id), mobile);
   const body = useRef(null), wishes = useRef(null), [happy, setHappy] = useState(f.got);
   const dressed = useMemo(() => ({ ...EMPTY_SNOW360_OUTFIT, ...PRESENTS[f.id] }), [f]);
@@ -47,18 +50,20 @@ export default function Snow360MeadowNeighbour({ f, mobile, draws }) {
     animator.reset(); animator.setPose(f.move.name, "start", { fadeSeconds: 0 });
     character.userData.snow360Ground = () => f.y - SINKS;
     f.body = character;
-    let count = 0, shown = f.got ? 0 : 1, time = f.x, ready = !mobile;
-    if (mobile) lighter(character).then(() => { ready = true; });
+    let count = 0, shown = f.got ? 0 : 1, time = f.x, ready = !mobile, waits = 0; rests(body.current);
+    if (mobile) lighter(character).then(() => { ready = true; onHere?.(f.id); }); else onHere?.(f.id);
     const draw = (dt, camera, place) => {
       const { move } = f;
       time += dt;
       body.current.position.set(f.x, f.y - (f.on ? 0 : SINKS) + (SINKS + BLADE) * f.worn, f.z); body.current.rotation.set(0, f.heading, 0);
-      animator.setPose(move.name, move.id, { oneShot: move.once, timeScale: move.speed, fadeSeconds: move.fade, startAt: move.startAt }); animator.setSpeed(move.name, move.speed);
-      animator.update(dt); if (f.frees) character.userData.snow360PawsBusy = 1; // puts away what it holds, to do something along
-      body.current.updateMatrixWorld(true);
       // Only who can be seen is drawn, and only near by with a shadow of its own shape.
       round.center.set(f.x, f.y + 0.95, f.z); view.setFromProjectionMatrix(eye.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      const near = Math.hypot(f.x - place.x, f.z - place.z), seen = ready && (count < 12 || near < 2.5 || view.intersectsSphere(round)); body.current.visible = seen; if (seen) animator.swing(dt);
+      const near = Math.hypot(f.x - place.x, f.z - place.z), seen = ready && (count < 12 || near < 2.5 || view.intersectsSphere(round)); body.current.visible = seen;
+      if ((waits += dt) > NOW_AND_THEN || seen || near < AWAY || count < 12) {
+        animator.setPose(move.name, move.id, { oneShot: move.once, timeScale: move.speed, fadeSeconds: move.fade, startAt: move.startAt }); animator.setSpeed(move.name, move.speed);
+        animator.update(waits); waits = 0; if (f.frees) character.userData.snow360PawsBusy = 1; // puts away what it holds, to do something along
+        body.current.updateMatrixWorld("now"); if (seen) animator.swing(dt);
+      }
       if (count++ % 30 === 0) character.traverse((mesh) => { if (mesh.isMesh) mesh.castShadow = near < 10 && !mesh.userData.furShell && !mesh.material.transparent; });
       shown += ((f.got || f.thing || f.on ? 0 : 1) - shown) * Math.min(1, dt * 7);
       const size = 0.44 * shown * (1 + 0.03 * Math.sin(time * 2.6)); wishes.current.visible = shown > 0.02;

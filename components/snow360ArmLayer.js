@@ -1,6 +1,6 @@
 /**
  * Arms that do something of their own while the rest of the friend walks on: it waves or claps on the way. The arms come out of the
- * standing move (ON_THE_GO in snow360OpenMoves.js) and are laid over the playing one, in front of the chest as it leans and turns just
+ * standing move (ARMS_OF in snow360OpenMoves.js) and are laid over the playing one, in front of the chest as it leans and turns just
  * now; chest and head only take over the little sway of it. Legs, feet and tail know nothing of it, so paws and feet stay where they
  * are put down, however fast it walks or claps. A walking friend is seen from behind and from far off: there its wave is a bigger one,
  * out to the side with long strokes, and it leans a little (WAVES).
@@ -12,7 +12,7 @@
  */
 import { Quaternion, Vector3 } from "three";
 import { ARM_CHAINS } from "./snow360ArmChains.js";
-import { ON_THE_GO } from "./snow360OpenMoves.js";
+import { ARMS_OF } from "./snow360OpenMoves.js";
 
 const SWAYS = ["Bone_010", "Bone_015"]; // chest and head
 /** The bigger wave: `out` = farther to the side, `up` = higher, `strokes` = up and down, `beat` = seconds of one stroke there and back, highest at `from`, `leans` = away from that arm (radians). */
@@ -38,7 +38,7 @@ export function createArmLayer(character, clips) {
     const clip = clips.get(name), track = (bone, property) => { const one = clip?.tracks.find((t) => t.name === `${bone}.${property}`); return one ? one.createInterpolant(new Float32Array(one.getValueSize())) : null; };
     const move = clip ? {
       long: clip.duration,
-      arms: ON_THE_GO[name].flatMap((side) => ARM_CHAINS[side].map((bone) => ({ bone: bones.get(bone), turn: track(bone, "quaternion"), place: track(bone, "position") }))),
+      arms: ARMS_OF[name].flatMap((side) => ARM_CHAINS[side].map((bone) => ({ bone: bones.get(bone), turn: track(bone, "quaternion"), place: track(bone, "position") }))),
       sways: SWAYS.map((bone) => { const turn = track(bone, "quaternion"); return { bone: bones.get(bone), turn, first: turn && new Quaternion().fromArray(turn.evaluate(0)).invert() }; }).filter(({ turn }) => turn),
     } : null;
     known.set(name, move);
@@ -47,7 +47,7 @@ export function createArmLayer(character, clips) {
 
   const layer = {
     playing: [], list,
-    set(next = [], aside = 0) { list = layer.list = next.filter(({ name, weight }) => weight > 0 && ON_THE_GO[name]); look = aside; },
+    set(next = [], aside = 0) { list = layer.list = next.filter(({ name, weight }) => weight > 0 && ARMS_OF[name]); look = aside; },
     undo() {
       if (!changed) return;
       for (const { bone, q0, p0 } of parts) { bone.quaternion.copy(q0); bone.position.copy(p0); }
@@ -68,7 +68,7 @@ export function createArmLayer(character, clips) {
           if (place) bone.position.lerp(p.fromArray(place.evaluate(time)), weight);
         }
         if (name === "Wave_Hello" && wide) {
-          const shoulder = bones.get(ARM_CHAINS[ON_THE_GO[name][0]][0]), much = weight * wide;
+          const shoulder = bones.get(ARM_CHAINS[ARMS_OF[name][0]][0]), much = weight * wide;
           SWAYS.forEach((sway, k) => turn(bones.get(sway), AHEAD, WAVES.leans[k] * much));
           turn(shoulder, UP, WAVES.out * much); turn(shoulder, AHEAD, (WAVES.up + WAVES.strokes * Math.cos((time - WAVES.from) * 2 * Math.PI / WAVES.beat)) * much);
         }

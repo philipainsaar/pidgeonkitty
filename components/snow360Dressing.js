@@ -22,7 +22,8 @@ import { withGel } from "./snow360Gel.js";
 import { knowArms, withReachingSleeves } from "./snow360ReachingSleeves.js";
 import { withGlitter } from "./snow360Glitter.js";
 import { withNeon } from "./snow360Neon.js";
-import { createPlushLayers, withPlushCoat } from "./snow360PlushCoat.js";
+import { closeAround, createPlushLayers, seamOf, withPlushCoat } from "./snow360PlushCoat.js";
+import { settle } from "./snow360StillShapes.js";
 import { furOf } from "./snow360PlushFurs.js";
 import { addStalkBones } from "./snow360Antennae.js";
 import { addEarBones, earsOf } from "./snow360Ears.js";
@@ -338,6 +339,7 @@ function ownGeometry(origin, source, piece) {
   const { geometry } = own;
   if (own.piece === piece) return geometry;
   own.piece = piece;
+  geometry.morphAttributes = morphAttributes; // settle() works them into the shape
   for (const name of ["skinIndex", "skinWeight"]) {
     geometry.attributes[name].array.set(piece[name]);
     geometry.attributes[name].needsUpdate = true;
@@ -461,6 +463,8 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     }
     for (const hairs of copy.children) if (hairs.userData.furShell) hairs.geometry = copy.geometry;
   }
+  const bare = [...origin.copies.values()], body = bare.find(({ material }) => material.userData?.plush?.lid);
+  if (body) { closeAround(body, bare.filter(({ material }) => material.userData?.glass)); for (const line of bare) if (line.name.startsWith("BlinkCrease_")) line.material = seamOf(line, body); }
 
   const rig = character.getObjectByName(RIG) || character;
   const groups = [];
@@ -512,6 +516,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     groups.push(group);
   }
   readyForSnow(character);
+  character.traverse((mesh) => { if (mesh.isSkinnedMesh) settle(mesh); });
   character.userData.snow360Pieces = pieces; // the game measures them when the friend lies in the snow
   character.userData.snow360Antennae = dressed.antennae; // { free, outs }, each [left, right]: see createSnowPlay()
   character.userData.snow360Outline = dressed.outline; // the Style Studio camera fits it in

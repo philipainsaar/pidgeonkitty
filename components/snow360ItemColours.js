@@ -380,7 +380,4 @@ export const ITEM_COLOURS = {
   "held-tide-wave-board": ["main", 356, 0.19, 0.62],
   "held-tide-bubble-board": ["main", 349, 0.22, 0.6],
   "held-tide-monster-board": ["main", 10, 0.214, 0.6],
-  "held-popgirl-art-ball": ["main", 39, 0.193, 0.65],
-  "held-popgirl-stage-ball": ["many", 75, 0.149, 0.75],
-  "held-popgirl-tuft-ball": ["main", 125, 0.197, 0.81],
 };

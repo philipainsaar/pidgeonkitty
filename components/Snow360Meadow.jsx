@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import "./snow360SparedLight";
 import Snow64HDRSky from "./Snow64HDRSky";
+import EvenBeat from "./Snow360EvenBeat";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
 import Snow360MeadowScenery from "./Snow360MeadowScenery";
 import Snow360Picture from "./Snow360Picture";
@@ -20,12 +21,13 @@ import { createMeadowSounds } from "./snow360MeadowSounds";
 import { createDay } from "./snow360MeadowDay";
 import { paintHaze } from "./Snow360MeadowDeep";
 import { registerSnowCulling } from "./snow360InstanceCulling";
+import Snow360MeadowSpeed, { wantsSpeed } from "./Snow360MeadowSpeed";
 import { createSpares } from "./snow360Spares";
 import { createPace, paceOf } from "./snow360Pace";
 import { spareHairs } from "./snow360PlushCoat";
 
 /** The slope is a page of its own. It leads back to /#snowboard: then the friend stands beside the board. */
-const SLOPE = "/snowboard", FROM_SLOPE = "#snowboard", PATIENCE = 40; // seconds until the loading screen goes in any case
+const SLOPE = "/snowboard", FROM_SLOPE = "#snowboard", PATIENCE = 60, OTHERS = 25; // seconds until the loading screen goes in any case, and until it no longer waits for the other friends
 const QUIET = "snow360-meadow-quiet"; // whether somebody turned the sounds off, for the next visit
 const KEYS = { KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", ShiftLeft: "run", ShiftRight: "run", Space: "jump", KeyC: "crouch", KeyE: "action", Enter: "action", KeyQ: "extra", KeyN: "night" };
 const TRICKS = [["Wave_Hello", "wave", "Wave"], ["Clap_Hands", "clap", "Clap"], ["Dance_Happy", "dance", "Dance"], ["Roll_Over", "flip", "Roll", "Q"], ["Headstand", "headstand", "Headstand"]];
@@ -94,15 +96,23 @@ function Light({ controls, day, sky }) {
   </>;
 }
 
-/** The loading screen, until the friend is there and the first pictures are drawn. */
+const SEEN = 14; // pictures behind the loading screen: every friend is drawn in its first twelve
+/** The loading screen, until all friends are there and the first pictures are drawn. */
 function Arrival({ there }) {
   const { percent, started } = useSnow360Loading(), [ready, setReady] = useState(false);
   useEffect(() => {
     if (ready) return; let frame = 0, count = 0; const late = setTimeout(() => setReady(true), PATIENCE * 1000);
-    const draws = () => { if (++count > 4) setReady(true); else frame = requestAnimationFrame(draws); }; if (there) frame = requestAnimationFrame(draws);
+    const draws = () => { if (++count > SEEN) setReady(true); else frame = requestAnimationFrame(draws); }; if (there) frame = requestAnimationFrame(draws);
     return () => { clearTimeout(late); cancelAnimationFrame(frame); };
   }, [there, ready]);
   return <Snow360LoadingScreen ready={ready} percent={percent} started={started} />;
+}
+
+/** Sends all pictures to the graphics card, a few at a time so that the loading screen goes on moving. Otherwise each would stop the game for a moment when it is seen first. */
+async function brings(gl, scene, stops) {
+  const all = new Set(); let since = performance.now();
+  scene.traverse(({ material }) => { for (const one of [material ?? []].flat()) for (const texture of Object.values(one)) if (texture?.isTexture && !texture.isRenderTargetTexture && texture.image) all.add(texture); });
+  for (const texture of all) { if (stops()) return; gl.initTexture(texture); if (performance.now() - since > 12) { await new Promise((done) => setTimeout(done)); since = performance.now(); } }
 }
 
 // The graphics card needs a drawing program for every kind of surface. Asked for at the first picture it makes them one by one and
@@ -112,7 +122,7 @@ function Prepares({ there, onLit }) {
   useFrame(() => {}, 1);
   useEffect(() => {
     if (!there) return; let done = false; const lit = () => { if (!done) { done = true; onLit(); } }, late = setTimeout(lit, 20000);
-    gl.compileAsync(scene, camera).then(lit, lit); return () => { done = true; clearTimeout(late); };
+    gl.compileAsync(scene, camera).then(() => brings(gl, scene, () => done)).then(lit, lit); return () => { done = true; clearTimeout(late); };
   }, [there, gl, scene, camera, onLit]);
   return null;
 }
@@ -122,22 +132,22 @@ function StartsEarly() { const all = useThree(); useEffect(() => { all.gl.compil
 /** Leaves out what cannot be seen (snow360Spares.js). */
 function Spares() {
   const gl = useThree((all) => all.gl), scene = useThree((all) => all.scene);
-  useEffect(() => { const spare = createSpares(scene); spare.looks(); return registerSnowCulling(scene, (camera) => spare(camera, gl.domElement.height, gl.shadowMap.enabled)); }, [gl, scene]);
+  useEffect(() => { const spare = createSpares(scene, gl.shadowMap); spare.looks(); const stops = registerSnowCulling(scene, (camera) => spare(camera, gl.domElement.height, gl.shadowMap.enabled)); if (process.env.NODE_ENV !== "production") scene.userData.spare = spare; return () => { stops(); spare.end(); }; }, [gl, scene]);
   return null;
 }
 
 const PACE = "snow360-pace"; // how much this phone could draw the last time
 /** Phones and tablets show what the laptop shows, as sharp as they can at a good pace (snow360Pace.js). `lit`: the game has begun. */
 function Pace({ lit, onSharp }) {
-  const gl = useThree((all) => all.gl), pace = useRef(null), count = useRef(0);
+  const gl = useThree((all) => all.gl), scene = useThree((all) => all.scene), pace = useRef(null), count = useRef(0);
   const shows = useCallback(() => { const { sharp, hairs } = pace.current.look; onSharp(Math.min(window.devicePixelRatio || 1, sharp)); spareHairs(hairs); }, [onSharp]);
   useLayoutEffect(() => {
     let start = null; try { start = window.localStorage.getItem(PACE); } catch { /* then it guesses */ }
     if (start === null) { const card = gl.getContext(), names = card.getExtension("WEBGL_debug_renderer_info"); start = paceOf(names ? card.getParameter(names.UNMASKED_RENDERER_WEBGL) : ""); }
-    pace.current = createPace(Number(start)); shows();
+    pace.current = scene.userData.pace = createPace(Number(start)); shows();
     if (process.env.NODE_ENV !== "production") window.snow360Pace = pace.current;
     return () => { spareHairs(Infinity); gl.shadowMap.autoUpdate = true; };
-  }, [gl, shows]);
+  }, [gl, scene, shows]);
   useFrame(() => {
     const { look } = pace.current; gl.shadowMap.autoUpdate = look.shade === 1; if (count.current++ % look.shade === 0) gl.shadowMap.needsUpdate = true;
     if (!lit || !pace.current.sees(performance.now())) return;
@@ -154,6 +164,7 @@ export default function Snow360Meadow() {
   const [offer, setOffer] = useState(null), [near, setNear] = useState(0), [next, setNext] = useState("Jump"), [extra, setExtra] = useState(null), [water, setWater] = useState({ does: null, swims: false }), [stars, setStars] = useState(null), [trick, setTrick] = useState(null), [here, setHere] = useState(null), [sneaks, setSneaks] = useState(false), [picking, setPicking] = useState(false), [gifts, setGifts] = useState({ given: 0, of: 5 }), [broken, setBroken] = useState(false);
   const [leaving, setLeaving] = useState(false); // on the way to the slope
   const [sharp, setSharp] = useState(1.25); // dots for one unit of the page, on phones and tablets
+  const [all, setAll] = useState(false); // the other friends are there, too
   const [lit, setLit] = useState(false), onLit = useCallback(() => setLit(true), []); // everything is ready to be drawn
   const [dressing, setDressing] = useState(null); // in the changing tent: { before, clip, playing, speed, view }
 
@@ -241,24 +252,26 @@ export default function Snow360Meadow() {
     window.history.replaceState(null, "", window.location.pathname + FROM_SLOPE); // the browser's own way back ends beside the board too
   }, []);
   const onAway = useCallback(() => { keeps(); setLeaving(true); setTimeout(() => window.location.assign(SLOPE), 620); }, [keeps]);
-  const ready = useCallback((id) => setHere(id), []), fails = useCallback(() => setBroken(true), []);
+  const ready = useCallback((id) => setHere(id), []), allHere = useCallback(() => setAll(true), []), fails = useCallback(() => setBroken(true), []);
+  useEffect(() => { if (here === null || all) return; const late = setTimeout(allHere, OTHERS * 1000); return () => clearTimeout(late); }, [here, all, allHere]);
   const friends = WARDROBE_CHARACTERS, current = friends.find(({ id }) => id === friendId);
 
   return <><main ref={page} className={dressing ? "s360-m s360-m-tent" : "s360-m"} data-touch={touch || undefined}>
     <div className="s360-m-view" {...turn}>
-      {mobile !== null && friendId && <Canvas shadows="percentage" dpr={mobile ? sharp : [1, 1.6]} camera={{ position: [0, 2.6, -13], fov: 42, near: 0.08, far: 260 }}
+      {mobile !== null && friendId && <Canvas shadows="percentage" frameloop={mobile ? "never" : "always"} dpr={mobile ? sharp : [1, 1.6]} camera={{ position: [0, 2.6, -13], fov: 42, near: 0.08, far: 260 }}
         gl={{ antialias: true, powerPreference: "high-performance" }}>
         <color attach="background" args={["#d9e3f1"]} /><fog attach="fog" args={["#d9e3f1", 26, 92]} />
         <Snow64HDRSky stateRef={sky} mobile={mobile} last />
-        {mobile && <Pace lit={lit} onSharp={setSharp} />}
+        {mobile && <EvenBeat />}{mobile && <Pace lit={lit} onSharp={setSharp} />}
+        {lit && wantsSpeed() && <Snow360MeadowSpeed />}
         <Light controls={controls} day={day} sky={sky} />
-        {!lit && <Prepares there={here !== null || broken} onLit={onLit} />}
+        {!lit && <Prepares there={(here !== null && all) || broken} onLit={onLit} />}
         <Suspense fallback={null}>
           <Snow360MeadowScenery mobile={mobile} />
           <StartsEarly /><Spares />
           <Snow360RiderBoundary key={friendId} onError={fails}>
             <Suspense fallback={null}>
-              <Snow360MeadowFriend friendId={friendId} outfit={outfit} mobile={mobile} controls={controls} memory={memory} trails={trails} sounds={sounds} day={day} onDressing={onDressing} onOffer={setOffer} onNear={setNear} onNext={setNext} onDips={onDips} onExtra={setExtra} onStars={setStars} onTrick={setTrick} onGifts={setGifts} onAway={onAway} onReady={ready} />
+              <Snow360MeadowFriend friendId={friendId} outfit={outfit} mobile={mobile} controls={controls} memory={memory} trails={trails} sounds={sounds} day={day} onDressing={onDressing} onOffer={setOffer} onNear={setNear} onNext={setNext} onDips={onDips} onExtra={setExtra} onStars={setStars} onTrick={setTrick} onGifts={setGifts} onAway={onAway} onReady={ready} onAllHere={allHere} />
             </Suspense>
           </Snow360RiderBoundary>
         </Suspense>

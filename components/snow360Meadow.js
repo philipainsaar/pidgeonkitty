@@ -19,6 +19,8 @@
  *   board    the snowboard that leads to the slope, on its little hill: snow360Board.js
  */
 import { SMALL } from "./snow360Snowman.js";
+import { BALL, HOMES as BALL_HOMES, spotIn } from "./snow360BallGames.js";
+import { COURT, TENNIS_BALL } from "./snow360Tennis.js";
 
 const smooth = (a, b, v) => { const u = Math.min(1, Math.max(0, (v - a) / (b - a))); return u * u * (3 - 2 * u); };
 const mix = (a, b, k) => a + (b - a) * k;
@@ -176,6 +178,7 @@ function snowAt(x, z) {
   for (const jelly of JELLIES) calm = Math.min(calm, smooth(jelly.r, jelly.r + 1.6, Math.hypot(x - jelly.x, z - jelly.z)));
   calm = Math.min(calm, smooth(2.1, 4, Math.hypot(x - SWING.x, z - SWING.z)), smooth(2.1, 3.6, Math.hypot(x - PICNIC.x, z - PICNIC.z)), smooth(1.4, 3, Math.hypot(x - TABLE.x, z - TABLE.z)));
   calm = Math.min(calm, smooth(2.7, 4.4, Math.hypot(x - SPIRAL.x, z - SPIRAL.z)), smooth(2.6, 4.4, Math.hypot(x - BOARD.x - 0.9 * Math.sin(BOARD.turn), z - BOARD.z - 0.9 * Math.cos(BOARD.turn))));
+  for (const field of FIELDS) calm = Math.min(calm, smooth(0, 2.6, Math.hypot(Math.max(0, field.x0 - x, x - field.x1), Math.max(0, field.z0 - z, z - field.z1)))); // where they play ball
   const snow = calm * waves * smooth(1, 1.35, near) + takeOff(x, z) + 1.15 * smooth(EDGE - 3.5, EDGE + 5, far) + 0.016 * Math.min(15, Math.max(0, far - EDGE)) ** 2;
   if (heart < 0.6) return -POOL.pit * smooth(-0.95, -2.9, heart) + mix(-POOL.deep, snow + POOL.rim * smooth(-0.12, 0.16, heart) * smooth(0.6, 0.32, heart), smooth(-1.15, 0.02, heart)); // a soft rim around it
   return mix(-POND.deep, snow, smooth(0.3, 1.04, near)) - POND.pit * smooth(0.7, 0.12, near);
@@ -201,6 +204,9 @@ function takeOff(x, z) {
 /** Where one starts who comes back from the slope: beside the board. */
 export const BACK = { x: BOARD.x - 0.6 * Math.sin(BOARD.turn) - 0.95 * Math.cos(BOARD.turn), z: BOARD.z - 0.6 * Math.cos(BOARD.turn) + 0.95 * Math.sin(BOARD.turn), heading: BOARD.turn };
 /** Where the tent is to change clothes in, and the clearing where a snowman wants to be built. */
+/** The goal and the hoop (snow360BallGames.js), to the left behind whoever starts, and the flat snow before both. */
+export const SPORTS = { goal: { x: -18.4, z: -19.8, turn: Math.PI / 2 }, hoop: { x: -8.4, z: -25.4, turn: 0 }, tennis: { x: 0, z: -25, turn: 0 } };
+const FIELDS = [{ x0: -19.8, x1: -5.6, z0: -26.6, z1: -17 }, { x0: -2.2, x1: 3.2, z0: -28, z1: -21.3 }];
 export const TENT = { x: -13.6, z: -10.4, r: 1.75, turn: 1.2, high: 3.5 };
 
 /** Trees: close around the meadow, a few inside it. */
@@ -229,6 +235,7 @@ export const CREAM = Array.from({ length: 228 }, (_, i) => {
 export const HILLS = [[8, 58, 15, "#ffd3e4"], [47, 47, 12, "#d9ccff"], [62, 4, 17, "#ffe3cf"], [44, -46, 11, "#c9f0e4"], [-4, -60, 14, "#ffd3e4"], [-46, -42, 16, "#d9ccff"], [-63, 6, 12, "#c9f0e4"], [-42, 50, 18, "#ffe3cf"], [-20, 62, 11, "#ffd3e4"]]
   .map(([x, z, r, colour]) => ({ x: MID.x + 1.17 * x, z: MID.z + 1.17 * z, r: 1.1 * r, colour }));
 
+const spotOf = (spot) => spotIn(ground)(spot);
 export const createThings = () => [
   { id: "gift-pink", kind: "gift", x: 1.7, z: -5.2, size: 0.4, turn: 0.4, look: ["#ff9cc4", "#fff3c4"] },
   { id: "gift-mint", kind: "gift", x: -8.6, z: -5.4, size: 0.36, turn: -0.3, look: ["#9fe3cb", "#ff9cc4"] },
@@ -241,6 +248,9 @@ export const createThings = () => [
   { id: "ball-heavy", kind: "ball", x: 2.3, z: -0.4, r: 0.75, weight: 6 },
   // two small snowballs for the snowman: they grow while somebody rolls them
   ...[[1.9, -18.6], [-7.4, -19.4]].map(([x, z], i) => ({ id: `snow-${i}`, kind: "ball", snow: true, x, z, home: { x, z }, r: SMALL, full: 0.54, weight: 0.55 })),
+  // the three balls to play with: snow360BallGames.js, snow360Tennis.js
+  { id: "football", kind: "play", play: "foot", ...BALL_HOMES.foot(spotOf(SPORTS.goal)), r: BALL.foot, weight: 0.12 }, { id: "basketball", kind: "play", play: "basket", ...BALL_HOMES.basket(spotOf(SPORTS.hoop)), r: BALL.basket, weight: 0.12 },
+  { id: "tennis-ball", kind: "play", play: "tennis", ...spotOf(SPORTS.tennis).at(...COURT.ball), r: TENNIS_BALL, weight: 0.05 },
   { id: "ring", kind: "ring", x: -5.9, z: 4.4, seat: true, wide: 0.55, turn: 0.6, look: ["#ffb3d1", "#f4cf9b"] },
   // the rings of the water slide: one waits up there, the others are on the stick beside it
   ...[["#ffb3d1", "#f4cf9b"], ["#a9e4d2", "#f4cf9b"], ["#c6b4f5", "#f6d9a8"]].map((look, i) => ({ id: `slide-ring-${i}`, kind: "ring", x: -22.2, z: 19.5, y: -40, seat: true, slides: true, wide: 0.55, turn: 0, look })),
@@ -261,4 +271,4 @@ export const SNOWMAN = { x: -2.9, z: -20.6, heading: 0.25 };
 export const START = { x: 1.3, z: -13.4, heading: -0.3 };
 /** Where the pond freezes at night: from its shore over more than half of it. The rest stays water. */
 export const ICE = { x: -9.3, z: 7.9, r: 3.9, level: POND.level + 0.035, way: [[-11.6, 0.2], [-14.3, 2.6], [-15.0, 5.6], [-13.4, 7.2], [-11.8, 7.6]] }; // `way`: how the friend by the pond gets there
-export const MEADOW = { edge: EDGE, board: BOARD, ice: ICE, mid: MID, rapids: RAPIDS, snowman: SNOWMAN, tent: TENT, ground, water: POND.level, blocks: BLOCKS, round: [...POSTS.map((post) => ({ ...post, top: GATE.top })), ...TREES.map((tree) => ({ ...tree, top: tree.high })), ...LAMPS.map((lamp) => ({ ...lamp, top: lamp.high })), { ...TABLE, top: TABLE.top }, BIG_CUP, { x: PICNIC.x, z: PICNIC.z, r: PICNIC.stand, top: 0.6 }], treats, start: START, things: createThings, jellies: JELLIES, landings: LANDINGS, swing: SWING, stars: STARS, slide: SLIDE, spiral: SPIRAL, spots: SPOTS };
+export const MEADOW = { edge: EDGE, board: BOARD, sports: SPORTS, ice: ICE, mid: MID, rapids: RAPIDS, snowman: SNOWMAN, tent: TENT, ground, water: POND.level, blocks: BLOCKS, round: [...POSTS.map((post) => ({ ...post, top: GATE.top })), ...TREES.map((tree) => ({ ...tree, top: tree.high })), ...LAMPS.map((lamp) => ({ ...lamp, top: lamp.high })), { ...TABLE, top: TABLE.top }, BIG_CUP, { x: PICNIC.x, z: PICNIC.z, r: PICNIC.stand, top: 0.6 }], treats, start: START, things: createThings, jellies: JELLIES, landings: LANDINGS, swing: SWING, stars: STARS, slide: SLIDE, spiral: SPIRAL, spots: SPOTS };

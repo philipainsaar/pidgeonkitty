@@ -15,6 +15,7 @@
  * Not for shapes that a shader bends (flags, water, weeds): a flat sheet would become two triangles, and those cannot wave.
  */
 import { BufferAttribute, Matrix4, Vector3 } from "three";
+import { settle } from "./snow360StillShapes.js";
 
 let worker = null, last = 0;
 const waiting = new Map();
@@ -75,13 +76,17 @@ function unitOf(mesh, friend) {
   const { bones: [bone], boneInverses: [inverse] } = mesh.skeleton; if (!bone) return 1;
   const tall = size.setFromMatrixScale(friend.matrixWorld).x || 1; return size.setFromMatrixScale(one.multiplyMatrices(bone.matrixWorld, inverse).multiply(mesh.bindMatrix)).x / tall;
 }
+const TINY = 70; // a friend blinks with whole eyes and lids, or the eyes come through the lids, which lie so close on them. Not when it is hardly so many pixels high
+const blinks = (lids) => Boolean(lids) && Object.entries(lids.morphTargetDictionary ?? {}).some(([name, i]) => name.startsWith("Blink_") && lids.morphTargetInfluences[i] > 0.02);
 /** Draws a friend and all it wears with as many triangles as can be seen. Call it after its moves; `high`: the height of the picture in pixels. */
 export function leanFriend(friend, camera, high) {
   let own = worn.get(friend); if (!own) worn.set(friend, own = { count: 0, meshes: [] });
-  if (own.count++ % LOOKS === 0) { own.meshes = []; friend.traverse((mesh) => { if (mesh.isSkinnedMesh && !mesh.userData.furShell && mesh.geometry.userData.snow360Lean) own.meshes.push([mesh.geometry, unitOf(mesh, friend)]); }); }
+  if (own.count++ % LOOKS === 0) { own.meshes = []; own.shaped = []; friend.traverse((mesh) => { if (!mesh.isSkinnedMesh) return; if (mesh.morphTargetInfluences?.length) own.shaped.push(mesh); if (mesh.userData.furShell) return; const { glass, plush } = mesh.material.userData, eye = Boolean(glass || plush?.short); if (plush?.short) own.lids = mesh; if (mesh.geometry.userData.snow360Lean) own.meshes.push([mesh.geometry, unitOf(mesh, friend), eye]); }); }
+  for (const mesh of own.shaped) settle(mesh);
   const { elements: at } = friend.matrixWorld, { elements: eye } = camera.matrixWorld, tall = Math.hypot(at[4], at[5], at[6]);
   const away = Math.max(0.3, Math.hypot(at[12] - eye[12], at[13] + tall - eye[13], at[14] - eye[14]) - 0.7 * tall), metre = tall * 0.5 * high * camera.projectionMatrix.elements[5] / (camera.isOrthographicCamera ? 1 : away);
-  for (const [geometry, unit] of own.meshes) { const lean = geometry.userData.snow360Lean; if (lean) { lean.now = leanStep(lean.offs, metre * unit); lean.unit = tall * unit; } }
+  const whole = metre > TINY && blinks(own.lids);
+  for (const [geometry, unit, eye] of own.meshes) { const lean = geometry.userData.snow360Lean; if (lean) { lean.now = leanStep(lean.offs, eye && whole ? Infinity : metre * unit); lean.unit = tall * unit; } }
 }
 
 /** So many pixels may something be off: less than anybody sees. */
@@ -89,7 +94,7 @@ export const UNSEEN = 0.55;
 /** The thinnest version that still looks the same: 0 = the whole shape. */
 export function leanStep(offs, px, unseen = UNSEEN) { let step = 0; for (let i = 0; i < offs.length; i++) if (offs[i] * px <= unseen) step = i + 1; return step; }
 
-const takes = (drawRange, { starts, counts }, step) => { drawRange.start = starts[step]; drawRange.count = counts[step]; };
+const takes = (drawRange, { starts, counts }, step) => { drawRange.start = starts[step]; drawRange.count = counts[step]; return drawRange; };
 /** `claps`: a clap leaves out a part of the whole shape, so then it is drawn whole. */
 export function leanRange({ userData: { snow360Lean: own, snow360Clap: parts }, drawRange }, claps = false) {
   if (own && own.now && !claps) takes(drawRange, own, own.now); else if (own || parts) { drawRange.start = 0; drawRange.count = parts ? (claps ? parts.clapping : parts.always) : own.counts[0]; }
@@ -100,6 +105,11 @@ const shadeStep = (offs, unit, shadowCamera) => leanStep(offs, 0.5 * FINEST * sh
 /** The version for the shadow of a friend, right before it is drawn. */
 export function leanShade({ geometry }, shadowCamera, claps = false) {
   const own = geometry.userData.snow360Lean; if (own && !claps) takes(geometry.drawRange, own, shadeStep(own.offs, own.unit, shadowCamera)); else leanRange(geometry, claps);
+}
+/** The part of its index that a mesh which stands still is drawn with for its shadow: { start, count }. */
+export function shadeRange({ geometry, matrixWorld }, shadowCamera) {
+  const lean = geometry.userData.snow360Lean; if (lean) return takes({}, lean, shadeStep(lean.offs, matrixWorld.getMaxScaleOnAxis(), shadowCamera));
+  const { start, count } = geometry.drawRange; return { start, count: Math.min(count, (geometry.index ?? geometry.attributes.position).count - start) };
 }
 /** Draws a mesh that stands still with as many triangles as can be seen. */
 export function leanDraws(mesh) {

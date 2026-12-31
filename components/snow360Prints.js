@@ -233,7 +233,7 @@ export function createFurrow({ count = 260, half = 0.3, deep = 0.05, every = 0.0
       }`,
   });
   const mesh = new Mesh(geometry, material); mesh.frustumCulled = false; mesh.renderOrder = 1;
-  let last = null, at = 0, broken = true, been = 0;
+  let last = null, at = 0, broken = true, been = 0, newest = -Infinity, drawn = false; mesh.onAfterRender = () => { drawn = true; };
   const put = (i, x, y, z, sx, sz, born, k0 = smooth(0, half * 2, been)) => { for (const [k, side] of [[0, -1], [1, 1]]) { const px = x + side * sx * half, pz = z + side * sz * half; place.setXYZ(2 * i + k, px, y(px, pz), pz); look.setXYZW(2 * i + k, side, born, sx * k0, sz * k0); } };
   /** Call it every moment with the place of the ball; `height(x, z)` of the snow. */
   mesh.userData.follow = (x, z, height) => {
@@ -248,8 +248,9 @@ export function createFurrow({ count = 260, half = 0.3, deep = 0.05, every = 0.0
       put(at, x, (px, pz) => height(px, pz) + 0.007, z, sx, sz, 0); // the oldest end is cut off here
     };
     if (broken) add(0);
-    broken = false; add(now.value); place.needsUpdate = look.needsUpdate = true;
+    broken = false; newest = now.value; add(now.value); place.needsUpdate = look.needsUpdate = true;
   };
-  mesh.userData.update = (dt) => { now.value += dt; }; mesh.userData.dispose = () => { geometry.dispose(); material.dispose(); };
+  mesh.userData.update = (dt) => { now.value += dt; mesh.visible = !drawn || now.value - newest < STAYS + FILLS; }; // filled up it costs nothing
+  mesh.userData.dispose = () => { geometry.dispose(); material.dispose(); };
   return mesh;
 }
