@@ -627,6 +627,38 @@ def skate_spin(t):                                      # arms wide, then close 
     return pose(-.030 * wind + .012 * k - .024 * pulse(t, .72, .79, .80, .88), 0, 0, .02 * k, 0, 0, .04 * wind - .04 * k - .05 * done, -.04 * wind, -.24 * wind, -.05 * k - .05 * done, .08 * done, .20 * wind, (1.25 * o + .42 * k + 1.60 * done + .04, .20 * o + 1.36 * k + .08 * done, .30 * k), (1.25 * o + .42 * k + 1.30 * done + .04, .20 * o + 1.36 * k + .08 * done, .30 * k), -.020 * k,
                 spin=TAU * go, footL=(.016 * k, 0, .004 * k, .22 * k), footR=(-.020 * k, .02 * k, .030 * k, .55 * k), tail=(-.30 * k, .10 * k), antL=(-.10 * k, 0), antR=(.10 * k, 0), eyes=LASH * (pulse(t, .24, .32, .60, .68) + pulse(t, .82, .85, .93, .97)))
 
+# ------------------------------------------------------------------ ball games: the ball itself is moved by the game (components/snow360BallGames.js)
+KICKS = 12 / 34                                         # KICK.meets in components/snow360BallGames.js: then the foot meets the ball
+def kick_ball(t):                                       # out of a little run-up: swings one foot far back, kicks, follows through leaning back, and a glad hop
+    back = pulse(t, 0, .20, .24, .36); hit = pulse(t, .27, .42, .48, .70); on = pulse(t, 0, .10, .56, .74); hop = pulse(t, .74, .81, .83, .92); down = pulse(t, .66, .74, .75, .82) + .8 * pulse(t, .88, .93, .94, 1)
+    d = mix(rest(t, breaths=1, amp=0), z=-.026 * back - .008 * hit - .034 * down, y=-.020 * hit, x=.040 * on, pitch=.15 * back - .21 * hit, roll=.060 * on, chest=.10 * back - .04 * hit + .06 * down, head=-.12 * back + .12 * hit - .04 * down, yaw=.16 * back - .20 * hit, cyaw=-.12 * back + .14 * hit, hyaw=-.05 * back + .07 * hit,
+            root=(0, 0, .055 * hop), squash=.014 * back - .012 * hit + .026 * down, L=(.80 * back + 1.20 * hit + 1.15 * hop, -.40 * back - .34 * hit + .16 * hop), R=(1.10 * back + 1.05 * hit + 1.15 * hop, .46 * back - .40 * hit + .16 * hop),
+            footL=(-.012 * on, flow(t, (0, .02), (.20, .215), (.27, .10), (KICKS, -.215), (.44, -.330), (.52, -.300), (.70, -.02), (.74, 0), (1, 0)), flow(t, (0, .01), (.20, .115), (.28, .040), (KICKS, .060), (.45, .205), (.54, .165), (.70, .012), (.74, 0), (1, 0)), flow(t, (0, .10), (.20, .80), (.29, .30), (KICKS, -.18), (.45, -.62), (.54, -.50), (.70, -.05), (.74, 0), (1, 0))),
+            tail=(.16 * sin(TAU * 3 * t) * hop, -.14 * back + .14 * hit), antL=(0, -.06 * hit), antR=(0, -.06 * hit), eyes=LASH * pulse(t, .74, .80, .88, .95)); return d
+THROWS = 21 / 40                                        # THROW.leaves in components/snow360BallGames.js: then the ball leaves its paws
+def throw_ball(t):                                      # takes the ball in both paws, deep into its knees with it, and up: arms, tummy and toes, and it flies. Looks after it, and a glad bounce
+    on = smooth(0, .15, t) * (1 - smooth(.58, .72, t)); low = pulse(t, .18, .36, .38, .50); up = pulse(t, .40, THROWS, .62, .80); air = min(1, max(0, (t - .47) / .23)); z = 4 * air * (1 - air); land = pulse(t, .68, .73, .74, .84); glad = pulse(t, .82, .88, .89, 1)
+    d = mix(rest(t, breaths=1, amp=0), z=-.070 * low - .046 * land - .012 * glad, y=.030 * low - .012 * up, pitch=.10 * low + .02 * up, chest=.15 * low - .10 * up + .06 * land, head=-.14 * low - .17 * up - .02 * land, hroll=.05 * glad, root=(0, 0, .120 * z), squash=.034 * low - .024 * up + .032 * land,
+            L=(.10 + .9 * pulse(t, .55, .69, .80, .98), .10), R=(.10 + .9 * pulse(t, .55, .69, .80, .98), .10), footL=(-.012 * low - .012 * z, 0, 0, .55 * z), footR=(.012 * low + .012 * z, 0, 0, .55 * z), tail=(.18 * sin(TAU * 3 * t) * glad, -.16 * low + .16 * z), antL=(0, -.08 * up), antR=(0, -.08 * up), eyes=LASH * pulse(t, .82, .87, .92, .98))
+    wide = flow(t, (0, .345), (.16, .335), (.40, .325), (THROWS, .275), (.62, .300), (.80, .36), (1, .36)); high = flow(t, (0, .34), (.18, .47), (.37, .385), (.44, .49), (THROWS, .705), (.62, .685), (.80, .51), (1, .40)); far = flow(t, (0, .25), (.18, .365), (.37, .385), (.44, .40), (THROWS, .385), (.62, .37), (.80, .28), (1, .2))
+    d['paw_L'] = d['paw_R'] = dict(place=(wide, high + .120 * z, far), slide=(.02, .08, .05 * up), on=on, reach=.24); return d
+
+RACKET = (.375, .50, .30)                              # out, up, front: the paw with the racket, between two strokes; the other one is near it
+def tennis_ready(t):                                    # waits for the ball: soft knees, quick little steps from foot to foot, racket up, eyes on the ball
+    p = TAU * 2 * t; s = sin(p); b = abs(cos(p)); step = lambda k: .030 * max(0, k * s) ** .8 if k * s > 0 else 0
+    d = mix(rest(t, breaths=2, amp=0), z=-.040 + .020 * (1 - b), y=.012, x=.016 * s, pitch=.10, roll=.030 * s, chest=.02, croll=-.034 * s, head=-.10, hroll=.03 * sin(p - .6), squash=.012 * b, footL=(-.030, 0, step(-1), .3 * step(-1) / .03), footR=(.030, 0, step(1), .3 * step(1) / .03),
+            tail=(.20 * sin(p - .8), .03), antL=(0, -.03 * s), antR=(0, -.03 * s), eyes=0)
+    d['paw_L'] = dict(place=(RACKET[0], RACKET[1] + .012 * b, RACKET[2]), slide=(.02, .05, .02), on=1, reach=.205); d['paw_R'] = dict(place=(.300, .46 + .012 * b, .34), slide=(.02, .05, .02), on=1, reach=.20); return d
+STROKES = 11 / 26                                       # STROKE.meets in components/snow360Tennis.js: then the racket meets the ball
+def tennis_swing(t):                                    # turns aside with the racket low behind it, a step in, through the ball, and up across to the other shoulder
+    e = pulse(t, 0, .10, .84, 1); back = pulse(t, .02, .22, .27, .40); hit = pulse(t, .30, STROKES, .46, .66); on = pulse(t, STROKES - .02, .60, .70, .94); hop = pulse(t, .36, .46, .50, .62); r = tennis_ready(0)
+    d = mix(rest(0, breaths=2, amp=0), z=-.040 - .018 * back + .030 * hop + .020 * on, y=.012 + .012 * back - .016 * hit, x=.016 * back - .020 * hit, pitch=.10 - .02 * back - .02 * on, chest=.02 + .05 * back - .04 * on, yaw=.20 * back - .14 * hit - .16 * on, cyaw=.26 * back - .16 * hit - .20 * on,
+            roll=.03 * back - .03 * on, head=-.10 + .02 * back - .05 * on, hyaw=-.30 * back + .16 * hit + .26 * on, squash=.012 + .016 * back - .012 * on, footL=(-.030, .030 * back - .012 * on, .030 * on, .55 * on), footR=(.030, -.045 * smooth(.20, .36, t) * (1 - smooth(.80, .98, t)), .030 * pulse(t, .20, .28, .30, .38), 0),
+            tail=(-.18 * back + .20 * on, .03 + .06 * on), antL=(0, .06 * back - .08 * hit), antR=(0, .06 * back - .08 * hit), eyes=0)
+    way = lambda *k: flow(t, *k); x0, y0, z0 = RACKET
+    d['paw_L'] = dict(place=(way((0, x0), (.22, .400), (STROKES, .400), (.52, .250), (.64, .080), (.76, .080), (1, x0)), way((0, y0 + .012), (.22, .430), (STROKES, .530), (.52, .640), (.64, .720), (.76, .710), (1, y0 + .012)), way((0, z0), (.22, -.030), (.32, .110), (STROKES, .340), (.52, .430), (.64, .390), (.76, .380), (1, z0))), slide=(.03, .08, .05), on=1, reach=.205)
+    d['paw_R'] = dict(place=(way((0, .300), (.22, .330), (STROKES, .420), (.64, .430), (1, .300)), way((0, .472), (.22, .520), (STROKES, .480), (.64, .440), (1, .472)), way((0, .34), (.22, .380), (STROKES, .220), (.64, .080), (1, .34))), slide=(.02, .05, .02), on=1, reach=.20); return d
+
 def step_of(n): return {'step': n}
 # name: (frames, loops, pose function or keyed poses, key every n frames, antenna gain, tail gain, description)
 MOVES = {
@@ -736,6 +768,10 @@ MOVES = {
     'Pull_Walk': (14, True, pull_walk, 1, .5, .4, 'NEW: pulls a sledge'),
     'Pull_Run': (12, True, pull_run, 1, .40, .35, 'NEW: pulls it at a run'),
     'Pull_Low': (22, True, pull_low, 1, .7, .5, 'NEW: pulls it under something low'),
+    'Kick_Ball': (34, False, kick_ball, 1, .5, .3, 'NEW: kicks a ball: far back with its foot, through, and a glad hop'),
+    'Throw_Ball': (40, False, throw_ball, 1, .5, .3, 'NEW: throws a ball with both paws, up into a hoop'),
+    'Tennis_Ready': (40, True, tennis_ready, 1, .6, .4, 'NEW: waits for a tennis ball on quick little steps, racket up'),
+    'Tennis_Swing': (26, False, tennis_swing, 1, .45, .3, 'NEW: hits a tennis ball, and through up to the other shoulder'),
     'Glide': (60, True, glide, 2, .9, .5, 'NEW: sails through the air, arms wide'),
     'Carry_Glide': (60, True, carry_glide, 2, .9, .5, 'NEW: sails with a thing in its arms'),
 }

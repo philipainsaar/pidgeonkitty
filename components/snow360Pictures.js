@@ -20,7 +20,7 @@ export const PICTURES = {
   icecream: "🍦", shield: "🫧", magnet: "🧲", missed: "🥺", look: "👀",
 
   // Meadow: the tricks
-  flip: "🌀", headstand: "🙃", wave: "👋", clap: "👏", dance: "🎵", hug: "🤗", five: "✋", hang: "🎈", boing: "🍮", plunge: "💦", pirouette: "⛸️", dolphin: "🐬",
+  flip: "🌀", headstand: "🙃", wave: "👋", clap: "👏", dance: "🎵", hug: "🤗", five: "✋", hang: "🎈", boing: "🍮", plunge: "💦", pirouette: "⛸️", dolphin: "🐬", goal: "⚽", hoop: "🏀", tennis: "🎾",
   // Meadow: the buttons
   gift: "🎁", again: "🎉", loud: "🔊", quiet: "🔇", day: "☀️", night: "🌙", hyper: "🌈",
   "alien-cat": "🐱", "alien-bear": "🐻", "alien-tiger": "🐯", "alien-kangaroo": "🦘", "alien-koala": "🐨", "alien-penguin": "🐧",

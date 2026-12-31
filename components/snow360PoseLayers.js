@@ -9,7 +9,7 @@
  */
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { ARM_CHAINS } from "./snow360ArmChains.js";
-import { ON_THE_GO, SAME_ARMS } from "./snow360OpenMoves.js";
+import { ARMS_OF, SAME_ARMS } from "./snow360OpenMoves.js";
 
 const LEANS = [0.2, 0.6]; // how high the upper arm points when the lean begins, and when it is complete (0 = level, 1 = straight up)
 
@@ -75,7 +75,7 @@ function settingsFor(layers, side, playing, gestures) {
     out += weight * Math.max(0, h - 1);
     forward += weight * Math.max(0, -h);
   };
-  for (let k = gestures.length - 1; k >= 0; k--) if (ON_THE_GO[gestures[k][0]].includes(side)) { add([gestures[k][0], rest * gestures[k][1]]); rest *= 1 - gestures[k][1]; }
+  for (let k = gestures.length - 1; k >= 0; k--) if (ARMS_OF[gestures[k][0]].includes(side)) { add([gestures[k][0], rest * gestures[k][1]]); rest *= 1 - gestures[k][1]; }
   for (const [name, weight] of playing) add([name, weight * rest]);
   return { both, holding, out, forward };
 }

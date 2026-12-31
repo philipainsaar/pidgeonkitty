@@ -748,9 +748,6 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       held("held-tide-wave-board", "Pink Wave Surfboard"),
       held("held-tide-bubble-board", "Bubble Graffiti Surfboard"),
       held("held-tide-monster-board", "Sea Monster Surfboard"),
-      held("held-popgirl-art-ball", "Pop Art Basketball"),
-      held("held-popgirl-stage-ball", "Pop Star Football"),
-      held("held-popgirl-tuft-ball", "Tufted Tennis Ball"),
     ],
   },
 ]);

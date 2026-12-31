@@ -231,7 +231,7 @@ test("how fast it pushes says the weight: light things at a run, heavy ones in s
   assert.ok(speed(0, true) < SPEED.run && speed(0, false) < SPEED.walk, "never faster than without");
   assert.equal(weightOf({ r: 0.5 }), 1); assert.ok(weightOf({ r: 0.75 }) > 3); assert.equal(weightOf({ r: 0.75, weight: 0.2 }), 0.2);
   const found = {};
-  for (const { id, r, weight } of MEADOW.things().filter((thing) => thing.r)) for (const run of [false, true]) {
+  for (const { id, r, weight } of MEADOW.things().filter((thing) => thing.r && !thing.play)) for (const run of [false, true]) {
     const { friend, go, wrong, fine } = visit(9, -16.5, -Math.PI / 2), ball = friend.things.find((thing) => thing.id === id), reach = () => (ball.snow ? pawsIn(ball.r) : r) + (isHeavy(ball) ? PUSH_HEAVY : PUSH_ROUND);
     Object.assign(ball, { x: 7.4, z: -16.5, y: ground(7.4, -16.5) }); for (const other of friend.things) if (other !== ball) other.z += 40;
     assert.ok(go(4, { x: -1, run }, ({ mode }) => mode === "push"), id); go(2.2, { x: -1, run });
@@ -375,7 +375,7 @@ test("in the water it takes the gift along, and walks out with it", () => {
 });
 
 test("what floats gives way, stays in the pond and never lies in something else", () => {
-  const all = visit(-2.6, 6.5), { friend, go, wrong, fine } = all, afloat = friend.things.filter((thing) => draughtOf(thing) !== null && !thing.slides); // the rings of the water slide: snow360WaterSlide.test.mjs
+  const all = visit(-2.6, 6.5), { friend, go, wrong, fine } = all, afloat = friend.things.filter((thing) => draughtOf(thing) !== null && !thing.slides && !thing.play); // the rings of the water slide: snow360WaterSlide.test.mjs; the balls to play with: snow360BallGames.test.mjs
   assert.deepEqual(friend.things.filter((thing) => draughtOf(thing) === null).map(({ id }) => id).sort(), ["ball", "ball-heavy", "sledge", "snow-0", "snow-1"], "snow does not swim");
   afloat.forEach((thing, i) => { const a = i * 1.3; Object.assign(thing, { x: POND.x + 2 * Math.sin(a), z: POND.z + 2 * Math.cos(a), y: POND.level - 0.1 }); });
   let time = 0; const wide = (thing) => thing.r ?? thing.wide ?? thing.size / 2;
