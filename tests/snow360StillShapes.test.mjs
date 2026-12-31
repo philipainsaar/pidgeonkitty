@@ -25,6 +25,11 @@ test("shape keys that stand still are worked into the shape: every point stays w
   for (let i = 0; i < normal.count; i++) { way.fromBufferAttribute(normal, i).addScaledVector(new Vector3().fromBufferAttribute(ways[0], i), 0.96).addScaledVector(new Vector3().fromBufferAttribute(ways[1], i), -0.16).normalize(); assert.ok(way.distanceTo(new Vector3().fromBufferAttribute(now, i)) < 1e-3); }
   const { position } = mesh.geometry.attributes, { version } = position; settle(mesh); assert.equal(mesh.geometry.attributes.position, position); assert.equal(position.version, version, "the next picture costs nothing");
 });
+test("the last decimals of a shape key are no movement: two moves that blend do not bring the shape keys back", () => {
+  const mesh = shaped(["Wave_Round", "Lift"], [0.964, 0.067]); settle(mesh); const { position } = mesh.geometry.attributes, { version } = position;
+  for (let i = 0; i < 40; i++) { mesh.morphTargetInfluences[0] = 0.964 + (i % 2 ? 1e-7 : -1e-7) * (i + 1); settle(mesh); }
+  assert.equal(mesh.geometry.morphAttributes.position, undefined); assert.equal(position.version, version, "and nothing is made anew");
+});
 test("a shape key that changes after all is followed, and one that keeps changing comes back", () => {
   const twin = shaped(["Lift"], [0.2]), mesh = shaped(["Lift"], [0.2]); settle(mesh);
   for (const share of [0.9, 0.1, 0.5, 0.3, 0.7, 0.4]) { mesh.morphTargetInfluences[0] = twin.morphTargetInfluences[0] = share; settle(mesh); near(places(mesh), places(twin)); }

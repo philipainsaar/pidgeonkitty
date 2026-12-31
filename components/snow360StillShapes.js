@@ -15,7 +15,8 @@ import { BufferAttribute } from "three";
 const MOVES = /^(Blink|LidFix|Eye_?Closed|Crease)/i, OFTEN = 4, CALM = 60; // changes; looks without one until the count starts again
 const known = new WeakMap(); // shape -> { morphs, base, position, normal, now, changes, calm }, or null: has none, or they move
 
-const same = (a, b) => { for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false; return a.length === b.length; };
+// While one movement goes over into another, the same value comes out as 0.9640001 or 0.9639999. That is no change: nobody could see it.
+const SAME = 0.0005, same = (a, b) => { for (let i = 0; i < b.length; i++) if (Math.abs(a[i] - b[i]) > SAME) return false; return a.length === b.length; };
 
 /** `base` plus as much of each of `morphs` as `shares` says, for every point: a plain list, three numbers each. */
 export function summed(base, morphs, shares) {

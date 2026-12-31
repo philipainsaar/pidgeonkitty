@@ -190,13 +190,6 @@ function Snow360WelcomeModeButtons() {
         outline: 3px solid #8f85ea !important;
         outline-offset: 2px !important;
       }
-      /* No trick choices in the Token Rush settings. */
-      html[data-snow360-mode="token"] #snow360-intro-settings .snow360-settings-icon-grid >
-        button.snow360-settings-icon-btn:nth-child(-n+2) { display: none !important; }
-      html[data-snow360-mode="token"] #snow360-intro-settings .snow360-settings-icon-grid {
-        grid-template-columns: repeat(3, minmax(0,1fr)) !important;
-        max-width: 248px !important;
-      }
       @media(max-width:720px),(pointer:coarse) {
         .snow360-start-floating .snow360-mode-picker {
           gap: 8px !important;

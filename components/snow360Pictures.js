@@ -24,6 +24,9 @@ export const PICTURES = {
   // Meadow: the buttons
   gift: "🎁", again: "🎉", loud: "🔊", quiet: "🔇", day: "☀️", night: "🌙", hyper: "🌈",
   "alien-cat": "🐱", "alien-bear": "🐻", "alien-tiger": "🐯", "alien-kangaroo": "🦘", "alien-koala": "🐨", "alien-penguin": "🐧",
+
+  // Slope: the menu
+  studio: "🎀", meadow: "🌷", camera: "🎥", games: "🎲", draw: "✏️", pad: "🎮", music: "🎶", candy: "🍭", bare: "🙈",
 };
 
 /** What stands behind a name: { image } or { text, color }. */

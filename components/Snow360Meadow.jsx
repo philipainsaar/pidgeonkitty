@@ -26,6 +26,8 @@ import { paintHaze } from "./Snow360MeadowDeep";
 import { registerSnowCulling } from "./snow360InstanceCulling";
 import Snow360MeadowSpeed, { wantsSpeed } from "./Snow360MeadowSpeed";
 import { createSpares } from "./snow360Spares";
+import { MENU_STYLE } from "./snow360MenuStyle";
+import { picturesOf, sendsEarly } from "./snow360EarlyPictures";
 import { createPace, paceOf } from "./snow360Pace";
 import { spareHairs } from "./snow360PlushCoat";
 
@@ -82,13 +84,6 @@ function Arrival({ there, onOpen }) {
   return <Snow360LoadingScreen ready={ready} percent={percent} started={started} />;
 }
 
-/** Sends all pictures to the graphics card, a few at a time so that the loading screen goes on moving. Otherwise each would stop the game for a moment when it is seen first. */
-async function brings(gl, scene, stops) {
-  const all = new Set(); let since = performance.now();
-  scene.traverse(({ material }) => { for (const one of [material ?? []].flat()) for (const texture of Object.values(one)) if (texture?.isTexture && !texture.isRenderTargetTexture && texture.image) all.add(texture); });
-  for (const texture of all) { if (stops()) return; gl.initTexture(texture); if (performance.now() - since > 12) { await new Promise((done) => setTimeout(done)); since = performance.now(); } }
-}
-
 // The graphics card needs a drawing program for every kind of surface. Asked for at the first picture it makes them one by one and
 // the page stands still; asked for beforehand it makes them all at once. So nothing is drawn (priority 1) until they are there.
 function Prepares({ there, onLit }) {
@@ -96,7 +91,7 @@ function Prepares({ there, onLit }) {
   useFrame(() => {}, 1);
   useEffect(() => {
     if (!there) return; let done = false; const lit = () => { if (!done) { done = true; onLit(); } }, late = setTimeout(lit, 20000);
-    gl.compileAsync(scene, camera).then(() => brings(gl, scene, () => done)).then(lit, lit); return () => { done = true; clearTimeout(late); };
+    gl.compileAsync(scene, camera).then(() => sendsEarly(gl, picturesOf(scene), () => done)).then(lit, lit); return () => { done = true; clearTimeout(late); };
   }, [there, gl, scene, camera, onLit]);
   return null;
 }
@@ -283,32 +278,10 @@ export default function Snow360Meadow() {
     {here !== friendId && <p className="s360-m-wait" role="status">{broken ? "The friend could not come. Please load the page again." : `${current?.short ?? "Your friend"} is on the way…`}</p>}
 
     <style>{`
-      .s360-m{position:fixed;inset:0;overflow:hidden;background:#d9e3f1;font-family:Fredoka,var(--snow360-fredoka),system-ui,sans-serif;font-weight:700;color:#5b4676;touch-action:none;user-select:none;-webkit-user-select:none;
-        --glass:linear-gradient(135deg,#ffffff8c,#ffffff4d);--edge:#ffffffcc;--drop:0 6px 20px #6a6fa833,inset 0 1px 0 #ffffffd9}
+      .s360-m{position:fixed;inset:0;overflow:hidden;background:#d9e3f1;font-family:Fredoka,var(--snow360-fredoka),system-ui,sans-serif;font-weight:700;color:#5b4676;touch-action:none;user-select:none;-webkit-user-select:none}
+      ${MENU_STYLE}
       .s360-m-wardrobe{position:fixed;inset:0;pointer-events:none}.s360-m-tent>:not(.s360-m-view,style,.s360-m-wait){display:none!important}
       .s360-m-view{position:absolute;inset:0;cursor:grab;touch-action:none}.s360-m-view:active{cursor:grabbing}
-      .s360-m button,.s360-m-pill{font:inherit;font-size:15px;color:inherit;text-decoration:none;border:1.5px solid var(--edge);background:var(--glass);box-shadow:var(--drop);-webkit-backdrop-filter:blur(9px) saturate(1.25);backdrop-filter:blur(9px) saturate(1.25);border-radius:999px;cursor:pointer;touch-action:none;text-shadow:0 1px 0 #ffffffa6}
-      ${"" /* on phones and tablets every blurred button would have to be blurred anew in each picture: milk glass looks the same and costs nothing */}
-      .s360-m[data-touch]{--glass:linear-gradient(135deg,#ffffffc2,#fbf8ff94)}.s360-m[data-touch] :is(button,.s360-m-pill){-webkit-backdrop-filter:none;backdrop-filter:none}
-      .s360-m button:hover,.s360-m-pill:hover{background:#ffffffb3}.s360-m button:active{transform:scale(.95)}
-      .s360-m button:focus-visible,.s360-m-pill:focus-visible{outline:3px solid #ff9cc4;outline-offset:2px}
-      .s360-m-pill{display:inline-block;padding:10px 16px;line-height:1.2;white-space:nowrap}
-      .s360-m-menu{position:absolute;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));display:grid;justify-items:end;gap:10px;pointer-events:none}.s360-m-menu :is(button,a){pointer-events:auto}
-      .s360-m-bar{display:flex;gap:8px;align-items:center}.s360-m .s360-m-open{position:relative;width:46px;height:46px;padding:0}
-      .s360-m-open i{position:absolute;left:13px;top:21px;width:17px;height:3.4px;border-radius:9px;background:#7a62b8;transition:transform .22s cubic-bezier(.2,1.5,.4,1),opacity .15s}.s360-m-open i:nth-child(1){transform:translateY(-6px)}.s360-m-open i:nth-child(3){transform:translateY(6px)}
-      .s360-m-open[aria-expanded=true] i:nth-child(1){transform:rotate(45deg)}.s360-m-open[aria-expanded=true] i:nth-child(2){opacity:0}.s360-m-open[aria-expanded=true] i:nth-child(3){transform:rotate(-45deg)}
-      .s360-m-open[data-new]:not([aria-expanded=true])::after{content:"";position:absolute;right:0;top:0;width:11px;height:11px;border-radius:50%;background:#ff7fb2;border:2px solid #fff}
-      .s360-m-card{pointer-events:auto;display:grid;gap:9px;padding:12px;border-radius:26px;border:1.5px solid var(--edge);background:linear-gradient(150deg,#fffaffeb,#f3ecffd9);box-shadow:0 10px 30px #6a6fa84d,inset 0 1px 0 #fff;transform-origin:calc(100% - 23px) -20px;width:262px;box-sizing:border-box}
-      .s360-m-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.s360-m-row :is(button,a){width:42px;height:42px;padding:0;font-size:20px;line-height:1;display:grid;place-items:center;border-radius:50%;text-decoration:none}
-      .s360-m-row :is(button,a):not(.s360-m-both,.s360-m-day,.s360-m-all){background:#ffffffc7;border:1.5px solid #fff;box-shadow:0 3px 9px #6a6fa82b}.s360-m-row a:hover{background:#fff}.s360-m-row a:focus-visible{outline:3px solid #ff9cc4;outline-offset:2px}
-      .s360-m-faces{gap:4px;padding:8px 0;border-block:1.5px dashed #cdbdf07a}.s360-m-faces button{width:35.8px;height:35.8px;font-size:18px}.s360-m .s360-m-faces button[aria-pressed=true]{background:#ffd3e6;box-shadow:0 0 0 2px #ff9cc4}
-      .s360-m-row .s360-m-wide{width:auto;flex:1;height:42px;font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;border-radius:999px;white-space:nowrap}.s360-m .s360-m-all{background:#ffe0ee}.s360-m-count{flex:1;text-align:center;font-size:15px;white-space:nowrap}
-      .s360-m .s360-m-day{background:linear-gradient(135deg,#d9d2ff,#f4f0ff)}.s360-m-news{cursor:default;padding:8px 13px;opacity:0;animation:s360-m-news 3.4s ease-out}@keyframes s360-m-news{0%{opacity:0;transform:translateX(14px) scale(.8)}9%,82%{opacity:1;transform:none}100%{opacity:0}}
-      @media (prefers-reduced-motion:no-preference){.s360-m-card{animation:s360-m-card .24s cubic-bezier(.2,1.35,.4,1)}@keyframes s360-m-card{0%{opacity:0;transform:scale(.7)}}}
-      .s360-m-two{display:flex;gap:8px}
-      .s360-m-two button{padding:10px 16px;line-height:1.2;white-space:nowrap}
-      .s360-m .s360-m-both,.s360-m [data-near] .s360-m-open:not([aria-expanded=true]){background:linear-gradient(135deg,#ffe3efe0,#ffffffd0);box-shadow:0 0 0 2px #ff9cc4cc,0 4px 14px #ff8fbd66}
-      @media (prefers-reduced-motion:no-preference){.s360-m-both,[data-near] .s360-m-open:not([aria-expanded=true]){animation:s360-m-glow 1.8s ease-in-out infinite}@keyframes s360-m-glow{50%{box-shadow:0 0 0 3px #ffb7d4,0 4px 18px #ff8fbd99}}}
       .s360-m-offers{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 52px);translate:-50% 0;display:flex;gap:10px;width:max-content}
       .s360-m-offer{white-space:nowrap;padding:12px 20px;font-size:17px!important;display:flex;gap:10px;align-items:center}
       .s360-m .s360-m-hyper{background:linear-gradient(100deg,#ffb3d1e6,#ffe3a6e6 32%,#b4ecc8e6 60%,#b5cbffe6)}
@@ -321,13 +294,7 @@ export default function Snow360Meadow() {
       .s360-m kbd{font:inherit;font-size:.86em;padding:3px 8px;border-radius:8px;background:#ffffffb8;box-shadow:0 1px 0 #b9add6}
       .s360-m-keys{position:absolute;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));margin:0;text-align:center;font-size:13.5px;color:#66548a;pointer-events:none;text-shadow:0 0 8px #fff,0 0 3px #fff}.s360-m-keys kbd{margin-left:12px}
       .s360-m-wait{position:absolute;left:50%;top:50%;translate:-50% -50%;margin:0;padding:14px 22px;border-radius:999px;background:#ffffffc4;box-shadow:var(--drop);font-size:17px;pointer-events:none;white-space:nowrap}
-      ${"" /* what the thumbs need fades away; then it is not drawn at all, and touches go through to the meadow */}
-      .s360-m-thumbs{position:absolute;inset:0;pointer-events:none}.s360-m-stick,.s360-m-hands{opacity:0;transition:opacity .35s}.s360-m-stick[data-on],[data-hint] .s360-m-stick,[data-awake] .s360-m-hands{opacity:1;transition-duration:.12s}
       .s360-m-offers{transition:opacity .35s}.s360-m:has(.s360-m-thumbs:not([data-awake])) .s360-m-offers[data-always]{opacity:0;pointer-events:none}
-      .s360-m-stick{position:absolute;left:calc(max(22px,env(safe-area-inset-left)) + 62px);top:calc(100% - max(26px,env(safe-area-inset-bottom)) - 62px);width:124px;height:124px;margin:-62px 0 0 -62px;border-radius:50%;border:1.5px solid var(--edge);background:var(--glass);box-shadow:var(--drop);display:grid;place-items:center}
-      .s360-m-stick i{width:56px;height:56px;border-radius:50%;background:#ffffffd9;box-shadow:0 4px 12px #6a6fa84d}
-      .s360-m-hands{position:absolute;right:max(22px,env(safe-area-inset-right));bottom:max(26px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:12px}[data-awake] .s360-m-hands button{pointer-events:auto}
-      .s360-m-jump{width:92px;height:92px;font-size:18px!important}.s360-m-small{padding:12px 16px}.s360-m-small[aria-pressed=true]{background:#ffe0ee}
       .s360-m[data-touch] .s360-m-offers{bottom:calc(max(26px,env(safe-area-inset-bottom)) + 150px)}
       .s360-m:has(.s360-m-stars) .s360-m-trick{top:calc(max(14px,env(safe-area-inset-top)) + 50px)}
       @media (max-width:560px){.s360-m-stars{font-size:14px;padding:9px 14px}}

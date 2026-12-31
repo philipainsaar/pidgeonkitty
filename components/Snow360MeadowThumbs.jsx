@@ -14,20 +14,31 @@ export function Hold({ controls, does, children, ...props }) {
     onPointerUp={up} onPointerCancel={up} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") down(); }} onKeyUp={up}>{children}</button>;
 }
 
+/** The ring that comes under the thumb: at(x, y) shows it there, push(dx, dy) moves its knob, off() hides it. On the slope, too (Snow360SlopeThumbs.jsx). */
+export function Ring({ ref }) {
+  const ring = useRef(null), knob = useRef(null);
+  useImperativeHandle(ref, () => ({
+    at(x, y) { Object.assign(ring.current.style, { left: `${x}px`, top: `${y}px` }); ring.current.dataset.on = ""; },
+    push(dx, dy) { knob.current.style.transform = `translate(${dx}px,${dy}px)`; },
+    off() { delete ring.current?.dataset.on; if (knob.current) knob.current.style.transform = ""; },
+  }), []);
+  return <div ref={ring} className="s360-m-stick" aria-hidden="true"><i ref={knob} /></div>;
+}
+
 /** The steering stick. One sees it only while a thumb walks with it: where the thumb comes down is its middle. The meadow behind it passes the touches on. */
 function Stick({ controls, ref }) {
-  const ring = useRef(null), knob = useRef(null), thumb = useRef(null);
+  const ring = useRef(null), thumb = useRef(null);
   useImperativeHandle(ref, () => {
-    const lets = () => { thumb.current = null; delete ring.current?.dataset.on; if (knob.current) knob.current.style.transform = ""; Object.assign(controls.current.stick, { x: 0, z: 0, run: false }); };
+    const lets = () => { thumb.current = null; ring.current?.off(); Object.assign(controls.current.stick, { x: 0, z: 0, run: false }); };
     return {
       /** Takes a finger that comes down where one walks. */
       takes({ pointerType, pointerId: id, clientX: x, clientY: y, timeStamp: at }) {
         if (pointerType !== "touch" || thumb.current || !walks(x, y, window.innerWidth, window.innerHeight)) return false;
-        thumb.current = { id, x, y, at, now: [x, y] }; Object.assign(ring.current.style, { left: `${x}px`, top: `${y}px` }); ring.current.dataset.on = ""; return true;
+        thumb.current = { id, x, y, at, now: [x, y] }; ring.current.at(x, y); return true;
       },
       moves({ pointerId, clientX, clientY }) {
         const own = thumb.current; if (pointerId !== own?.id) return false; own.now = [clientX, clientY];
-        const { x, z, run, dx, dy } = push([own.x, own.y], own.now); Object.assign(controls.current.stick, { x, z, run }); knob.current.style.transform = `translate(${dx}px,${dy}px)`; return true;
+        const { x, z, run, dx, dy } = push([own.x, own.y], own.now); Object.assign(controls.current.stick, { x, z, run }); ring.current.push(dx, dy); return true;
       },
       ends({ pointerId }) { if (pointerId !== thumb.current?.id) return false; lets(); return true; },
       /** A second finger that wants to zoom gets the thumb: [id, place], or nothing. */
@@ -36,14 +47,11 @@ function Stick({ controls, ref }) {
     };
   }, [controls]);
   useEffect(() => { const { stick } = controls.current; return () => { Object.assign(stick, { x: 0, z: 0, run: false }); }; }, [controls]);
-  return <div ref={ring} className="s360-m-stick" aria-hidden="true"><i ref={knob} /></div>;
+  return <Ring ref={ring} />;
 }
 
-/**
- * What the thumbs need: the stick, and jump and duck. They come when a finger touches the meadow and go when it has been away for a while, so that nothing
- * stands before the meadow. `starts`: the meadow can be seen; then they show themselves once. `stays`: they may not go now.
- */
-export default function Snow360MeadowThumbs({ controls, stick, starts, stays, children }) {
+/** Whether the thumbs' controls may be seen: while a finger is on the glass and a while after, and once when `starts` comes (then `hint`, too). A touch of the menu does not count. */
+export function useAwake(starts) {
   const [awake, setAwake] = useState(false), [hint, setHint] = useState(false), keeper = useRef(null);
   useEffect(() => {
     const own = keeper.current = createAwake((yes) => { setAwake(yes); if (!yes) setHint(false); });
@@ -52,6 +60,15 @@ export default function Snow360MeadowThumbs({ controls, stick, starts, stays, ch
     return () => { own.end(); for (const [kind, does] of all) window.removeEventListener(kind, does, true); };
   }, []);
   useEffect(() => { if (!starts) return; const { current } = keeper; if (!current.awake) { current.hint(); setHint(true); } }, [starts]);
+  return { awake, hint };
+}
+
+/**
+ * What the thumbs need: the stick, and jump and duck. They come when a finger touches the meadow and go when it has been away for a while, so that nothing
+ * stands before the meadow. `starts`: the meadow can be seen; then they show themselves once. `stays`: they may not go now.
+ */
+export default function Snow360MeadowThumbs({ controls, stick, starts, stays, children }) {
+  const { awake, hint } = useAwake(starts);
   return <div className="s360-m-thumbs" data-awake={awake || stays || undefined} data-hint={hint || undefined}>
     <Stick controls={controls} ref={stick} /><div className="s360-m-hands">{children}</div>
   </div>;
