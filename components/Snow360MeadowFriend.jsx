@@ -414,8 +414,8 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
 
     // 1: somebody is there to do things with; 2: and has its paws free for a hug.
     const near = friend.carries || !["ground", "sit", "trick", "tumble", "gesture", "pair"].includes(friend.mode) ? 0 : friend.partner || friend.others.partner(place) ? 2 : friend.others.company(place) ? 1 : 0; if (near !== now.near) { now.near = near; onNear?.(near); }
-    const offer = friend.offer?.label ?? null;
-    if (offer !== now.offer) { now.offer = offer; onOffer?.(offer); }
+    const { label = null, kind } = friend.offer ?? {}, offer = label && `${kind} ${label}`;
+    if (offer !== now.offer) { now.offer = offer; onOffer?.(label && { label, kind }); }
     if (friend.board.gone !== now.away) { now.away = friend.board.gone; if (now.away) onAway?.(); }
     const next = friend.mode === "swim" && !friend.carries && friend.speed > 1.7 ? "Leap" : { spring: "Glide", air: "Glide", glide: "Let go", fling: "Wheee!", dive: "Up", leap: "Wheee!" }[friend.mode] ?? "Jump"; // what the jump button does now
     const extra = friend.extra?.label ?? null; if (extra !== now.extra) { now.extra = extra; onExtra?.(extra); }
