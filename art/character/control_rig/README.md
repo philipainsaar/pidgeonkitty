@@ -306,6 +306,11 @@ The seventh friend (since 2027-01-01) is made from the bear: the same body, bone
 - Something new to wear: make it for the bear as always, the lamb takes the same file. `fit.mjs` also fits it to the lamb. With `--for lamb` only the lamb's fit is written and the others stay.
 - Clothes fit: the lamb's entries in `clothes_fit.json` began as the bear's. After a change to the bear's fit, fit the item to the lamb as well.
 
+## Finding clothes in the Style Studio
+
+- The ring: the categories stand on a ring that lies on the snow around the friend. `components/snow360StudioRing.js` has its measures, `components/Snow360StudioCircles.jsx` draws it in the 3D scene of the slope and of the meadow's tent, and the panel lays buttons over the circles, so that taps, keys and screen readers work as with any button. They carry the signs of the circles in front, because on a phone the 3D picture is less sharp than the page; those behind the friend are painted in 3D, so that the friend can hide them. The signs (`components/snow360CategoryIcons.js`) are drawn, one for every category; the name only shows under the mouse. The camera rises while the ring shows (`near: "ring"` in `snow360StudioFrame.js`); in the tent it stays lower because of the canopy.
+- The small groups inside a category (Hair, Hats, Helmets ...): `components/snow360WardrobeGroups.js`. Most new items find their group by the words in their name; `tests/snow360WardrobeGroups.test.mjs` names every item that has none, then it is added there.
+
 ## The friends' colours
 
 Players choose them in the Style Studio ("Colours"). The painted pictures never change: `components/snow360FriendColours.js` works out how much fur, tummy, star, stripe and cheek paint is in each colour and gives the fur a small table to look its new colours up in. Whoever changes a colour in `tools/character/plush_skins.mjs`, or adds a friend, changes `PAINTS` there too; `tests/snow360FriendColours.test.mjs` notices dirty colours. The ready-made looks are in `components/snow360FriendLooks.js`.

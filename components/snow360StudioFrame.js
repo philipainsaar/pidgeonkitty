@@ -1,6 +1,8 @@
 /**
  * How the Style Studio camera frames the friend: from the free pixels of the screen to where the camera stands.
  */
+import { RING_RISE, ringOutline } from "./snow360StudioRing.js";
+
 const HATS = 1.12; // over the friend's stored height: hoods, hats and antenna bounce
 const WIDTH = 0.74; // of a resting friend, relative to that height
 const MOVES = 0.95; // of the free room: breathing, swinging antennae and small moves need the rest
@@ -53,7 +55,7 @@ export function outlineOf(positions, lift = 0) {
 
 /**
  * room: the free pixels beside or above the panel, or null for the usual place between header and ring. room.near "feet":
- * the camera comes down to the shoes. size: how much larger than its file the friend stands there.
+ * the camera comes down to the shoes. room.near "ring": it rises and shows the friend with the ring of clothes around its feet. size: how much larger than its file the friend stands there.
  * stored: the friend's stored height in metres. outline: of the outfit, in metres, once it is on; the friend looks to -z.
  * dir: { x, y, z } from the friend to the camera (length 1). tanV: tangent of half the camera's vertical angle.
  * Returns the height the camera looks at, its distance (both in metres), and where that point goes on the screen (-1 to 1);
@@ -66,6 +68,11 @@ export function frameFriend({ vw, vh, room, stored, outline, dir, tanV, size = 1
     rise = FEET_RISE;
     dir = standing(dir, { turn, rise });
     outline = FEET.map((p) => p.map((v) => v * size));
+  }
+  if (room?.near === "ring") {
+    rise = room.rise ?? RING_RISE;
+    dir = standing(dir, { turn, rise });
+    outline = ringOutline(stored);
   }
   const free = room || usualRoom(vw, vh);
   const [high, broad] = [free.bottom - free.top, free.right - free.left];

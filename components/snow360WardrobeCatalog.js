@@ -465,7 +465,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
     ],
   },
   {
-    id: "hats", slot: "hat", label: "Hats", short: "Hats",
+    id: "hats", slot: "hat", label: "Hats & Hair", short: "Hats & Hair",
     icon: `${P}rainbow-hood.webp`,
     items: [
       none("No hat"),
@@ -635,7 +635,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
     ],
   },
   {
-    id: "scarves", slot: "scarf", label: "Scarves", short: "Scarves",
+    id: "scarves", slot: "scarf", label: "Scarves & Capes", short: "Scarves",
     icon: `${P}cosmic-scarf.webp`,
     items: [
       none("No scarf"),
