@@ -4,11 +4,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, isWardrobeItemAvailable, wardrobeCategorySlots, wardrobeItemSlot,
 } from "./snow360WardrobeCatalog";
+import { wardrobeGroups, wardrobeShelf, wardrobeWornSlots } from "./snow360WardrobeGroups";
 import { EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
 import { wearing } from "./snow360WearOrder";
 import { cleanGoggles, isGoggles } from "./snow360Goggles";
 import { HUE_BAR, canColour, hueTone, ownHue } from "./snow360Colours";
 import { FRIEND_LOOKS, sameLook } from "./snow360FriendLooks";
+import { STUDIO_RING, TENT_RISE, shortWay } from "./snow360StudioRing.js";
+import { CATEGORY_ICONS } from "./snow360CategoryIcons.js";
 import { COLOURS_ICON, FriendColourBars, FriendLookTiles } from "./Snow360FurPicker";
 
 const MOTIONS = [
@@ -24,26 +27,13 @@ const MOTIONS = [
 const pretty = name => name.replace(/^Snowboard/, "Snowboard · ").replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
 // On the ring beside the clothes: the colours of the friend itself.
 const COLOURS = { id: "colours", label: "Colours", short: "Colours", icon: COLOURS_ICON, items: [] };
-const RING = [...WARDROBE_CATEGORIES, COLOURS];
-/** How long the way around an oval is up to each of 180 steps. It starts at the front, in the middle of a long side. */
-function wayAround(along, across) {
-  const way = [0], step = Math.PI / 90;
-  for (let i = 0; i < 180; i++) way.push(way[i] + Math.hypot(along * Math.cos((i + .5) * step), across * Math.sin((i + .5) * step)));
-  return way;
-}
-/** The angle after this part (0 to 1) of the way around: equal steps, so nothing hides behind its neighbour at the narrow ends. */
-function evenStep(part, way) {
-  const goal = (part - Math.floor(part)) * way[180];
-  let i = 0;
-  while (i < 179 && way[i + 1] < goal) i++;
-  return (i + (goal - way[i]) / (way[i + 1] - way[i] || 1)) * Math.PI / 90;
-}
+const RING = [...WARDROBE_CATEGORIES.map(one => ({ ...one, icon: CATEGORY_ICONS[one.id] })), COLOURS];
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
 /**
  * SNOW360 Style Studio V5: same Alien Cat, Welcome camera and rear-view mirror.
- * The category orbit and item gallery are DOM controls over the original Canvas.
- * No extra character, Canvas or mirror is created by this component.
+ * The categories stand on a ring around the friend (Snow360StudioCircles.jsx draws it in the 3D scene); here are only
+ * the clear buttons over its circles. The item gallery is DOM over the original Canvas.
  */
 // A phone held sideways (or a very low window): everything stands at the sides, the friend fills the height in between.
 const LOW_SCREEN = "(max-height:650px) and (orientation:landscape)";
@@ -56,103 +46,95 @@ const TRAY_SCREEN = "(max-width:1000px)";
  */
 const Glass = ({ shapes, style }) => !shapes.length ? null : <i className="s360-v5-glass" aria-hidden="true" style={{...style,
   clipPath: `path("${shapes.map(([x, y, w, h, r]) => `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`).join("")}")`}}/>;
-const RING_EDGE = 40; // the circles reach a little over the edge of their box
 
 export default function Snow360StyleStudioPanel({
   outfit, setOutfit, clip, setClip, playing, setPlaying, speed, setSpeed,
   cameraView, setCameraView, mirror, setMirror, rotate, zoom, onRoom, onClose, onSave, tent = false, // tent: opened in the snow meadow's changing tent
 }) {
-  const [orbitAngle, setOrbitAngle] = useState(0);
-  const [orbitSize, setOrbitSize] = useState({ width: 620, height: 198, orb: 73 });
   const [tiles, setTiles] = useState([]); // where the pictures of the open lookbook are, for their glass
+  const [rounds, setRounds] = useState([]); // and the round pictures of its groups
+  const [shelfHeight, setShelfHeight] = useState(null); // as high as with everything in it, so nothing jumps from group to group
+  const [openGroups, setOpenGroups] = useState({}); // the group last open in each category; without one, everything is shown
   const [categoryId, setCategoryId] = useState(null);
   const [touched, setTouched] = useState(null); // the item last tapped in the open category
   const [toolsOpen, setToolsOpen] = useState(false);
   const [furPart, setFurPart] = useState("fur"); // what the colour bars of the friend change
-  const orbitRef = useRef(null);
   const namesRef = useRef(null);
   const popupRef = useRef(null);
   const orbitPointer = useRef(null);
   const blockOrbitClick = useRef(false);
   const gridRef = useRef(null);
+  const groupsRef = useRef(null);
   const gesturePoints = useRef(new Map());
   const pinchDistance = useRef(0);
   const gestureLength = useRef(0);
 
   const category = RING.find(c => c.id === categoryId) || null;
+  const groups = wardrobeGroups(category);
+  const group = groups.find(one => one.id === openGroups[categoryId]) || null, groupId = group?.id ?? null;
+  const shelf = useMemo(() => category ? wardrobeShelf(category, groupId) : [], [category, groupId]);
   const character = outfit?.character || WARDROBE_CHARACTERS[0].id;
   const characterInfo = WARDROBE_CHARACTERS.find(c => c.id === character) || WARDROBE_CHARACTERS[0];
   // Layered categories (Legwear) hold several slots: each item is worn in its own slot,
-  // "none" is selected when all of them are empty.
+  // "none" is selected when all of them are empty (in an open group: when nothing of it is worn).
   const isSelected = item => !!category && !!item && (item.id === "none"
-    ? wardrobeCategorySlots(category).every(slot => !outfit?.[slot])
+    ? !wardrobeWornSlots(category, groupId, outfit).length
     : outfit?.[wardrobeItemSlot(category, item)] === item.id);
   // The colour bar is for the item last tapped, or for what the friend already wears.
-  const current = category?.items.find(item => item.id === touched) || category?.items.find(item => item.id !== "none" && isSelected(item)) || null;
+  const current = shelf.find(item => item.id === touched) || shelf.find(item => item.id !== "none" && isSelected(item)) || null;
   const currentAvailable = isWardrobeItemAvailable(current, character);
   const currentHue = outfit?.colours?.[current?.id] ?? null; // null is "Standard"
   const showColours = !!current?.ready && currentAvailable && canColour(current.id);
   const showGoggles = !!current?.ready && currentAvailable && isGoggles(current.id);
-  const upright = orbitSize.height > orbitSize.width; // the ring stands up beside the friend
-  const ringMiddle = upright ? .5 : .53;
-  const along = upright ? orbitSize.height * .416 : orbitSize.width * (orbitSize.width < 500 ? .40 : .445), across = upright ? orbitSize.width * .328 : orbitSize.height * .31;
-  const ringWay = useMemo(() => wayAround(along, across), [along, across]);
-  const orbs = RING.map((item, index) => {
-    const theta = evenStep((index - orbitAngle) / RING.length, ringWay);
-    const depth = Math.cos(theta);
-    // The front of the ring is the side towards the friend: above, or left when it stands up.
-    const x = upright ? -depth * across : Math.sin(theta) * along;
-    const y = upright ? Math.sin(theta) * along : -depth * across;
-    return {item, index, x, y, depth, scale: .75 + .25 * (depth + 1) / 2, z: Math.round(30 + depth * 10)};
-  });
+  // The ring in the 3D scene: it is there while no lookbook is open.
+  useEffect(() => {
+    Object.assign(STUDIO_RING, {open: true, items: RING, angle: 0, now: 0, hot: -1, held: false, at: null});
+    return () => { STUDIO_RING.open = false; };
+  }, []);
+  useEffect(() => { STUDIO_RING.shown = !category; }, [category]);
 
   // The camera needs to know what the panel leaves free: beside or above the open lookbook, or between the columns of a low screen.
   useLayoutEffect(() => {
     if (!onRoom) return undefined;
     const measure = () => {
-      const [w, h, popup, ring] = [window.innerWidth, window.innerHeight, popupRef.current, orbitRef.current];
+      const [w, h, popup] = [window.innerWidth, window.innerHeight, popupRef.current];
       const names = namesRef.current.getBoundingClientRect();
       const near = popup && categoryId === "shoes" ? "feet" : null; // shoes, and what floats in their soles, are looked at from close by
-      if (window.matchMedia(LOW_SCREEN).matches) onRoom({near, left: names.right + 4, right: (popup || ring).offsetLeft - 10, top: 6, bottom: h - 12});
-      else if (!popup) onRoom(null);
+      const low = window.matchMedia(LOW_SCREEN).matches;
+      const rise = tent ? TENT_RISE : undefined;
+      if (!popup) onRoom(low ? {near: "ring", rise, left: names.right + 6, right: w - 6, top: 6, bottom: h - 4} : {near: "ring", rise, left: 4, right: w - 4, top: names.bottom + 6, bottom: h - 10});
+      else if (low) onRoom({near, left: names.right + 4, right: popup.offsetLeft - 10, top: 6, bottom: h - 12});
       else if (window.matchMedia(TRAY_SCREEN).matches) onRoom({near, left: w * .04, right: w * .96, top: names.bottom + 8, bottom: popup.offsetTop - 6});
       else onRoom({near, left: w * .04, right: popup.offsetLeft - 8, top: names.bottom + 12, bottom: h * .94});
     };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [onRoom, categoryId]);
-
-  useEffect(() => {
-    const node = orbitRef.current;
-    if (!node) return;
-    const orb = node.querySelector(".s360-v5-orb");
-    const measure = () => setOrbitSize({width: node.clientWidth || 620, height: node.clientHeight || 198, orb: orb.offsetWidth});
-    measure();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    observer.observe(orb);
-    return () => observer.disconnect();
-  }, []);
+  }, [onRoom, categoryId, shelfHeight, tent]);
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid) return undefined;
-    const measure = () => setTiles([...grid.querySelectorAll(".s360-v5-tile")].map(tile =>
-      [tile.offsetLeft, tile.offsetTop, tile.offsetWidth, tile.offsetHeight, parseFloat(getComputedStyle(tile).borderTopLeftRadius)]));
+    const count = category.items.length;
+    const measure = () => {
+      const all = [...grid.querySelectorAll(".s360-v5-tile")], look = getComputedStyle(grid);
+      setTiles(all.map(tile => [tile.offsetLeft, tile.offsetTop, tile.offsetWidth, tile.offsetHeight, parseFloat(getComputedStyle(tile).borderTopLeftRadius)]));
+      setRounds([...groupsRef.current?.querySelectorAll("i") ?? []].map(one => [one.offsetLeft, one.offsetTop, one.offsetWidth, one.offsetHeight, one.offsetWidth / 2]));
+      const rows = Math.ceil(count / look.gridTemplateColumns.split(" ").length), gap = parseFloat(look.rowGap);
+      setShelfHeight(count ? Math.ceil(rows * (all[0].offsetHeight + gap) - gap + parseFloat(look.paddingTop) + parseFloat(look.paddingBottom)) : null);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(measure);
     observer.observe(grid);
     return () => observer.disconnect();
-  }, [categoryId]);
+  }, [category, groupId]);
 
   // Open the lookbook where the worn item is.
   useLayoutEffect(() => {
     const grid = gridRef.current, worn = grid?.querySelector("[aria-pressed=true]");
     if (worn) grid.scrollTop = worn.offsetTop - (grid.clientHeight - worn.clientHeight) / 2;
-  }, [categoryId]);
+  }, [categoryId, groupId]);
 
   useEffect(() => {
     if (!categoryId) return undefined;
@@ -165,36 +147,32 @@ export default function Snow360StyleStudioPanel({
 
   const openCategory = useCallback((item, index) => {
     if (blockOrbitClick.current) { blockOrbitClick.current = false; return; }
-    setOrbitAngle(index);
+    STUDIO_RING.angle = shortWay(STUDIO_RING.angle, index, RING.length);
     setCategoryId(item.id);
     setTouched(null);
     setToolsOpen(false);
   }, []);
 
+  const turnRing = by => { STUDIO_RING.angle = Math.round(STUDIO_RING.angle + by); };
   const onOrbitDown = event => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    // On a ring that stands up, the side under the finger follows it.
-    const box = orbitRef.current.getBoundingClientRect();
-    const turn = upright && event.clientX < box.left + box.width / 2 ? -1 : 1;
-    orbitPointer.current = {id: event.pointerId, at: upright ? event.clientY : event.clientX, turn, distance: 0};
+    // The side of the ring under the finger follows it: behind the friend it goes the other way round.
+    orbitPointer.current = {id: event.pointerId, at: event.clientX, turn: Number(event.target.style?.zIndex || 40) < 30 ? 1 : -1, distance: 0};
     blockOrbitClick.current = false;
   };
   const onOrbitMove = event => {
     const drag = orbitPointer.current;
     if (!drag || drag.id !== event.pointerId) return;
-    const at = upright ? event.clientY : event.clientX;
-    const moved = at - drag.at;
-    drag.at = at;
+    const moved = event.clientX - drag.at;
+    drag.at = event.clientX;
     drag.distance += Math.abs(moved);
-    if (drag.distance > 8) blockOrbitClick.current = true;
-    if (drag.distance > 5) setOrbitAngle(value => value + drag.turn * moved / Math.max(upright ? 56 : 72, (upright ? orbitSize.height : orbitSize.width) * .17));
+    if (drag.distance > 8 && !blockOrbitClick.current) { blockOrbitClick.current = true; STUDIO_RING.held = true; event.currentTarget.setPointerCapture?.(event.pointerId); }
+    if (drag.distance > 5) STUDIO_RING.angle += drag.turn * moved / STUDIO_RING.step;
   };
   const onOrbitEnd = event => {
     if (orbitPointer.current?.id !== event.pointerId) return;
-    if (orbitPointer.current.distance > 8) {
-      blockOrbitClick.current = true;
-      setOrbitAngle(value => Math.round(value));
-    }
+    if (orbitPointer.current.distance > 8) turnRing(0);
+    STUDIO_RING.held = false;
     orbitPointer.current = null;
   };
 
@@ -231,16 +209,19 @@ export default function Snow360StyleStudioPanel({
     setTouched(item.id);
     if (!item.ready || !isWardrobeItemAvailable(item, character)) return;
     if (item.id === "none") {
-      setOutfit?.(values => wearing(values, Object.fromEntries(wardrobeCategorySlots(category).map(slot => [slot, null]))));
+      setOutfit?.(values => wearing(values, Object.fromEntries(wardrobeWornSlots(category, groupId, values).map(slot => [slot, null]))));
       return;
     }
     const slot = wardrobeItemSlot(category, item);
     setOutfit?.(values => wearing(values, {[slot]: values[slot] === item.id ? null : item.id}));
   };
-  // The arrow keys go from picture to picture.
+  // Where several things are worn together, an open group has its own "nothing": "No glasses" leaves the necklace on.
+  const nameOf = item => item.id === "none" && group && wardrobeCategorySlots(category).length > 1 ? `No ${group.short.toLowerCase()}` : item.label;
+  const openGroup = id => { setOpenGroups(values => ({...values, [categoryId]: id})); setTouched(null); };
+  // The arrow keys go from picture to picture, and along the groups.
   const onGridKey = event => {
-    const buttons = [...gridRef.current.querySelectorAll("button")], at = buttons.indexOf(event.target);
-    const columns = getComputedStyle(gridRef.current).gridTemplateColumns.split(" ").length;
+    const buttons = [...event.currentTarget.querySelectorAll("button")], at = buttons.indexOf(event.target);
+    const columns = event.currentTarget === groupsRef.current ? buttons.length : getComputedStyle(gridRef.current).gridTemplateColumns.split(" ").length;
     const step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns}[event.key];
     if (!step || at < 0) return;
     event.preventDefault();
@@ -301,30 +282,40 @@ export default function Snow360StyleStudioPanel({
       .s360-v5-chip{background:#f5edf9;border:1px solid #e8d6f2;color:#715f87;border-radius:999px;padding:8px 11px;min-height:37px;font-size:12px;font-weight:800;cursor:pointer}
       .s360-v5-chip.chosen{background:#f5cee9;border-color:#f8a5dd;color:#88537a}
       .s360-v5-tools input[type=range]{accent-color:#e88fc6;flex:1;min-width:70px}
-      /* Center the orbit on the actual viewport, not an offset percentage. */
-      .s360-v5-orbit{position:absolute;z-index:3;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;left:50%;bottom:max(7px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(780px,calc(100vw - 36px));min-width:0;height:clamp(180px,24vh,252px);cursor:grab;outline:none;transition:transform .27s ease}
-      .s360-v5-orbit:focus{outline:none}
-      .s360-v5-orbit:focus-visible{outline:2px solid #d7a7f7;outline-offset:2px;border-radius:999px}
-      .s360-v5-root.is-gallery-open .s360-v5-orbit{pointer-events:none;transform:translate(-50%,12px)}
-      .s360-v5-orbit>*{transition:opacity .27s ease}
-      .s360-v5-root.is-gallery-open .s360-v5-orbit>*{opacity:0!important}
-      .s360-v5-orbit .s360-v5-glass{inset:${-RING_EDGE}px}
-      .s360-v5-orbit:active{cursor:grabbing}
-      .s360-v5-ring{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;filter:drop-shadow(0 6px 12px #d68cc449)}
-      .s360-v5-orb{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:clamp(73px,min(8vw,12vh),100px);height:clamp(73px,min(8vw,12vh),100px);padding:6px;border:3px solid var(--glass-edge);border-radius:50%;background:var(--glass);box-shadow:var(--glass-shine),0 7px 18px #8164a02e;color:#513b69;cursor:pointer;transition:box-shadow .22s ease,filter .22s ease,opacity .27s ease;backface-visibility:hidden;will-change:transform}
-      .s360-v5-orb.is-front{border-color:#fff;box-shadow:var(--glass-shine),0 8px 22px #e685c74d,0 0 0 2px #f7c5e6}
-      .s360-v5-orb img{width:70%;height:59%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 3px 3px #ac93a333)}
-      .s360-v5-orb strong{font-size:clamp(10px,1.2vw,13px);line-height:1.1;pointer-events:none;text-shadow:var(--glow)}
-      .s360-v5-orb:active{filter:brightness(1.05)}
+      /* The ring itself lies on the snow in the 3D scene, which also moves these clear buttons along with its circles. */
+      .s360-v5-orbit{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none;outline:none;user-select:none;-webkit-user-select:none}
+      .s360-v5-floor{position:absolute;pointer-events:auto;touch-action:none;cursor:grab}
+      .s360-v5-floor:active{cursor:grabbing}
+      .s360-v5-orbit:focus-visible .s360-v5-floor{outline:2px solid #d7a7f7;outline-offset:-2px;border-radius:999px}
+      .s360-v5-root .s360-v5-orb{position:absolute;left:0;top:0;width:var(--orb,0);height:var(--orb,0);padding:0;border:0;border-radius:50%;background:none;transform-origin:0 0;pointer-events:auto;touch-action:none;cursor:pointer}
+      .s360-v5-orb>*{position:absolute;opacity:var(--seen,0);pointer-events:none}
+      .s360-v5-orb img{left:10%;top:16.6%;width:80%;height:66.8%;object-fit:contain}
+      /* The name only for a mouse that rests on the circle, and for the keyboard. */
+      .s360-v5-orb b{left:50%;bottom:-6%;transform:translateX(-50%);padding:.35em .8em;border-radius:99px;background:#fffffff2;box-shadow:0 3px 10px #9a7cc038;color:#513b69;font-size:calc(var(--orb,0px)*.15);font-weight:700;line-height:1;white-space:nowrap;visibility:hidden}
+      .s360-v5-orb:focus-visible b{visibility:visible}
+      @media (hover:hover){.s360-v5-orb:hover b{visibility:visible}}
+      .s360-v5-root.is-gallery-open .s360-v5-orbit{visibility:hidden;transition:visibility 0s .3s}
+      .s360-v5-root.is-gallery-open .s360-v5-orbit>*{pointer-events:none!important}
       /* A floating lookbook, no dark backdrop or opaque popup window. */
       .s360-v5-screen{pointer-events:none;position:absolute;inset:0;z-index:11;display:flex;align-items:center;justify-content:flex-end;padding:134px clamp(12px,2.7vw,40px) 28px;background:transparent}
-      .s360-v5-popup{pointer-events:auto;position:relative;display:flex;flex-direction:column;width:min(560px,38vw);max-height:min(100%,780px);animation:s360V5Pop .3s cubic-bezier(.2,1,.3,1);color:var(--v5-ink);--tile:76px}
+      .s360-v5-popup{pointer-events:auto;position:relative;display:flex;flex-direction:column;width:min(560px,38vw);max-height:min(100%,780px);animation:s360V5Pop .3s cubic-bezier(.2,1,.3,1);color:var(--v5-ink);--tile:76px;--round:50px}
       .s360-v5-popuphead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 12px;text-shadow:0 2px 6px white,0 0 16px white}
       .s360-v5-popuphead small{display:block;color:#8b60a3;font-weight:900;letter-spacing:.11em;font-size:10px}
       .s360-v5-popuphead h2{font-size:clamp(24px,4vw,36px);margin:2px 0 0;line-height:1.1}
       .s360-v5-x{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border-radius:50%;border:1.5px solid var(--glass-edge);background:var(--glass);box-shadow:var(--glass-shine),0 5px 14px #7b5a9224;font-size:22px;color:#8d5a9b;cursor:pointer}
+      /* The kinds inside a category: small round pictures, like the big ring. A pink dot shows where something is worn. */
+      .s360-v5-groups{position:relative;flex:0 0 auto;display:flex;justify-content:safe center;gap:2px;overflow-x:auto;overscroll-behavior:contain;touch-action:pan-x;padding:8px 8px 2px;scrollbar-width:none}
+      .s360-v5-group{flex:1 1 0;min-width:46px;max-width:78px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:0;border:0;background:none;color:#513b69;text-shadow:var(--glow);font-size:11.5px;line-height:1.15;cursor:pointer}
+      .s360-v5-group i{position:relative;display:grid;place-items:center;width:var(--round);height:var(--round);border-radius:50%;border:2px solid var(--glass-edge);background:var(--glass);box-shadow:var(--glass-shine),0 3px 9px #7b5a921f;transition:background .18s ease,border-color .18s ease}
+      .s360-v5-group b{position:relative}
+      .s360-v5-group img{width:90%;height:90%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 2px 2px #ab91b538)}
+      .s360-v5-group .is-all{grid-template-columns:1fr 1fr;padding:9%;gap:0}
+      .s360-v5-group .is-all img{width:100%;height:100%;min-width:0;min-height:0}
+      .s360-v5-group u{position:absolute;top:-2px;right:-2px;width:13px;height:13px;border-radius:50%;border:2.5px solid #fff;background:#f07fc2;box-shadow:0 1px 4px #6d4a7c40}
+      .s360-v5-group[aria-pressed=true] i{border-color:#f291cb;background:linear-gradient(140deg,#ffb8e080,#ffb0dc40);box-shadow:var(--glass-shine),0 4px 13px #e38fc559}
+      .s360-v5-group[aria-pressed=true] b{color:#96507f}
       /* Many items at once: a tap tries one on. */
-      .s360-v5-grid{position:relative;flex:0 1 auto;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile),1fr));gap:7px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:8px 10px 12px;scrollbar-width:thin;scrollbar-color:#dcb8e2 transparent}
+      .s360-v5-grid{position:relative;flex:0 1 auto;min-height:0;display:grid;align-content:start;grid-template-columns:repeat(auto-fill,minmax(var(--tile),1fr));gap:7px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:8px 10px 12px;scrollbar-width:thin;scrollbar-color:#dcb8e2 transparent}
       .s360-v5-tile{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 4px 4px;border:2px solid var(--glass-edge);border-radius:18px;background:var(--glass);box-shadow:var(--glass-shine),0 3px 9px #7b5a9212;color:#513b69;text-shadow:var(--glow);font-size:11px;font-weight:700;line-height:1.12;cursor:pointer;transition:background .18s ease,border-color .18s ease}
       .s360-v5-tile img{width:100%;aspect-ratio:1.12;object-fit:contain;pointer-events:none;filter:drop-shadow(0 4px 4px #ab91b52f)}
       .s360-v5-tile span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:2.24em;text-align:center;overflow-wrap:anywhere}
@@ -365,7 +356,6 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-popup{width:min(740px,100%);max-height:46dvh;--tile:92px}
       }
       @media(max-width:900px){
-        .s360-v5-orbit{left:50%;width:min(760px,94vw);min-width:0;height:clamp(164px,23vh,234px)}
         .s360-v5-heading{max-width:53%}
         .s360-v5-title{font-size:clamp(21px,3vw,31px)}
       }
@@ -379,10 +369,9 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-char{padding:6px 9px;min-height:34px;font-size:11px;gap:4px}
         .s360-v5-head-actions{gap:5px}
         .s360-v5-pill{min-height:37px;padding:9px 11px;font-size:11px}
-        .s360-v5-orbit{height:clamp(157px,24vh,190px);width:96vw;bottom:max(8px,env(safe-area-inset-bottom))}
-        .s360-v5-orb{width:clamp(61px,17vw,77px);height:clamp(61px,17vw,77px);padding:4px;border-width:2px}
-        .s360-v5-orb strong{font-size:10px}
-        .s360-v5-popup{max-height:47dvh;--tile:62px}
+        .s360-v5-popup{max-height:51dvh;--tile:62px;--round:44px}
+        .s360-v5-groups{gap:0;padding:6px 0 1px}
+        .s360-v5-group{font-size:10.5px;gap:2px}
         .s360-v5-popuphead h2{font-size:24px}
         .s360-v5-grid{gap:5px;padding:6px 3px 10px}
         /* Pictures only, so many fit; the name of the tapped one stands below. */
@@ -400,7 +389,9 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-head-actions{flex-wrap:nowrap;gap:3px}
         .s360-v5-pill{padding:9px 8px;font-size:10.5px}
         .s360-v5-characters{margin-top:14px}
-        .s360-v5-popup{--tile:54px}
+        .s360-v5-popup{--tile:54px;--round:38px}
+        .s360-v5-groups{margin:0 -4px}
+        .s360-v5-group{min-width:40px;font-size:9px}
       }
       /* A phone held sideways: the friends left, the ring or the clothes right, and the whole height for the friend. */
       @media ${LOW_SCREEN}{
@@ -411,16 +402,16 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-pill.back{position:absolute;left:0;top:0}
         .s360-v5-head-actions{flex-wrap:nowrap;gap:5px}
         .s360-v5-characters{position:absolute;left:0;top:46px;flex-direction:column;gap:1px;width:62px;margin:0;padding:3px;border-radius:24px}
-        .s360-v5-char{flex-direction:column;justify-content:center;gap:1px;padding:0;min-height:0;height:clamp(30px,calc((100dvh - 74px) / 6),52px);font-size:10px;line-height:1.1;border-radius:21px}
+        .s360-v5-char{flex-direction:column;justify-content:center;gap:1px;padding:0;min-height:0;height:clamp(30px,calc((100dvh - 74px) / ${WARDROBE_CHARACTERS.length}),52px);font-size:10px;line-height:1.1;border-radius:21px}
         .s360-v5-char .long{display:none}
         .s360-v5-char .tiny{display:inline}
         .s360-v5-tools{top:54px;right:max(8px,env(safe-area-inset-right));max-height:calc(100dvh - 62px)}
-        .s360-v5-orbit{left:auto;right:max(4px,env(safe-area-inset-right));top:52px;bottom:4px;width:clamp(150px,22vw,186px);height:auto;transform:none}
-        .s360-v5-root.is-gallery-open .s360-v5-orbit{transform:translateX(12px)}
-        .s360-v5-orb{width:clamp(44px,14.5dvh,64px);height:clamp(44px,14.5dvh,64px);padding:3px;border-width:2px;gap:0}
-        .s360-v5-orb strong{font-size:10px}
         .s360-v5-screen{align-items:flex-end;justify-content:flex-end;padding:54px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) 12px}
-        .s360-v5-popup{width:clamp(236px,38vw,430px);max-height:100%;--tile:clamp(50px,calc(10dvh + 10px),78px)}
+        .s360-v5-popup{width:clamp(236px,38vw,430px);max-height:100%;--tile:clamp(50px,calc(10dvh + 10px),78px);--round:32px}
+        /* The name of the open group stands above. */
+        .s360-v5-groups{gap:0;padding:5px 2px 0}
+        .s360-v5-group{min-width:32px}
+        .s360-v5-group b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
         .s360-v5-popuphead{padding:0 2px 0 8px}
         .s360-v5-popuphead small{display:none}
         .s360-v5-popuphead h2{font-size:21px;margin:0}
@@ -486,53 +477,47 @@ export default function Snow360StyleStudioPanel({
       </div>
     </aside>}
 
-    <div className="s360-v5-orbit" ref={orbitRef} role="group" aria-label="Clothing category orbit. Swipe or use arrow keys."
+    <div className="s360-v5-orbit" role="group" aria-label="Clothing categories around your friend. Swipe or use the arrow keys."
       onPointerDown={onOrbitDown} onPointerMove={onOrbitMove} onPointerUp={onOrbitEnd} onPointerCancel={onOrbitEnd}
-      onWheel={event => { event.preventDefault(); setOrbitAngle(value => Math.round(value + Math.sign(event.deltaY))); }}
-      onKeyDown={event => { if (event.target !== event.currentTarget) return;
-        if (event.key === "ArrowRight") {event.preventDefault();setOrbitAngle(value => value + 1);}
-        if (event.key === "ArrowLeft") {event.preventDefault();setOrbitAngle(value => value - 1);}
+      onWheel={event => turnRing(Math.sign(event.deltaY))}
+      onKeyDown={event => {
+        const by = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+        if (by) { event.preventDefault(); event.nativeEvent.stopPropagation(); turnRing(by); }
       }} tabIndex={0}>
-      <svg className="s360-v5-ring" viewBox={upright ? "0 0 250 500" : "0 0 800 250"} preserveAspectRatio="none" aria-hidden="true">
-        <defs><linearGradient id="s360V5Ring" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#b8e8ff" stopOpacity=".90"/>
-          <stop offset=".48" stopColor="#ffd7ec" stopOpacity=".96"/>
-          <stop offset="1" stopColor="#d7bcff" stopOpacity=".89"/>
-        </linearGradient></defs>
-        {[["#ffffffae", 19], ["url(#s360V5Ring)", 13]].map(([stroke, strokeWidth]) => upright
-          ? <ellipse key={stroke} cx="125" cy="250" rx="82" ry="208" fill="none" stroke={stroke} strokeWidth={strokeWidth} />
-          : <ellipse key={stroke} cx="400" cy="132" rx="365" ry="78" fill="none" stroke={stroke} strokeWidth={strokeWidth} />)}
-      </svg>
-      {[false, true].map(front => <Glass key={front} style={{zIndex: front ? 30 : 19}} shapes={orbs.filter(orb => (orb.z >= 30) === front).map(({x, y, scale}) => {
-        const size = orbitSize.orb * scale;
-        return [RING_EDGE + orbitSize.width / 2 + x - size / 2, RING_EDGE + orbitSize.height * ringMiddle + y - size / 2, size, size, size / 2];
-      })}/>)}
-      {orbs.map(({item, index, x, y, scale, depth, z}) => <button key={item.id} type="button" className={`s360-v5-orb ${depth > .82 ? "is-front" : ""}`}
-        aria-label={`Browse ${item.label}`} title={item.label}
-        style={{left:`calc(50% ${x >= 0 ? "+" : "-"} ${Math.abs(x)}px)`,
-          top:`calc(${ringMiddle * 100}% ${y >= 0 ? "+" : "-"} ${Math.abs(y)}px)`,
-          transform:`translate(-50%,-50%) scale(${scale})`,
-          opacity:.68 + .32*(depth+1)/2,zIndex:z}}
-        onClick={() => openCategory(item,index)}>
-        <img src={item.icon} alt="" draggable={false}/><strong>{item.short}</strong>
-      </button>)}
+      <div className="s360-v5-floor" ref={node => { STUDIO_RING.floor = node; }}/>
+      {RING.map((item, index) => <button key={item.id} type="button" className="s360-v5-orb" ref={node => { STUDIO_RING.buttons[index] = node; }}
+        aria-label={`Browse ${item.label}`} onClick={() => openCategory(item, index)}
+        onFocus={event => { if (event.target.matches(":focus-visible")) STUDIO_RING.angle = shortWay(STUDIO_RING.angle, index, RING.length); }}
+        onPointerEnter={event => { if (event.pointerType === "mouse") STUDIO_RING.hot = index; }} onPointerLeave={() => { STUDIO_RING.hot = -1; }}><img src={item.icon} alt="" draggable={false}/><b aria-hidden="true">{item.label}</b></button>)}
     </div>
 
     {category && <div className="s360-v5-screen">
       <section ref={popupRef} className="s360-v5-popup" role="dialog" aria-label={`${category.label} collection`}>
         <header className="s360-v5-popuphead">
-          <div><small>✧ SNOW360 LOOKBOOK</small><h2>{category.label}</h2></div>
+          <div><small>✧ {group ? category.label.toUpperCase() : "SNOW360 LOOKBOOK"}</small><h2>{(group ?? category).label}</h2></div>
           <button type="button" className="s360-v5-x" onClick={() => setCategoryId(null)} aria-label="Close collection">×</button>
         </header>
-        <div className="s360-v5-grid" key={category.id} ref={gridRef} role="group" aria-label={`${category.label}: tap to try on`} onKeyDown={onGridKey}>
+        {groups.length > 0 && <div className="s360-v5-groups" ref={groupsRef} role="group" aria-label={`Kinds of ${category.label}`} onKeyDown={onGridKey}>
+          <Glass shapes={rounds} style={{inset: 0}}/>
+          {[null, ...groups].map(one => <button key={one?.id ?? "all"} type="button" className="s360-v5-group" aria-pressed={group === one}
+            aria-label={one ? `Show ${one.label}` : "Show everything"} title={one?.label ?? "Everything"} onClick={() => openGroup(one?.id ?? null)}>
+            <i className={one ? "" : "is-all"}>
+              {(one ? [one] : groups.slice(0, 4)).map(({id, image}) => <img key={id} src={image} alt="" decoding="async" draggable={false}/>)}
+              {[...one?.items ?? [], ...one?.guests ?? []].some(isSelected) && <u/>}
+            </i>
+            <b>{one?.short ?? "All"}</b>
+          </button>)}
+        </div>}
+        <div className="s360-v5-grid" key={`${category.id} ${groupId}`} ref={gridRef} role="group" aria-label={`${(group ?? category).label}: tap to try on`} onKeyDown={onGridKey}
+          style={shelfHeight && category !== COLOURS ? {flexBasis: shelfHeight} : undefined}>
           <Glass shapes={tiles} style={{left: 0, top: 0, width: "100%", height: Math.max(...tiles.map(([, y,, h]) => y + h))}}/>
           {category === COLOURS && <FriendLookTiles friendId={character} look={look} onLook={chooseLook}/>}
-          {category.items.map(item => {
+          {shelf.map(item => {
             const wearable = item.ready && isWardrobeItemAvailable(item, character), worn = isSelected(item);
-            return <button key={item.id} type="button" aria-pressed={worn} title={item.label}
+            return <button key={item.id} type="button" aria-pressed={worn} title={nameOf(item)}
               className={`s360-v5-tile ${worn ? "worn" : ""} ${wearable ? "" : "away"}`} onClick={() => tryOn(item)}>
               <img src={item.image} alt="" loading="lazy" decoding="async" draggable={false}/>
-              <span>{item.label}</span>
+              <span>{nameOf(item)}</span>
               {outfit?.colours?.[item.id] != null && <i className="s360-v5-dye" title="Your colour" style={{background:hueTone(outfit.colours[item.id])}}/>}
             </button>;
           })}

@@ -9,6 +9,7 @@ import { resolveSnow360Rider } from "./snow360RiderConfig";
 import useSnow360Character from "./useSnow360Character";
 import { STUDIO_MOMENTS, WELCOME_MOMENTS, createFriendMoments, likesMove } from "./snow360FriendMoments";
 import { frameFriend, glide, slideView, standing } from "./snow360StudioFrame";
+import { STUDIO_RING } from "./snow360StudioRing.js";
 import { WARDROBE_SLOTS } from "./snow360WardrobeCatalog";
 import Snow360SkinnedWardrobe, { preloadSnow360Outfit } from "./Snow360SkinnedWardrobe";
 import { readSnow360BrowserOutfit } from "./snow360Wardrobe";
@@ -324,6 +325,7 @@ export default function Snow64StartCeremony({ riderId="alien-cat", mobile, phase
       // Rider group sits at the ground; local Y bounds are scaled by profile.scale.
       studioAim.set(0, y + .12 + (-.12 - .013 * s) + characterBounds.min.y * s + middle, z);
       studioCam.copy(standing(dir, studioShot.current)).multiplyScalar(distance * Math.max(.7, Math.min(1.7, styleStudio?.zoom || 1))).add(studioAim);
+      STUDIO_RING.at = { x: studioAim.x, y: studioAim.y - middle, z: studioAim.z, tall: (characterBounds.max.y - characterBounds.min.y) * s, ready: studioBlend.current };
       goal.lerp(studioCam, studioBlend.current);
       aim.lerp(studioAim, studioBlend.current);
     }

@@ -17,6 +17,7 @@ import Snow64IntroCourse, { introGroundY } from "./Snow64IntroCourse";
 import Snow64HDRSky from "./Snow64HDRSky";
 import Snow360StyleStudioPanel from "./Snow360StyleStudioPanel";
 import Snow360WelcomeStudioMirror from "./Snow360WelcomeStudioMirror";
+import Snow360StudioCircles from "./Snow360StudioCircles";
 import { readSnow360Outfit, writeSnow360Outfit, EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
 import { getSnow360Rider } from "./snow360RiderConfig";
 import Snow360Picture from "./Snow360Picture";
@@ -60,8 +61,9 @@ function WelcomeScene({rider,onError,mobile,stage,onComplete,studio,visible}) {
             phase={stage === "ready" ? "ready" : "intro"}
             onComplete={onComplete} groundY={introGroundY} styleStudio={studio} visible={visible}/>
         </Suspense>
+        {studio?.open&&<Snow360StudioCircles ground={introGroundY}/>}
         <Snow360WelcomeStudioMirror active={!!studio?.open}
-          enabled={studio?.mirror!==false} mobile={mobile}/>
+          enabled={studio?.mirror!==false&&studio?.view!=="back"} mobile={mobile}/>
       </Snow360RiderBoundary>
     </Suspense>
   </Snow64TextureProvider></Snow64ModelProvider>;
