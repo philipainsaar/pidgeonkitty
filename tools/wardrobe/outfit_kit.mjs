@@ -609,13 +609,14 @@ function rideAlong(f, { share }) {
   for (const { q, p } of list) { const n = p.length / 3, joints = new Uint8Array(4 * n), weights = new Uint8Array(4 * n); for (let i = 0; i < n; i++) { const { j, w } = whole[side_(p, i)]; for (let k = 0; k < j.length; k++) { joints[4 * i + k] = j[k]; weights[4 * i + k] = w[k]; } } q.attributes.JOINTS_0 = f.add(joints, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(weights, "VEC4", { target: 34962, normalized: true }); }
 }
 /** Gold that shines, room for clothes underneath, small normals, and everything packed. */
-export function finish(from, to, materials, { morphs = {}, swing, whole, rooted, lies, still, ride, asOne } = {}) {
+export function finish(from, to, materials, { morphs = {}, swing, whole, rooted, lies, still, ride, asOne, joined } = {}) {
   const f = openGlb(from), { g } = f, names = Object.keys(morphs);
   if (rooted) rootSpikes(f, rooted); if (ride) rideAlong(f, ride);
   for (const name of ["EXT_meshopt_compression", "KHR_mesh_quantization"]) for (const list of ["extensionsUsed", "extensionsRequired"]) if (!(g[list] ??= []).includes(name)) g[list].push(name);
   for (const m of g.materials) if (materials[m.name]?.metal) m.pbrMetallicRoughness.metallicFactor = materials[m.name].metal;
   for (const m of g.materials) if (materials[m.name]?.art?.cut) { m.alphaMode = "MASK"; m.alphaCutoff = materials[m.name].art.cut; } // lace: real holes
   for (const m of g.materials) if (materials[m.name]?.glitter) { if (!materials[m.name].glitter.whole) { m.alphaMode = "BLEND"; delete m.alphaCutoff; } m.extras = { ...m.extras, glitter: materials[m.name].glitter }; } // sheer lace with glitter (snow360Glitter.js)
+  for (const m of g.materials) if (materials[m.name]?.across) m.extras = { ...m.extras, band: materials[m.name].across }; // a round seam or strap on a sleeve: everything across it moves alike, and the cloth beside it goes along (holdBands in snow360ClothesFit.js)
   for (const m of g.materials) if (materials[m.name]?.foil) { if (materials[m.name].foil.clear) m.alphaMode = "BLEND"; m.extras = { ...m.extras, foil: materials[m.name].foil }; } // rainbow foil (snow360Foil.js)
   for (const m of g.materials) if (materials[m.name]?.glow) { m.emissiveFactor = [1, 1, 1].map(() => materials[m.name].glow); m.emissiveTexture = { ...m.pbrMetallicRoughness.baseColorTexture }; } // neon: it glows a little in its own colours
   for (const m of g.materials) if (materials[m.name]?.neon) m.extras = { ...m.extras, neon: materials[m.name].neon }; // neon light (snow360Neon.js)
@@ -637,7 +638,32 @@ export function finish(from, to, materials, { morphs = {}, swing, whole, rooted,
   if (lies) addLying(f, lies);
   if (still) addStill(f, still);
   if (asOne) moveAsOne(f, asOne);
+  if (joined) moveJoined(f, joined);
   f.pack(to);
+}
+/**
+ * A round seam that stays sewn while the arm moves: of(p) says { ring, at, much }: on which seam a point lies, how far round it (0 to 1)
+ * and how much it belongs to it (0 to 1). Everything at one place of a seam (both cloths, the piping, the stitches) then moves in the same way,
+ * and neighbouring places move nearly alike, so that the seam neither opens nor jumps where the arm meets the tummy.
+ */
+function moveJoined(f, { of, places = 64, soft = 6 }) {
+  const { g } = f, list = g.meshes.flatMap((m) => m.primitives).map((q) => ({ q, p: f.acc(q.attributes.POSITION), j: f.acc(q.attributes.JOINTS_0), w: f.acc(q.attributes.WEIGHTS_0) })), rings = new Map(), empty = () => Array.from({ length: places }, () => new Map());
+  const put = (to, from, k) => { for (const [j, w] of from) if (w * k > 0) to.set(j, (to.get(j) || 0) + w * k); }, whole = (m) => { const n = [...m.values()].reduce((a, b) => a + b, 0); return new Map([...m].map(([j, w]) => [j, w / n])); }, own = (a, i) => [0, 1, 2, 3].map((k) => [a.j[4 * i + k], a.w[4 * i + k]]);
+  for (const a of list) { a.of = Array.from({ length: a.p.length / 3 }, (_, i) => of(fromRest(V(a.p[3 * i], a.p[3 * i + 1], a.p[3 * i + 2])))); a.of.forEach((h, i) => { if (!(h?.much > 0)) return; const ring = rings.get(h.ring) || rings.set(h.ring, empty()).get(h.ring); put(ring[Math.floor(h.at * places) % places], own(a, i), h.much); }); }
+  for (const [name, ring] of rings) {
+    let now = ring.map((m, i) => { for (let k = 0; k < places / 2 && !m.size; k++) m = ring[(i + k) % places].size ? ring[(i + k) % places] : ring[(i - k + places) % places]; return whole(m); });
+    for (let k = 0; k < soft; k++) now = now.map((m, i) => { const out = new Map(); put(out, m, 0.5); put(out, now[(i + 1) % places], 0.25); put(out, now[(i + places - 1) % places], 0.25); return out; });
+    rings.set(name, now);
+  }
+  for (const { q, p, j, w, of: on } of list) {
+    if (!on.some((h) => h?.much > 0)) continue; const n = p.length / 3, J = new Uint8Array(4 * n), W = new Uint8Array(4 * n);
+    for (let i = 0; i < n; i++) {
+      const mix = new Map(), h = on[i], much = h?.much || 0; put(mix, own({ j, w }, i), 1 - much);
+      if (much > 0) { const ring = rings.get(h.ring), x = (((h.at * places - 0.5) % places) + places) % places, a = Math.floor(x); put(mix, ring[a % places], much * (1 - x + a)); put(mix, ring[(a + 1) % places], much * (x - a)); }
+      const l = [...mix].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = l.reduce((a, x) => a + x[1], 0); let left = 255; l.forEach(([b, x], k) => { const v = Math.min(left, Math.round((255 * x) / sum)); J[4 * i + k] = b; W[4 * i + k] = v; left -= v; }); W[4 * i] += left;
+    }
+    q.attributes.JOINTS_0 = f.add(J, "VEC4", { target: 34962 }); q.attributes.WEIGHTS_0 = f.add(W, "VEC4", { target: 34962, normalized: true });
+  }
 }
 /** Loose things that keep their shape (a bow of laces): asOne(p, material) says to which thing a point belongs (any name, or nothing); all points of a thing then move in the same way, as they do on average. */
 function moveAsOne(f, asOne) {
