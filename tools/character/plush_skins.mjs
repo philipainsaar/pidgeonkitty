@@ -1,4 +1,4 @@
-// Paints the fur of the six friends: node tools/character/plush_skins.mjs
+// Paints the fur of the seven friends: node tools/character/plush_skins.mjs
 //
 // The patterns follow the user's six drawings (soft plush animals with puffy stars). Every dot of the fur picture is painted
 // for its place on the body in 3D, not for its place in the picture. So a stripe, a ring or a star never breaks where two
@@ -30,6 +30,7 @@ import { hairRoot } from "../../components/snow360PlushFurs.js";
 import { fibreRoot } from "./velvet_fibres.mjs";
 import { partsOf } from "./body_parts.mjs";
 import { drawingOf, eyesOf } from "./drawing.mjs";
+import { BELLY, WOOL_STARS, clearStars, earPlace, heightAt, starEdge } from "./lamb_wool.mjs";
 
 const SIZE = 2048; // pixels
 const EDGE = 0.0016; // metres over which one colour turns into the next
@@ -264,7 +265,7 @@ function smile({ top, fork, low, end, x: [middle, wide], half }) {
   };
 }
 
-// ---- the six friends -----------------------------------------------------------------------------------------------
+// ---- the seven friends ---------------------------------------------------------------------------------------------
 
 /** Stars of the friends whose ears and tails are parts of their own: [x, y, size, turn] from the front and from the back. */
 const STARS = {
@@ -323,12 +324,26 @@ const FRIENDS = {
   },
 };
 
+const LAMB_LOOKS = {
+  milk: { fur: ["#fff0dc", "#fff5e6"], wool: "#fff6ec", fold: "#fbeee0", short: "#fff3e6", white: "#fff5e8", hand: "#fff5e8", pink: "#fbb9c6", blush: "#f99ab0", nose: "#ee7f9c", mouth: "#7c3a38", star: "#ffd978" },
+  vanilla: { fur: ["#fde6cc", "#feedd8"], wool: "#fff6ec", fold: "#fbecdc", short: "#fff1e2", white: "#fff6ea", hand: "#fff6ea", pink: "#fbb9c6", blush: "#f9979f", nose: "#ee7f9c", mouth: "#7c3a38", star: "#ffd772" },
+  strawberry: { fur: ["#fff0e2", "#fff4e9"], wool: "#fcc6d2", fold: "#f59db4", short: "#fbc0cd", white: "#fff6ee", hand: "#fff6ee", pink: "#fbb9c6", blush: "#f99ab0", nose: "#ee7f9c", mouth: "#7c3a38", star: "#ffe08f" },
+  lavender: { fur: ["#fdeee6", "#fff3ec"], wool: "#dccdf6", fold: "#bfa6e6", short: "#d8c8f4", white: "#fff6ee", hand: "#fff6ee", pink: "#f9bcd2", blush: "#f9a3bd", nose: "#e68ab0", mouth: "#6b3a52", star: "#ffe08f" },
+  cocoa: { fur: ["#b98468", "#c59075"], wool: "#fff2e0", fold: "#f3d8bd", short: "#fff0dc", white: "#fbe3cb", hand: "#fbe3cb", pink: "#f4aeb0", blush: "#f08f92", nose: "#f2a3ae", mouth: "#4a2418", star: "#ffe08f" },
+  cream: { fur: ["#fbd3cb", "#fcdcd4"], wool: "#fff4ea", fold: "#fbe9de", short: "#fff0e6", white: "#ffeee7", hand: "#ffeee7", pink: "#fbb9c6", blush: "#f98fa6", nose: "#ee7f9c", mouth: "#7c3a38", star: "#ffe08f" },
+};
+FRIENDS.lamb = {
+  velvet: true, pad: PAW, rim: "#2e140b", ...LAMB_LOOKS[process.env.LOOK ?? "milk"],
+  stars: { front: [[0, 1.19, 0.08], [-0.235, 0.1, 0.045, -0.05], [0.235, 0.1, 0.045, 0.05], ...WOOL_STARS.front], back: WOOL_STARS.back }, belly: [BELLY[1], BELLY[2], BELLY[3]],
+  face: { star: [-0.43, 0.165], blush: [0.66, 0.28, 0.125], smile: { top: 0.16, fork: 0.215, low: 0.268, end: 0.23, x: [0.075, 0.137], half: 0.0115 } },
+};
+
 /** Everything on one friend: look(place, direction, part) = { colour, bump }. */
 function painter(friend, body) {
   const set = FRIENDS[friend];
   // Colours of the drawings are what one should see; "own" colours are those of the old picture, seen in the game's lights.
   const colour = (text, look) => text && paintFor(set.own ? plain(hex(text).map(toLinear)) : hex(text), look);
-  const tint = Object.fromEntries(["white", "ear", "hand", "blush", "pink", "dark", "deep", "foot"].map((name) => [name, colour(set[name], furry)]));
+  const tint = Object.fromEntries(["white", "ear", "hand", "blush", "pink", "dark", "deep", "foot", "wool", "fold", "short"].map((name) => [name, colour(set[name], furry)]));
   for (const name of ["star", "nose", "mouth", "beak", "rim", ...(friend === "cat" ? ["hand"] : [])]) tint[name] = colour(set[name], smooth);
   const fur = set.fur.map((text) => colour(text, furry));
   const { front, back, side, near, points, normals, partOf } = body;
@@ -404,6 +419,12 @@ function painter(friend, body) {
     let c = coat(p), bump = 0;
     const lay = (paint, k) => { if (k > 0) c = mix(c, paint, k); };
 
+    const wool = tint.wool && part.name === "body" ? heightAt(body.puffs, p, n) : null;
+    if (part.name === "ear" && friend === "lamb") {
+      const [s, t] = earPlace(p), inner = (Math.hypot(t / 0.66, (s - 0.46) / 0.4) - 1) * 0.06;
+      lay(tint.pink, step(-0.05, 0.25, n.z) * cover(inner + 1.4 * rag, 0.006));
+      return { colour: c, bump };
+    }
     if (part.name === "ear") {
       const u = (x - Math.abs(part.middle.x)), v = p.y - part.middle.y, ahead = step(-0.1, 0.12, n.z), long = 3 * rag;
       if (friend === "bear") lay(tint.white, ahead * cover(oval(x, p.y, 0.323, 1.3, 0.095, 0.102) + rag, 0.003));
@@ -511,6 +532,10 @@ function painter(friend, body) {
       const d = Math.max(body.eyeEdge(spot), body.eyes(spot) - 0.002); // hardly wider than the lids, so they cover it when they close
       if (d < 0.03) { c = c.map((v, k) => v * (1 - [0.13, 0.16, 0.17][k] * (1 - step(0, 0.013, d)))); lay(tint.rim, cover(d, 0.0012)); bump = Math.max(bump, short(d, 0.001), 1.25 * cover(d - (strong ? 0.003 : 0), 0.0015)); } // a little wider than its colour, so all of the line turns to fur when they close
     }
+    if (wool) {
+      lay(tint.short, cover(starEdge(p) - 0.03)); // short fur around the stars, in the colour of the wool
+      lay(mix(tint.fold, tint.wool, wool.deep), step(0.46, 0.56, wool.mask));
+    }
     for (const one of stars) {
       if (one.on !== part.name) continue;
       const d = one.away(spot, n);
@@ -604,6 +629,8 @@ async function paint(friend, { from, out, picture }) {
   const start = Date.now(), file = openCharacter(`alien-${friend}`, from && path.resolve(from)), { g } = file;
   const body = Object.assign(readBody(file), { eyes: aroundEyes(file) }), eyes = eyesOf(file);
   Object.assign(body, { eyeEdge: eyeEdge(eyes), drawing: drawingOf(friend, eyes, body.front) });
+  if (friend === "lamb") clearStars(body.front, body.back);
+  body.puffs = g.meshes[file.bodyNode.mesh].extras?.woolPuffs?.map(([x, y, z, a, b, c, r]) => ({ at: V(x, y, z), n: V(a, b, c), r }));
   const brush = painter(friend, body), open = shade(body);
   const nose = body.parts.find((one) => one.name === "nose").box;
   body.points.forEach((p, i) => { if (nose.distanceToPoint(p) < 0.012) open[i] = 1; }); // no dirty edge around the nose
@@ -619,7 +646,7 @@ async function paint(friend, { from, out, picture }) {
     delete material.normalTexture;
     material.pbrMetallicRoughness.roughnessFactor = 1;
     delete material.extensions; // the old whitish shine
-    material.extras = { ...material.extras, plush: { unit: +size.toFixed(5), ...(velvet && { velvet }), ...(strong && { strong }), ...(material === lids.material ? { short: true } : velvet && { lid: lids.colour }) } };
+    material.extras = { ...material.extras, plush: { ...(material.extras?.plush?.wool && { wool: true }), unit: +size.toFixed(5), ...(velvet && { velvet }), ...(strong && { strong }), ...(material === lids.material ? { short: true } : velvet && { lid: lids.colour }) } };
   }
   file.pack(path.join(out, `alien-${friend}-wardrobe.glb`));
   console.log(`${friend}: ${((Date.now() - start) / 1000).toFixed(1)} s, parts: ${body.parts.map((one) => one.name).join(", ")}`);

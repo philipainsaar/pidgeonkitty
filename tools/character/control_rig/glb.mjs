@@ -1,6 +1,6 @@
 /** Small GLB reader and writer (meshopt and quantized files included), plus the shipped characters in rest space. */
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath, pathToFileURL } from "node:url"; import * as THREE from "three";
-export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.."), CHARACTERS = ["cat", "bear", "penguin", "koala", "kangaroo", "tiger"];
+export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.."), CHARACTERS = ["cat", "bear", "penguin", "koala", "kangaroo", "tiger", "lamb"];
 export const fromRepo = p => import(pathToFileURL(path.join(REPO, p)).href);
 const { MeshoptDecoder } = await fromRepo("node_modules/meshoptimizer/meshopt_decoder.mjs"); await MeshoptDecoder.ready;
 const { MeshoptEncoder } = await fromRepo("node_modules/meshoptimizer/meshopt_encoder.js"); await MeshoptEncoder.ready;

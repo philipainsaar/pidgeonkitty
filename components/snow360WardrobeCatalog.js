@@ -55,17 +55,22 @@ export const WARDROBE_CHARACTERS = Object.freeze([
   Object.freeze({ id: "alien-koala", label: "Alien Koala", short: "Koala", icon: "🐨" }),
   Object.freeze({ id: "alien-kangaroo", label: "Alien Kangaroo", short: "Roo", icon: "🦘" }),
   Object.freeze({ id: "alien-tiger", label: "Alien Tiger", short: "Tiger", icon: "🐯" }),
+  // Built from the bear (same head, body, rig, clips and wardrobe node names) with long ears to the sides and curly wool.
+  Object.freeze({ id: "alien-lamb", label: "Alien Lamb", short: "Lamb", icon: "🐑" }),
 ]);
 
 /**
  * Characters without fitted garment GLBs of their own borrow another character's:
  * `head` for everything fitted to the head/body (same head as the penguin), `legs` for
- * legwear and shoes (same legs and feet as the cat; the penguin's are built on flipper feet).
+ * legwear and shoes (same legs and feet as the cat; the penguin's are built on flipper feet),
+ * `own` for what everybody else has a file of their own for (the lamb has the bear's head and body),
+ * `made` are the pieces that it has files of its own for (tools/character/lamb_hoods.mjs: no holes for a bear's ears).
  */
 export const WARDROBE_FITTED_FROM = Object.freeze({
   "alien-koala": Object.freeze({ head: "penguin", legs: "cat" }),
   "alien-kangaroo": Object.freeze({ head: "penguin", legs: "cat" }),
   "alien-tiger": Object.freeze({ head: "penguin", legs: "cat" }),
+  "alien-lamb": Object.freeze({ head: "bear", legs: "bear", own: "bear", made: Object.freeze(["cherry-chalet-balaclava", "aqua-velocity-helmet"]) }),
 });
 const LEG_SLOTS = ["legs", "socks", "legwarmers"];
 export const DEFAULT_WARDROBE_CHARACTER = "alien-cat";
@@ -130,7 +135,7 @@ const fittedGarment = (id, label, extra = {}) => ({
   wear: Object.fromEntries(WARDROBE_CHARACTERS.map(({ id: character }) => {
     const from = WARDROBE_FITTED_FROM[character];
     const legs = LEG_SLOTS.includes(extra.slot) || !!extra.morphs?.Feet_Tuck;
-    const fit = from ? (legs ? from.legs : from.head) : character.replace("alien-", "");
+    const fit = from && !from.made?.includes(id) ? (legs ? from.legs : from.head) : character.replace("alien-", "");
     return [character, { url: `/models/${id}-${fit}.glb` }];
   })),
   ...extra,
@@ -140,7 +145,7 @@ const fittedGarment = (id, label, extra = {}) => ({
 const ownFittedGarment = (id, label, extra = {}) => ({
   id, label, image: `${P}${id}-cat.webp`, ready: true,
   wear: Object.fromEntries(WARDROBE_CHARACTERS.map(({ id: character }) => [
-    character, { url: `/models/${id}-${character.replace("alien-", "")}.glb` },
+    character, { url: `/models/${id}-${(!WARDROBE_FITTED_FROM[character]?.made?.includes(id) && WARDROBE_FITTED_FROM[character]?.own) || character.replace("alien-", "")}.glb` },
   ])),
   ...extra,
 });

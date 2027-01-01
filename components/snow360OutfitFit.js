@@ -6,7 +6,7 @@
  *          `ears` = the friend whose ears have bones of their own (snow360Ears.js), last in `bones`;
  *          `lies` = what the top lies over or is tucked into (topLies() in snow360WearOrder.js);
  *          a garment with `goggles` is a pair of goggles and says where they go (gogglesFit() in snow360Goggles.js)
- *   part   { position, index, solid, clear (see-through vinyl: it hides nothing, but presses what is under it), band (a strap round a sleeve: see holdBands), flat (embroidery that lies on the cloth: see sewn), names: [bone name], skinIndex, skinWeight, toLocal: 9 numbers, normal: in the mesh's own space, only with `head` }
+ *   part   { position, index, solid, clear (see-through vinyl: it hides nothing, but presses what is under it), band (a strap round a sleeve: see holdBands), flat (embroidery that lies on the cloth: see sewn), fur (metres that its longest hairs stand off), wool (the same for each point, where that is not one number), names: [bone name], skinIndex, skinWeight, toLocal: 9 numbers, normal: in the mesh's own space, only with `head` }
  *          `position` is at rest (metres, shape keys applied); `toLocal` turns a rest-space shift into the mesh's own space
  *   result the same nesting with { skinIndex, skinWeight, shift, index, normal }; `shift` / `index` / `normal` are null when nothing changes.
  *          The body also gets `pressed`: how flat clothes press its fur, 0 to 1 (snow360PlushCoat.js), or null without clothes;
@@ -54,7 +54,7 @@ const isLifted = ({ goggles }) => !!goggles?.eyes;
 /** Goggles over the eyes stand off the face: only where they touch the fur do they press it, not behind the glass. */
 function belowGlass(skin, over, others, longest = TUFTS.length) {
   const rest = coverage(skin, others.map((layer) => layer.all));
-  return over.map((far, i) => (far < longest ? far : rest[i]));
+  return over.map((far, i) => (far < (longest[i] ?? longest) ? far : rest[i]));
 }
 
 /** Goggles over the eyes or on a hat get their new place; all others stay as they are. */
@@ -280,8 +280,13 @@ export function fitOutfit({ bones, body, garments: given, plain = [], head = nul
   const pieces = ears && (B.pieces ??= earPieces(ears, skin));
   const bodyResult = results(bones, body.parts, B, B.lists,
     under && spread(0, skin.of, under.p, B.position), under && ((i) => under.hide[skin.of[i]]), null, ears, under?.sunk && ((i) => under.sunk[skin.of[i]]), pieces && ((i) => pieces[skin.of[i]]), head);
-  const longest = body.parts.find((part) => part.fur)?.fur;
-  const pressed = layers.length ? pressedFur(skin, garments.some(isLifted) ? belowGlass(skin, over, layers.filter((_, g) => !isLifted(garments[g])), longest) : over, longest) : null;
+  let longest = body.parts.find((part) => part.fur)?.fur;
+  if (body.parts.some((part) => part.wool)) { // it stands off the skin by another height at every point
+    longest = new Float32Array(over.length).fill(longest);
+    body.parts.forEach(({ wool }, k) => wool?.forEach((high, i) => { const at = skin.of[B.first[k] + i]; longest[at] = Math.max(longest[at], high); }));
+  }
+  const near = typeof longest === "object" ? coverage(skin, layers.map((layer) => layer.all), { reach: 0.12 }) : over; // wool reaches a helmet that is far off the skin
+  const pressed = layers.length ? pressedFur(skin, garments.some(isLifted) ? belowGlass(skin, near, layers.filter((_, g) => !isLifted(garments[g])), longest) : near, longest) : null;
   bodyResult.forEach((one, k) => { one.pressed = pressed && one.skinIndex.length ? Float32Array.from({ length: one.skinIndex.length / 4 }, (_, i) => pressed[skin.of[B.first[k] + i]]) : null; });
 
   const known = insideOf(ids, lies);

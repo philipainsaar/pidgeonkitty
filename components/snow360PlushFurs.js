@@ -205,5 +205,75 @@ export const VELVET = {
   },
 };
 
+// ---- wool ----------------------------------------------------------------------------------------------------------
+
+const CURLS = 210; // about 1.4 cm each
+
+let spun = null;
+/** Lays the curls: little locks of fine fibres, each rolled up like a snail shell, close together as on a real lamb. */
+function spinCurls() {
+  if (spun) return spun;
+  let seed = 23;
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed >>> 4) / 268435456; };
+  const wrap = SIZE - 1, cell = SIZE / Math.sqrt(CURLS), near = (a) => a - SIZE * Math.round(a / SIZE);
+  const high = new Float32Array(SIZE * SIZE), light = new Float32Array(SIZE * SIZE).fill(0.5), curls = [];
+  for (let i = 0; i < CURLS; i++) {
+    let best = null, most = -1;
+    for (let k = 0; k < 14; k++) {
+      const x = random() * SIZE, y = random() * SIZE, away = Math.min(Infinity, ...curls.map((one) => Math.hypot(near(one.x - x), near(one.y - y))));
+      if (away > most) { most = away; best = { x, y }; }
+    }
+    curls.push(best);
+  }
+  const dab = (x, y, r, up, tone) => {
+    const R = Math.ceil(r), cx = Math.round(x), cy = Math.round(y);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const off = ((cx + dx - x) ** 2 + (cy + dy - y) ** 2) / (r * r);
+      if (off > 1) continue;
+      const now = up - 0.1 * off, at = ((cy + dy) & wrap) * SIZE + ((cx + dx) & wrap);
+      if (now > high[at]) { high[at] = now; light[at] = tone; }
+    }
+  };
+  for (const { x, y } of curls) {
+    const r = cell * (0.62 + 0.14 * random()), way = random() < 0.5 ? -1 : 1, from = 2 * Math.PI * random(), turns = 1.5 + 0.7 * random(), flat = 0.78 + 0.22 * random(), lean = Math.PI * random(), tall = 0.82 + 0.18 * random();
+    for (let f = 0; f < 15; f++) { // the fibres of one lock
+      const side = 2 * random() - 1, tone = 0.25 + 0.5 * random() + 0.25 * (1 - side * side), wave = 6 * random(), loose = 0.05 * (random() - 0.5), steps = 120;
+      for (let k = 0; k <= steps; k++) {
+        const s = k / steps, a = from + way * 2 * Math.PI * turns * s, far = r * ((1 - 0.86 * s) + 0.115 * side * (1 - 0.5 * s) + 0.025 * Math.sin(wave + 9 * s) + loose);
+        const px = far * Math.cos(a), py = far * Math.sin(a) * flat, c = Math.cos(lean), d = Math.sin(lean);
+        dab(x + c * px - d * py, y + d * px + c * py, 1.5, tall * (0.3 + 0.62 * Math.sqrt(Math.max(0, 1 - (far / (1.12 * r)) ** 2)) - 0.16 * side * side), tone);
+      }
+    }
+  }
+  for (let i = 0; i < 1500; i++) { // and loose ones all over
+    let x = random() * SIZE, y = random() * SIZE, a = 2 * Math.PI * random(); const bend = (random() - 0.5) * 0.3, up = 0.45 + 0.4 * random(), tone = 0.5 + 0.5 * random();
+    for (let k = 0; k < 26; k++) { dab(x, y, 1.1, up * (0.7 + 0.3 * Math.sin(Math.PI * k / 26)), tone); x += Math.cos(a); y += Math.sin(a); a += bend; }
+  }
+  const order = Uint32Array.from({ length: SIZE * SIZE }, (_, i) => i).sort((a, b) => high[a] - high[b]), even = new Float32Array(SIZE * SIZE);
+  order.forEach((at, i) => { even[at] = 0.15 + 0.85 * (i / order.length) ** 0.8; });
+  return (spun = { high: even, light });
+}
+
+/** The lamb: velvet on its face and paws, and curly wool where its skin says so (`_wool`, `_puff`: tools/character/make_lamb.mjs). `wool`: the same numbers for the wool. */
+export const WOOL = {
+  ...VELVET, name: "wool", layers: 14, fewest: 5, longest: 0.02,
+  wool: {
+    tile: TILE, length: 0.02, slope: 4, bend: 0.3,
+    // Warm and soft in the folds, nearly white at the tips, and light shines through the fluff at the outline.
+    shade: /* glsl */ `
+      float lit = smoothstep( 0.1, 0.95, curl.x );
+      vec3 deep = own * mix( vec3( 1.0 ), own, 0.7 ) * mix( vec3( 1.0 ), vec3( 1.0, 0.93, 0.88 ), white ) * 0.8;
+      vec3 tip = mix( own, vec3( 1.0, 0.99, 0.95 ), 0.12 ) * 1.17;
+      vec3 wool = mix( deep, tip, lit ) * ( 0.93 + 0.14 * curl.y );
+      wool = mix( wool, mix( own, vec3( 1.0, 0.99, 0.94 ), 0.3 ) * 1.14, 0.5 * across * across * across );`,
+    picture() {
+      if (!this.texture) { const { high, light } = spinCurls(); this.texture = paintHairs(hairTexture(SIZE), { high, light, soft: blur(blur(high, SIZE, 1), SIZE, 2) }, this); }
+      return this.texture;
+    },
+  },
+  picture: () => VELVET.picture(),
+  load: () => VELVET.load(),
+};
+
 /** The fur of a material, or null when it has none. */
-export const furOf = (material) => { const plush = material?.userData?.plush; return plush ? plush.velvet ? VELVET : TUFTS : null; };
+export const furOf = (material) => { const plush = material?.userData?.plush; return plush ? plush.wool ? WOOL : plush.velvet ? VELVET : TUFTS : null; };

@@ -356,7 +356,7 @@ export default function Snow360StyleStudioPanel({
         .s360-v5-tile span{display:none}
         .s360-v5-tools{top:58px;max-height:68dvh;padding:14px}
       }
-      /* An upright phone: the names under the faces, so all six friends fit side by side. */
+      /* An upright phone: the names under the faces, so all seven friends fit side by side. */
       @media(max-width:620px) and (orientation:portrait){
         .s360-v5-characters{display:flex;gap:1px;width:calc(100vw - 24px);padding:3px;border-radius:22px}
         .s360-v5-char{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:2px;padding:4px 1px;min-height:40px;font-size:10.5px;line-height:1.1;border-radius:19px}

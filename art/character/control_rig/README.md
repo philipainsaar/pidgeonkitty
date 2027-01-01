@@ -289,3 +289,18 @@ Shape, pictures and movement of the items are otherwise unchanged. To look for s
     node tools/character/control_rig/repair_items.mjs --split --write C:/repaired                # writes repaired copies there
 
 The jagged edge of the ballgown's ruffles is in the model itself. Smoothing it was tried in several strengths, but the purple layer then showed through the collar, so the dress was replaced on 2026-12-29 by a new one: `butterfly-ballgown.glb`, one file for all six friends, made by `tools/wardrobe/butterfly_ballgown.mjs` (bloomers underneath, because the skirt opens in crawling, swimming and climbing). The three old files are still in `originals/`.
+
+## The lamb
+
+The seventh friend (since 2027-01-01) is made from the bear: the same body, bones, head, eyes, nose, antennas and round tail, with ears and curly wool of its own. So every move works, and it wears the bear's files (`WARDROBE_FITTED_FROM` in `components/snow360WardrobeCatalog.js`). Only the hoods and the racing helmet are its own (`made` there), because the bear's have holes for round ears.
+
+    node tools/character/make_lamb.mjs            # the bear becomes alien-lamb-wardrobe.glb; run it again after a change to the bear or its built-in clothes
+    node tools/character/plush_skins.mjs lamb     # paints it; LOOK=milk is the one in the game, vanilla, strawberry, lavender, cocoa and cream are there too
+    node tools/character/lamb_hoods.mjs           # its hoods, balaclava and racing helmet
+    node tools/character/split_friends.mjs        # the small files the game loads
+
+- The wool is about 320 round puffs (`tools/character/lamb_wool.mjs`), kept for each point as `_WOOL` and `_PUFF`. It is raised when it is drawn and pressed flat under clothes by its own height (`snow360PlushPress.js`).
+- Speed on a phone (vivo Y200, slope): with four layers of wool the lamb rode at 28 pictures a second, the cat at 39. Now wool gets half the layers on phones and tablets, and only looks up the hairs that show: 36. The picture on a laptop is the same dot for dot.
+- Speed of the Style Studio on a phone (vivo Y200): the lamb went from 21 to 35 pictures a second, the cat from 28 to 42, the lamb in the fluffy Rainbow hoodie from about 15 to 27. The mirror is only painted when its glass is in the picture, and twice a second for a sliver of it (`components/snow360MirrorView.js`). Small on a touch screen, a friend gets two layers of hairs, and fluffy clothes get as many as can be told apart (`fluffWanted` in `snow360GarmentFur.js`). Tried and left out: painting only the outside of the body. The stalks of antennas turn inside out where they fold, so a headstand showed gaps.
+- Something new to wear: make it for the bear as always, the lamb takes the same file. `fit.mjs` also fits it to the lamb. With `--for lamb` only the lamb's fit is written and the others stay.
+- Clothes fit: the lamb's entries in `clothes_fit.json` began as the bear's. After a change to the bear's fit, fit the item to the lamb as well.

@@ -346,7 +346,7 @@ const REPAIRS = [
   ["cherry-chalet-boots.glb", cherryBoots],
   ["scarlet-rose-boots.glb", scarletBoots],
   ["rose-ribbon-leggings.glb", roseLeggings],
-  ...CHARACTERS.map((friend) => [`demonette-princess-hair-${friend}.glb`, (f) => demonetteHair(f, friend)]),
+  ...CHARACTERS.filter((friend) => friend !== "lamb").map((friend) => [`demonette-princess-hair-${friend}.glb`, (f) => demonetteHair(f, friend)]),
 ];
 const triangleCount = (f) => f.g.meshes.flatMap((mesh) => mesh.primitives).reduce((sum, part) => sum + f.g.accessors[part.indices].count / 3, 0);
 for (const [name, repair] of REPAIRS) {

@@ -23,7 +23,7 @@ export const PICTURES = {
   flip: "🌀", headstand: "🙃", wave: "👋", clap: "👏", dance: "🎵", hug: "🤗", five: "✋", hang: "🎈", boing: "🍮", plunge: "💦", pirouette: "⛸️", dolphin: "🐬", goal: "⚽", hoop: "🏀", tennis: "🎾",
   // Meadow: the buttons
   gift: "🎁", again: "🎉", loud: "🔊", quiet: "🔇", day: "☀️", night: "🌙", hyper: "🌈",
-  "alien-cat": "🐱", "alien-bear": "🐻", "alien-tiger": "🐯", "alien-kangaroo": "🦘", "alien-koala": "🐨", "alien-penguin": "🐧",
+  "alien-cat": "🐱", "alien-bear": "🐻", "alien-tiger": "🐯", "alien-kangaroo": "🦘", "alien-koala": "🐨", "alien-penguin": "🐧", "alien-lamb": "🐑",
 
   // Slope: the menu
   studio: "🎀", meadow: "🌷", camera: "🎥", games: "🎲", draw: "✏️", pad: "🎮", music: "🎶", candy: "🍭", bare: "🙈",

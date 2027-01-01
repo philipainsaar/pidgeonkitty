@@ -1,4 +1,4 @@
-// Makes the small files the game loads for the six friends: node tools/character/split_friends.mjs
+// Makes the small files the game loads for the seven friends: node tools/character/split_friends.mjs
 //
 //   public/models/alien-<friend>-wardrobe.glb   the friend with every built-in piece inside (the source, about 20 MB, not loaded by the game)
 //     -> public/models/friends/alien-<friend>.glb     the friend alone

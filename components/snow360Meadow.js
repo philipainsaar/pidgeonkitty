@@ -242,6 +242,7 @@ export const createThings = () => [
   { id: "gift-lilac", kind: "gift", x: 8.2, z: -3.2, size: 0.42, turn: 1.1, look: ["#bfa9f2", "#fffaf0"] },
   { id: "gift-peach", kind: "gift", x: 3.4, y: 1.5, z: 5, size: 0.38, turn: 0.7, look: ["#ffc39a", "#fff3d6"] },
   { id: "gift-sky", kind: "gift", x: -13.8, z: 10.6, size: 0.4, turn: 2, look: ["#9fd0f7", "#ffd3e4"] },
+  { id: "gift-lemon", kind: "gift", x: 12.2, z: -12.6, size: 0.38, turn: -0.8, look: ["#ffe394", "#ffb3d1"] },
   { id: "sledge", kind: "sledge", x: 2.4, z: -9.6, sledge: true, wide: 0.42, turn: -0.5, look: ["#ff9cc4", "#fff6e3"] },
   { id: "ball", kind: "ball", x: -1.4, z: -2.4, r: 0.5, weight: 1 },
   { id: "ball-light", kind: "ball", x: -0.1, z: -6.6, r: 0.5, weight: 0.15, look: ["#ffa9cb", "#fff6e3", "#a9e4d2", "#fff6e3", "#c6b4f5", "#fff6e3"] },
@@ -259,10 +260,10 @@ export const createThings = () => [
 
 /** Places for new gifts: [x, z], or [x, z, y] on top of something. */
 export const SPOTS = [[1.7, -5.2], [-8.6, -5.4], [8.2, -3.2], [3.4, 5, 1.5], [-13.8, 10.6], [12.2, -12.6], [-4.6, 13], [5.4, 9.4, 3], [-14.2, -3], [0.6, -15.4], [17.2, 6.4], [-5.4, 16.8], [-1.9, -15.9]];
-/** Five homes for the five friends who are not steered; the cat takes the place of whoever is. */
+/** Six homes for the six friends who are not steered; the cat takes the place of whoever is. */
 const HOMES = [
   { who: "alien-tiger", x: 6.6, z: -7.2, heading: -1.75 }, { who: "alien-koala", ...PLACES[1], y: undefined, sits: true }, { who: "alien-bear", x: -9.4, z: -2, heading: 2.2, skates: true },
-  { who: "alien-penguin", x: 5.4, z: -13.6, heading: -0.8 }, { who: "alien-kangaroo", x: 17, z: -1.4, heading: -1.7 },
+  { who: "alien-penguin", x: 5.4, z: -13.6, heading: -0.8 }, { who: "alien-kangaroo", x: 17, z: -1.4, heading: -1.7 }, { who: "alien-lamb", x: -2.5, z: -6.1, heading: 2.5 },
 ];
 export const homesFor = (steered) => HOMES.map((home) => ({ ...home, who: home.who === steered ? "alien-cat" : home.who }));
 

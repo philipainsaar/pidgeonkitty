@@ -1,5 +1,5 @@
 /**
- * The remade moves (public/models/snow360-moves.glb): one set of clips for all six aliens, because they share
+ * The remade moves (public/models/snow360-moves.glb): one set of clips for all seven aliens, because they share
  * bones and rest pose. Written by tools/character/control_rig/publish.mjs from aliens_motion.json.
  */
 import { AnimationClip, NumberKeyframeTrack } from "three";

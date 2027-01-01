@@ -11,7 +11,7 @@
 import { Vector3, Vector4 } from "three";
 
 const ARMS = ["Bone_013", "Bone_011", "Bone_018", "Bone_016"]; // shoulder and hand, twice
-const uArmBones = { value: new Vector4(-1, -1, -1, -1) };       // where they are in the skeleton of a dressed friend, the same for all six
+const uArmBones = { value: new Vector4(-1, -1, -1, -1) };       // where they are in the skeleton of a dressed friend, the same for all seven
 const START = 1.08;                                             // arms are never quite the same length: up to here nothing glides
 
 /** Tells the sleeves where the arms are in a skeleton. */

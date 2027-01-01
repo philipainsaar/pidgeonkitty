@@ -1,4 +1,4 @@
-// The eyelids of the six friends (plush_skins.mjs, face_shapes.mjs and eyelids.mjs in tools/character): their colour, how close they sit, their light, and how they follow the round eye.
+// The eyelids of the seven friends (plush_skins.mjs, face_shapes.mjs and eyelids.mjs in tools/character): their colour, how close they sit, their light, and how they follow the round eye.
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";

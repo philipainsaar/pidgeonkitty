@@ -18,6 +18,7 @@
  * Cloth presses the hairs flat: `plushPressed` of a point is 0 for free fur and 1 for none (snow360OutfitFit.js).
  */
 import { Box3, BufferAttribute, CustomBlending, FrontSide, Matrix4, OneFactor, SkinnedMesh, Vector3, ZeroFactor } from "three";
+import { fluffWanted } from "./snow360GarmentFur.js";
 import { withGlass } from "./snow360GlassEyes.js";
 import { TUFTS, VELVET, furOf } from "./snow360PlushFurs.js";
 
@@ -26,7 +27,12 @@ const VERTEX_HEAD = /* glsl */ `#include <common>
   uniform float uPlushUnit;
   uniform float uPlushLayer;
   varying vec3 vPlush;
-  varying vec3 vPlushNormal;`;
+  varying vec3 vPlushNormal;
+  #ifdef PLUSH_WOOL
+    attribute vec4 _wool; // where the surface of the wool looks to, and how much of this place is wool
+    attribute float _puff; // metres that the wool stands off the skin
+    varying float vWoolly;
+  #endif`;
 
 const standUp = (fur) => /* glsl */ `#include <skinning_vertex>
   #ifdef PLUSH_LID
@@ -36,7 +42,7 @@ const standUp = (fur) => /* glsl */ `#include <skinning_vertex>
     float plushFlat = plushPressed;
     float plushBehind = 0.85;
   #endif
-  float plushUp = uPlushLayer * ${fur.length.toFixed(4)} / uPlushUnit * ( 1.0 - plushFlat );
+  float plushUp = uPlushLayer * ${fur.wool ? `mix( ${fur.length.toFixed(4)}, ${fur.wool.length.toFixed(4)}, smoothstep( 0.4, 0.9, _wool.w ) )` : fur.length.toFixed(4)} / uPlushUnit * ( 1.0 - plushFlat );
   transformed += normalize( objectNormal ) * plushUp;`;
 
 /** Hairs count as almost as far away as the skin they grow on, so they never cover cloth that lies flat on it. */
@@ -51,6 +57,10 @@ const FRAGMENT_HEAD = /* glsl */ `#include <common>
   varying vec3 vPlushNormal;
   vec3 plushSlope;
   float plushSmooth = 0.0;
+  #ifdef PLUSH_WOOL
+    uniform sampler2D uPlushWool;
+    varying float vWoolly;
+  #endif
   #ifdef PLUSH_VELVET
     uniform float uPlushShut;
     uniform vec3 uPlushLid;
@@ -79,15 +89,32 @@ const hairs = (fur) => /* glsl */ `#include <color_fragment>
       #endif
     #endif
     vec3 at = vPlush / ${fur.tile.toFixed(3)};
-    vec4 fromX = texture2D( uPlushHairs, at.zy );
-    vec4 fromY = texture2D( uPlushHairs, at.xz + 0.37 );
-    vec4 fromZ = texture2D( uPlushHairs, at.xy + 0.71 );
+    vec4 fromX = vec4( 0.5 ), fromY = vec4( 0.5 ), fromZ = vec4( 0.5 );${fur.wool ? `
+    float woolly = smoothstep( 0.44, 0.56, vWoolly );
+    if ( woolly < 1.0 )` : ""} { // where there is nothing but wool, nobody sees the short hairs: looking them up would only cost time
+      fromX = texture2D( uPlushHairs, at.zy );
+      fromY = texture2D( uPlushHairs, at.xz + 0.37 );
+      fromZ = texture2D( uPlushHairs, at.xy + 0.71 );
+    }
     // Where two sides meet, the longer hair lies on top.
     vec3 side = 0.15 + vec3( fromX.b, fromY.b, fromZ.b );
     side *= side * pow( abs( normalize( vPlushNormal ) ), vec3( 6.0 ) );
     side /= side.x + side.y + side.z;
     vec2 hair = side.x * fromX.ba + side.y * fromY.ba + side.z * fromZ.ba;
-    float fluff = 1.0 - smoothstep( 0.16, 0.36, plushSmooth );
+    float fluff = 1.0 - smoothstep( 0.16, 0.36, plushSmooth );${fur.wool ? `
+    vec2 curl = vec2( 0.0 );
+    vec3 curlSlope = vec3( 0.0 );
+    if ( woolly > 0.0 ) {
+      vec3 spot = vPlush / ${fur.wool.tile.toFixed(3)};
+      vec4 curlX = texture2D( uPlushWool, spot.zy ), curlY = texture2D( uPlushWool, spot.xz + 0.37 ), curlZ = texture2D( uPlushWool, spot.xy + 0.71 );
+      vec3 part = 0.15 + vec3( curlX.b, curlY.b, curlZ.b );
+      part *= part * pow( abs( normalize( vPlushNormal ) ), vec3( 5.0 ) );
+      part /= part.x + part.y + part.z;
+      curl = part.x * curlX.ba + part.y * curlY.ba + part.z * curlZ.ba;
+      curlX.rg -= 0.5; curlY.rg -= 0.5; curlZ.rg -= 0.5;
+      curlSlope = ${(2 * fur.wool.slope * fur.wool.bend / fur.bend).toFixed(2)} * ( part.x * vec3( 0.0, curlX.g, curlX.r ) + part.y * vec3( curlY.r, 0.0, curlY.g ) + part.z * vec3( curlZ.r, curlZ.g, 0.0 ) );
+      hair = mix( hair, curl, woolly );
+    }` : ""}
     if ( uPlushLayer > 0.0 ) {
       float grown = 1.0 - smoothstep( 0.0, 0.15, plushSmooth );
       if ( uPlushLayer > grown ) discard;
@@ -96,9 +123,11 @@ const hairs = (fur) => /* glsl */ `#include <color_fragment>
     }
     vec2 sx = fromX.rg - 0.5, sy = fromY.rg - 0.5, sz = fromZ.rg - 0.5;
     plushSlope = ${(2 * fur.slope).toFixed(1)} * fluff * ( side.x * vec3( 0.0, sx.y, sx.x ) + side.y * vec3( sy.x, 0.0, sy.y ) + side.z * vec3( sz.x, sz.y, 0.0 ) );
-    vec3 own = diffuseColor.rgb;
+${fur.wool ? "    plushSlope = mix( plushSlope, curlSlope, woolly );\n" : ""}    vec3 own = diffuseColor.rgb;
     float white = min( own.r, min( own.g, own.b ) );
-    float across = 1.0 - abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );${fur.shade}
+    float across = 1.0 - abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );${fur.shade}${fur.wool ? `{${fur.wool.shade}
+      fur = mix( fur, wool, woolly );
+    }` : ""}
     diffuseColor.rgb = mix( own, fur, fluff );
   }`;
 
@@ -109,7 +138,7 @@ const bumps = (fur) => /* glsl */ `#include <normal_fragment_maps>
     vec3 restAcross = dFdx( vPlush ), restDown = dFdy( vPlush );
     float larger = ( length( across ) + length( down ) ) / max( length( restAcross ) + length( restDown ), 1e-9 );
     vec2 rise = ${fur.bend} * larger * vec2( dot( plushSlope, restAcross ), dot( plushSlope, restDown ) );
-    #ifdef USE_MAP
+    #if defined( USE_MAP ) && ! defined( PLUSH_HAIRS ) // no hairs grow on what stands out, so they need not look for it
       vec2 stepX = dFdx( vMapUv ), stepY = dFdy( vMapUv );
       float here = texture2D( map, vMapUv ).a;
       #ifdef PLUSH_VELVET
@@ -126,24 +155,24 @@ const bumps = (fur) => /* glsl */ `#include <normal_fragment_maps>
 const glow = ({ glow: [much, edge, tips], name }) => /* glsl */ `
   {
     float edge = 1.0 - clamp( dot( normalize( vNormal ) * faceDirection, normalize( vViewPosition ) ), 0.0, 1.0 );
-    outgoingLight += diffuseColor.rgb * ( ( ${much} + ( ${edge} + ${tips} * uPlushLayer ) * edge * edge * edge ) * ${name === "velvet" ? "1.0" : "( 1.0 - plushSmooth )"} );
+    outgoingLight += diffuseColor.rgb * ( ( ${much} + ( ${edge} + ${tips} * uPlushLayer ) * edge * edge * edge ) * ${name !== "tufts" ? "1.0" : "( 1.0 - plushSmooth )"} );
   }
   #include <opaque_fragment>`;
 
 const coats = new WeakMap(); // source material -> [the skin, layer 1, layer 2, ...], with `shut`: how far the eyes are closed, 0 to 1
 
 function makeCoat(source, layer, { shut, eyes }) {
-  const fur = furOf(source), { short, unit, strong, lid = [0, 0, 0] } = source.userData.plush, velvet = fur === VELVET; // short: a lid unfolds while it closes, its hairs keep to where it is now
+  const fur = furOf(source), { short, unit, strong, lid = [0, 0, 0] } = source.userData.plush, velvet = fur !== TUFTS; // short: a lid unfolds while it closes, its hairs keep to where it is now
   const material = source.clone();
   material.name = layer ? `${source.name}_Hairs` : source.name;
-  material.side = layer ? FrontSide : source.side;
+  material.side = layer ? FrontSide : source.side; // the skin needs its inside, too: stalks of antennas turn inside out where they fold
   material.normalMap = null;
   if (layer) {
     material.alphaToCoverage = true; // soft edges for every hair, without sorting
     Object.assign(material, { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor }); // but the picture stays solid behind them
   }
-  const uniforms = { uPlushHairs: { value: fur.picture() }, uPlushUnit: { value: unit }, uPlushLayer: { value: layer }, uPlushShut: shut, uPlushLid: { value: lid }, uPlushEyes: { value: eyes } };
-  material.defines = { ...material.defines, ...(short && { PLUSH_LID: "" }), ...(velvet && { PLUSH_VELVET: "" }), ...(strong && { PLUSH_STRONG: "" }) };
+  const uniforms = { uPlushHairs: { value: fur.picture() }, uPlushUnit: { value: unit }, uPlushLayer: { value: layer }, uPlushShut: shut, uPlushLid: { value: lid }, uPlushEyes: { value: eyes }, ...(fur.wool && { uPlushWool: { value: fur.wool.picture() } }) };
+  material.defines = { ...material.defines, ...(short && { PLUSH_LID: "" }), ...(velvet && { PLUSH_VELVET: "" }), ...(strong && { PLUSH_STRONG: "" }), ...(fur.wool && { PLUSH_WOOL: "" }), ...(layer && { PLUSH_HAIRS: "" }) };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     if (short) shader.vertexShader = shader.vertexShader
@@ -151,8 +180,15 @@ function makeCoat(source, layer, { shut, eyes }) {
       .replace("#include <morphtarget_vertex>", "#include <morphtarget_vertex>\n  vPlush = transformed * uPlushUnit;");
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", VERTEX_HEAD)
-      .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n  vPlushNormal = objectNormal;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vPlush = position * uPlushUnit;")
+      .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>${fur.wool ? `
+  vec3 woolWay = objectNormal;
+  objectNormal = normalize( mix( objectNormal, _wool.xyz, 1.0 - plushPressed ) ); // flat under clothes` : ""}
+  vPlushNormal = objectNormal;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+  vPlush = position * uPlushUnit;${fur.wool ? `
+  vPlush += woolWay * _puff;
+  vWoolly = _wool.w;
+  transformed += woolWay * ( _puff / uPlushUnit * ( 1.0 - plushPressed ) );` : ""}`)
       .replace("#include <skinning_vertex>", standUp(fur))
       .replace("#include <project_vertex>", UNDER_CLOTHES);
     shader.fragmentShader = shader.fragmentShader
@@ -162,7 +198,7 @@ function makeCoat(source, layer, { shut, eyes }) {
       .replace("#include <opaque_fragment>", glow(fur));
     if (velvet) shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.24, plushGloss );");
   };
-  material.customProgramCacheKey = () => `snow360-plush-coat-v4-${fur.name}${short ? "-short" : ""}`;
+  material.customProgramCacheKey = () => `snow360-plush-coat-v5-${fur.name}${short ? "-short" : ""}`;
   return material;
 }
 
@@ -233,7 +269,7 @@ export function createPlushLayers(mesh, count = furOf(mesh.material)?.layers) {
     return layer;
   });
   mesh.renderOrder = 3; // the skin comes after its hairs: most of it is covered then
-  if (furOf(skin) === VELVET && !short) { // two of the same friend share their materials, but not their eyes
+  if (furOf(skin) !== TUFTS && !short) { // two of the same friend share their materials, but not their eyes
     const eyes = { shut: 0 };
     for (const one of [mesh, ...layers]) one.onBeforeRender = () => { coat.shut.value = eyes.shut; };
     for (const layer of layers) eyesOf.set(layer, eyes);
@@ -281,6 +317,7 @@ export const plushLayerShown = (i, wanted, count) => Math.floor((i + 1) * wanted
 
 let touch = null; // phones and tablets draw the fewest layers, until somebody knows better:
 let left = Infinity;
+const SMALL = 300; // pixels for a metre, more than in the Style Studio of a phone: nobody can tell two layers from more there
 /** So many layers less than a laptop are drawn on phones and tablets (snow360Pace.js). */
 export const spareHairs = (count) => { left = count; };
 
@@ -308,7 +345,11 @@ const pace = createPlushPace();
 /** How far the lids are closed, 0 to 1. Only the blink itself counts, not the small corrections on its way (LidFix_). */
 const shutOf = ({ morphTargetDictionary: names = {}, morphTargetInfluences: now }) => Math.max(0, ...Object.keys(names).map((name) => (name.startsWith("Blink_") ? now[names[name]] : 0)));
 
-/** Shows as many layers as the hairs are pixels long on a screen of `height` pixels. Call it after the moves: it also follows the closing eyes. */
+/**
+ * Shows as many layers as the hairs are pixels long on a screen of `height` pixels. Call it after the moves: it also follows the closing eyes.
+ * Wool gets half as many on phones and tablets: its curls are wide, so nobody sees it there, and every layer of it costs more than one of hairs.
+ * Fluffy clothes get fewer there, too, as many as can be told apart.
+ */
 export function showPlushLayers(character, camera, height) {
   const layers = character.userData.snow360Plush;
   if (!layers?.length) return;
@@ -317,13 +358,16 @@ export function showPlushLayers(character, camera, height) {
   const size = Math.hypot(at[4], at[5], at[6]);
   const away = Math.max(0.1, Math.hypot(at[12] - eye[12], at[13] + size - eye[13], at[14] - eye[14]));
   const metre = size * 0.5 * height * camera.projectionMatrix.elements[5] / (camera.isOrthographicCamera ? 1 : away); // in pixels
+  if (touch) for (const stack of character.userData.snow360Fluff ?? []) { // the fluff of clothes
+    const wanted = fluffWanted(stack.length, metre); stack.forEach((layer, i) => { for (const mesh of layer) mesh.visible = plushLayerShown(i, wanted, stack.length); });
+  }
   const spared = touch ? left : TUFTS.layers - pace(performance.now());
   const lid = layers.find((layer) => layer.userData.plushLid), shut = lid ? shutOf(lid) : 0;
   for (const layer of layers) {
     const { plushLayer, plushLid } = layer.userData, fur = furOf(layer.material);
-    const wanted = Math.min(Math.max(fur.fewest, fur.layers - spared), Math.round(1.6 * fur.length * metre));
+    const wanted = Math.min(touch && metre < SMALL ? 2 : Math.max(fur.fewest, fur.layers - spared), Math.round(1.6 * (touch && fur.wool ? 0.5 : 1) * (fur.longest ?? fur.length) * metre));
     layer.visible = plushLayerShown(plushLayer, wanted, fur.layers) && (!plushLid || shut > 0.02);
-    if (fur !== VELVET) continue;
+    if (fur === TUFTS) continue;
     if (plushLid && layer.parent) layer.parent.visible = shut > 0.18; // before that they are a ragged line around the eyes
     if (!plushLid) eyesOf.get(layer).shut = Math.min(1, Math.max(0, (shut - 0.15) / 0.75)); // the edge goes when the lid is on its way
   }
@@ -332,6 +376,6 @@ export function showPlushLayers(character, camera, height) {
 /** A promise while the fur of `root` still waits for its picture, otherwise null. */
 export function plushReady(root) {
   let velvet = false;
-  root.traverse(({ material }) => { velvet ||= furOf(material) === VELVET; });
+  root.traverse(({ material }) => { velvet ||= (furOf(material) ?? TUFTS) !== TUFTS; });
   return velvet ? VELVET.load() : null;
 }

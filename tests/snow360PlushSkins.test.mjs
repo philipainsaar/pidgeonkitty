@@ -1,4 +1,4 @@
-// The painted fur of the six friends (tools/character/plush_skins.mjs, centre_antennas.mjs, face_shapes.mjs).
+// The painted fur of the seven friends (tools/character/plush_skins.mjs, centre_antennas.mjs, face_shapes.mjs).
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
@@ -36,7 +36,7 @@ for (const friend of CHARACTERS) {
   });
 }
 
-const HIGH = { cat: [2, 3], bear: [2, 3], tiger: [2.5, 4.5], kangaroo: [7, 11], koala: [7, 11], penguin: [5, 8] }; // centimetres from the edge of a nose to its tip; the large ones reach round the snout
+const HIGH = { cat: [2, 3], bear: [2, 3], lamb: [2, 3], tiger: [2.5, 4.5], kangaroo: [7, 11], koala: [7, 11], penguin: [5, 8] }; // centimetres from the edge of a nose to its tip; the large ones reach round the snout
 
 for (const friend of CHARACTERS) {
   test(`the ${friend} has velvet, a raised nose and eyes of glass, also in the small file the game loads`, () => {
