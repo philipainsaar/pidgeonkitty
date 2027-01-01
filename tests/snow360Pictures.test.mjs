@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PICTURES, pictureOf } from "../components/snow360Pictures.js";
+import { PICTURES, pictureOf, buttonPicture } from "../components/snow360Pictures.js";
 import { MOST_BEFORE, MOST_STARS, TRICK_PICTURES, readNotices, slopePictures } from "../components/snow360SlopePictures.js";
 import { TRICKS_OF_THE_AIR } from "../components/snow360TrickStars.js";
 
@@ -45,4 +45,12 @@ test("a row of tricks: the one now is big, those before it small, and after land
 test("ice cream and its shield get shorter as they run out", () => {
   const track = {}, bar = (more) => say("", more, track).bar; assert.deepEqual(bar({ power: 9 }), { name: "icecream", share: 1 }); assert.deepEqual(bar({ power: 4.5 }), { name: "icecream", share: 0.5 }); assert.deepEqual(bar({ shield: 2 }), { name: "shield", share: 1 }); assert.equal(bar({}), null);
   assert.deepEqual(readNotices([{ text: "✦ ICE-CREAM POWER 7.3s • 2 ROCKS ✦" }, { text: " AIR COMBO ×1  360", trick: true }, { text: "AIR 1.0m · PEAK 2.5m" }, { text: "COMBO ×4" }]), { trick: "AIR COMBO ×1  360", power: 7.3, peak: 2.5, combo: 4 });
+});
+
+test("the controls are pictures on glass: no keys and no words in the game, and every button has a picture of its own", () => {
+  const page = read("Snow360Meadow.jsx"); assert.doesNotMatch(page, /<kbd>|s360-m-keys/); assert.doesNotMatch(read("Snow360SlopeThumbs.jsx"), />Jump</); assert.doesNotMatch(read("SnowboardGame.jsx"), /DRAG TO CARVE|= OLLIE/);
+  const files = fs.readdirSync(path.join(root, "components")).filter((file) => /^snow360.*\.js$/.test(file) && !/Catalog|Looks/.test(file)), found = files.flatMap((file) => [...read(file).matchAll(/\{ kind: "(\w+)", label: ("([^"]+)"|[^,}]+)/g)].map(([, kind, , label]) => [kind, label]));
+  assert.ok(found.length > 25, `${found.length}`); for (const [kind, label] of found) { const name = buttonPicture(label, kind); assert.notEqual(name, "button", `${kind}: ${label}`); assert.ok(PICTURES[name], name); }
+  const jumps = [.../const next = .*?\{([^}]+)\}/.exec(read("Snow360MeadowFriend.jsx"))[1].matchAll(/"([^"]+)"/g)].map(([, one]) => one); for (const label of ["Jump", "Leap", "Dive", "Down", "Duck", "Get up", ...jumps]) assert.notEqual(buttonPicture(label), "button", label);
+  const how = read("Snow360Controls.jsx"); let told = 0; for (const [, list] of how.matchAll(/(?:\]|null), \[((?:"\w+"(?:, )?)+)\], "/g)) for (const [, name] of list.matchAll(/"(\w+)"/g)) { told++; assert.ok(PICTURES[name], `"i": ${name}`); } assert.ok(told > 30, `${told} pictures behind the "i"`);
 });

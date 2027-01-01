@@ -1,6 +1,7 @@
 "use client";
 /** What the goal, the hoop and the tennis court of the snow meadow are made of: cushions, ropes, candy canes, little faces; and the balls themselves. */
-import { useLayoutEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useGLTF } from "@react-three/drei";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -8,6 +9,7 @@ import { tint } from "./Snow360MeadowJellies";
 import { drawn } from "./Snow360MeadowScenery";
 import { glows } from "./Snow360MeadowPool";
 import { lookThrough } from "./snow360LookThrough";
+import { picturesOf, sendsEarly } from "./snow360EarlyPictures";
 import { withMetalShine } from "./snow360MetalShine.js";
 
 const { PI, sin, cos, min, max, hypot, exp } = Math, V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -16,12 +18,15 @@ export const STAR = "1.0 - smoothstep(0.02, 0.09, abs(vAt.x * vAt.y) + 0.05 * d 
 export const HEART = "1.0 - smoothstep(-0.02, 0.02, pow(dot(vAt * 1.18, vAt * 1.18) - 0.52, 3.0) - 1.6 * vAt.x * vAt.x * pow(vAt.y + 0.06, 3.0))";
 export const PAPER = ["#ff8fbd", "#ffd36e", "#8fdcc6", "#b8a4f0", "#8cc9f5"];
 
-/** Shiny like candy, a little brighter by itself at night. `bend` = lines for the vertex shader and what they need. */
-export function candyLook(more, bend = null) {
-  const m = lookThrough(new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 0.55, clearcoatRoughness: 0.25, emissive: "#ffffff", emissiveIntensity: 0, ...more })), hook = m.onBeforeCompile;
+/** `view` for what the friend holds in its paw: it stays whole, even between the friend and the camera (snow360LookThrough.js). */
+export const WHOLE = { value: new THREE.Vector4(0, 0, -5, 99) };
+/** Shiny like candy, a little brighter by itself at night. `bend` = lines for the vertex shader and what they need: { name, uniforms, head, lines }, and if it wants `normals` (lines for which way it looks) and `cut` (lines for the fragment shader that leave something out; its own `cutHead`). */
+export function candyLook(more, bend = null, view = undefined) {
+  const m = lookThrough(new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 0.55, clearcoatRoughness: 0.25, emissive: "#ffffff", emissiveIntensity: 0, ...more }), view), hook = m.onBeforeCompile;
   m.onBeforeCompile = (shader, gl) => {
     hook(shader, gl); shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", "totalEmissiveRadiance *= diffuseColor.rgb;"); if (!bend) return;
-    Object.assign(shader.uniforms, bend.uniforms); shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${bend.head}`).replace("#include <begin_vertex>", `#include <begin_vertex>\n${bend.lines}`);
+    Object.assign(shader.uniforms, bend.uniforms); shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${bend.head}`).replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n${bend.normals ?? ""}`).replace("#include <begin_vertex>", `#include <begin_vertex>\n${bend.lines}`);
+    if (bend.cut) shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${bend.cutHead ?? ""}`).replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${bend.cut}`);
   };
   if (bend) m.userData.bends = true; // so that it keeps all its points (snow360Spares.js)
   m.customProgramCacheKey = () => `snow360-goals-${bend?.name ?? "plain"}`; return m;
@@ -67,11 +72,17 @@ export const candy = (colours) => drawn(128, 128, (c, size) => { const wide = si
 export const striped = (points, r, tile, seg, sides = 18) => { const curve = new THREE.CatmullRomCurve3(points, false, "centripetal"), shape = new THREE.TubeGeometry(curve, seg, r, sides), { uv } = shape.attributes, long = curve.getLength(); for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) * long) / tile); return shape; };
 export const ball = (r, x, y, z, colour, flat = [1, 1, 1], round = 22) => tint(new THREE.SphereGeometry(r, round, Math.round(round * 0.7)).scale(...flat).translate(x, y, z), colour);
 
-/** A little face: eyes that are open, or closed for joy; a mouth that opens wide. */
-export function faceShapes() {
+/** What little faces are made of, each a list of shapes: eyes that are open, closed for joy, or pressed together; cheeks; a mouth that smiles or laughs. */
+export function faceParts() {
   const dark = "#5b2f58", eye = (side) => [ball(0.05, side * 0.25, 0, 0, dark, [0.86, 1.2, 0.42]), ball(0.017, side * 0.25 - 0.014, 0.025, 0.02, "#ffffff", [1, 1, 0.5]), ball(0.009, side * 0.25 + 0.014, -0.02, 0.02, "#ffffff", [1, 1, 0.5])], cheek = (side) => ball(0.055, side * 0.37, -0.09, -0.004, "#ff6fa8", [1.15, 0.68, 0.22]);
   const smile = tint(rope([V(-0.062, -0.068, 0.004), V(-0.034, -0.098, 0.008), V(0, -0.078, 0.01), V(0.034, -0.098, 0.008), V(0.062, -0.068, 0.004)], 0.011, 24, 8), dark), joy = (side) => tint(rope([V(side * 0.25 - 0.06, -0.022, 0), V(side * 0.25 - 0.03, 0.026, 0.004), V(side * 0.25, 0.042, 0.006), V(side * 0.25 + 0.03, 0.026, 0.004), V(side * 0.25 + 0.06, -0.022, 0)], 0.013, 20, 8), dark);
-  return { calm: together([...eye(-1), ...eye(1), cheek(-1), cheek(1), smile]), glad: together([joy(-1), joy(1), cheek(-1), cheek(1), ball(0.066, 0, -0.085, -0.004, dark, [1, 0.95, 0.3]), ball(0.036, 0, -0.115, 0.012, "#ff7d9c", [1.05, 0.7, 0.3])]) };
+  const press = (side) => tint(rope([V(side * 0.305, 0.05, 0), V(side * 0.25, 0.024, 0.005), V(side * 0.2, 0, 0.006), V(side * 0.25, -0.024, 0.005), V(side * 0.305, -0.05, 0)], 0.013, 24, 8), dark);
+  return { calm: [...eye(-1), ...eye(1)], joy: [joy(-1), joy(1)], press: [press(-1), press(1)], cheeks: [cheek(-1), cheek(1)], smile: [smile], laugh: [ball(0.066, 0, -0.085, -0.004, dark, [1, 0.95, 0.3]), ball(0.036, 0, -0.115, 0.012, "#ff7d9c", [1.05, 0.7, 0.3])] };
+}
+/** A little face: eyes that are open, or closed for joy; a mouth that opens wide. */
+export function faceShapes() {
+  const { calm, joy, press, cheeks, smile, laugh } = faceParts(); for (const one of press) one.dispose();
+  return { calm: together([...calm, ...cheeks.map((one) => one.clone()), ...smile]), glad: together([...joy, ...cheeks, ...laugh]) };
 }
 
 // ---------------------------------------------------------------- the balls
@@ -85,8 +96,14 @@ export function Ball({ kind, ref }) {
     scene.traverse((o) => { if (!o.isMesh) return; const mesh = new THREE.Mesh(o.geometry, atNight(o.material, kind)); mesh.matrixAutoUpdate = false; mesh.matrix.copy(o.matrixWorld).premultiply(new THREE.Matrix4().makeTranslation(-middle.x, -middle.y, -middle.z)).premultiply(new THREE.Matrix4().makeScale(1 / r, 1 / r, 1 / r)); mesh.castShadow = mesh.receiveShadow = true; all.add(mesh); });
     return all;
   }, [scene]);
-  useLayoutEffect(() => { ref.current = made; return () => { if (ref.current === made) ref.current = null; }; }, [made, ref]);
-  return <primitive object={made} dispose={null} />;
+  // What is seen for the first time stops the picture for a moment: so it only shows itself when the graphics card knows its pictures and its programs.
+  const gl = useThree((all) => all.gl), camera = useThree((all) => all.camera), world = useThree((all) => all.scene), [ready, setReady] = useState(false);
+  useEffect(() => {
+    let gone = false; const shows = () => { if (!gone) setReady(true); }, late = setTimeout(shows, 3000);
+    gl.compileAsync(made, camera, world).then(() => sendsEarly(gl, picturesOf(made), () => gone)).then(shows, shows); return () => { gone = true; clearTimeout(late); };
+  }, [gl, camera, world, made]);
+  useLayoutEffect(() => { if (!ready) return; ref.current = made; return () => { if (ref.current === made) ref.current = null; }; }, [made, ref, ready]);
+  return ready && <primitive object={made} dispose={null} />;
 }
 const turn = new THREE.Quaternion(), axis = V(0, 0, 0), UP = V(0, 1, 0);
 /** How a ball turns: it rolls on the snow, spins on through the air, and lies still in somebody's arms, `held` = 0..1, turning with `heading`. `one` is what it remembers. */
