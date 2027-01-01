@@ -7,8 +7,8 @@
  * It works in rest space (metres, feet at the origin, +z is the face) on the head all six friends were modelled with; the round head
  * (snow360HeadShape.js) comes afterwards.
  */
-export const GOGGLES = Object.freeze(["rainbow-goggles", "panda-goggles", "cherry-chalet-goggles", "bubblegum-goggles", "sugar-punk-goggles", "popgirl-art-glasses", "popgirl-stage-glasses", "popgirl-tuft-glasses"]);
-const FOR_CAPS = new Set(["bubblegum-goggles", "sugar-punk-goggles", "popgirl-art-glasses", "popgirl-stage-glasses", "popgirl-tuft-glasses"]); // made to sit on a cap or on hair, with a shape of its own for the eyes; the others were made for the thick hoods
+export const GOGGLES = Object.freeze(["rainbow-goggles", "panda-goggles", "cherry-chalet-goggles", "bubblegum-goggles", "sugar-punk-goggles", "popgirl-art-glasses", "popgirl-stage-glasses", "popgirl-tuft-glasses", "axolotl-diving-mask", "axolotl-sleep-mask"]);
+const FOR_CAPS = new Set(["bubblegum-goggles", "sugar-punk-goggles", "popgirl-art-glasses", "popgirl-stage-glasses", "popgirl-tuft-glasses", "axolotl-diving-mask", "axolotl-sleep-mask"]); // made to sit on a cap or on hair, with a shape of its own for the eyes; the others were made for the thick hoods
 
 export const isGoggles = (id) => GOGGLES.includes(id);
 export const cleanGoggles = (value) => (value === "eyes" ? "eyes" : null);

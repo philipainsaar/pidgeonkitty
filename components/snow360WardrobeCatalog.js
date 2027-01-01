@@ -520,6 +520,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("popgirl-art-hair", "Pop Art Hair", { morphs: { NoHood_Fit: 0 }, overGoggles: true }),
       garment("popgirl-stage-hair", "Pop Star Hair", { morphs: { NoHood_Fit: 0 }, overGoggles: true }),
       garment("popgirl-tuft-hair", "Tufted Graffiti Hair", { morphs: { NoHood_Fit: 0 }, overGoggles: true }),
+      garment("axolotl-hat", "Crochet Axolotl Hat"),
       garment("surf-wave-helmet", "Neon Wave Helmet"),
       garment("surf-jelly-helmet", "Jelly Aquarium Helmet"),
       garment("surf-sunset-helmet", "Sunset Surf Helmet"),
@@ -675,6 +676,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       // Hoodie tied round the waist: knotted sleeves in front, hood and body hang behind and swing through their Sway_ bones.
       garment("bubblegum-jacket", "Bubblegum Tied Hoodie", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
       garment("golden-maiden-belt", "Golden Heart Belt", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
+      garment("axolotl-swim-ring", "Axolotl Swim Ring", { slot: "belt", waist: true }),
       // Lies on the tee when a top is worn (ShirtOn_Fit), on the bare chest otherwise.
       garment("pink-midnight-necklaces", "Pink Midnight Necklaces", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
       garment("marshmallow-collar", "Marshmallow Collar", { slot: "necklace", note: "Necklace layer · worn with goggles & belt" }),
@@ -715,6 +717,7 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("popgirl-art-clips", "Pop Art Hair Clips", { slot: "ears", note: "Ears layer · worn with everything else in Extras" }),
       garment("popgirl-stage-clips", "Pop Star Hair Clips", { slot: "ears", note: "Ears layer · worn with everything else in Extras" }),
       garment("popgirl-tuft-clips", "Tufted Graffiti Hair Clips", { slot: "ears", note: "Ears layer · worn with everything else in Extras" }),
+      garment("axolotl-headband", "Axolotl Heart Headband", { slot: "ears" }),
       garment("festive-demon-wings", "Festive Bat Wings", { slot: "wings", note: "Wings layer · worn with everything else in Extras" }),
       garment("demonette-princess-wings", "Demonette Princess Bat Wings", { slot: "wings", note: "Wings layer · worn with everything else in Extras" }),
       garment("star-glasses", "Star Glasses"),
@@ -725,10 +728,14 @@ export const WARDROBE_CATEGORIES = Object.freeze([
       garment("popgirl-art-glasses", "Pop Art Sunglasses"),
       garment("popgirl-stage-glasses", "Pop Star Sunglasses"),
       garment("popgirl-tuft-glasses", "Tufted Graffiti Sunglasses"),
+      // Axolotl friends (tools/wardrobe/axolotl.mjs). Both masks are worn up or over the eyes, like goggles.
+      garment("axolotl-diving-mask", "Axolotl Diving Mask"),
+      garment("axolotl-sleep-mask", "Axolotl Sleep Mask"),
       // On the back: a puffy heart with cloud wings, and a satin bow with a sash round the waist.
       // Worn together, the bow's knot and star make room for the heart (BackpackOn_Fit).
       garment("heart-backpack", "Heart Backpack", { slot: "bag", morphs: { BackpackOn_Fit: 1 }, note: "Bag layer · worn with everything else in Extras" }),
       garment("golden-maiden-shield", "Sleepy Sun Shield", { slot: "bag", morphs: { BackpackOn_Fit: 1 }, note: "Bag layer · worn with everything else in Extras" }),
+      garment("axolotl-buddy", "Crochet Axolotl Backpack", { slot: "bag", morphs: { BackpackOn_Fit: 1 } }),
       garment("star-bow", "Star Bow", { slot: "belt", waist: true, note: "Belt layer · worn with goggles" }),
     ],
   },
