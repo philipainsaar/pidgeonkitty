@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { createFurShells } from "../components/snow360GarmentFur.js";
+import { createFurShells, fluffStacks, fluffWanted } from "../components/snow360GarmentFur.js";
 
 function garment(fur) {
   const geometry = new THREE.PlaneGeometry(1, 1);
@@ -51,4 +51,26 @@ test("fluff gets shorter where other clothes press on it", () => {
   const { vertexShader } = compiled(createFurShells(mesh, skeleton)[0].material);
   assert.match(vertexShader, /attribute float plushPressed;/);
   assert.match(vertexShader, /uFurLength \* \( 1\.0 - plushPressed \)/);
+});
+
+test("phones draw fewer layers of fluff, the outermost always among them, and laptops draw all of them", async () => {
+  const [mesh, skeleton] = garment({ shells: 12, length: 0.02 }); mesh.name = "Hood";
+  const file = [3, 1, 2, 1].map((level) => { const [layer] = garment(); layer.material.name = `RB_Fur_Fur${level}`; return layer; }); // two parts of a piece have a layer 1
+  const stacks = fluffStacks([mesh, ...createFurShells(mesh, skeleton), ...file]);
+  assert.deepEqual(stacks.map((stack) => stack.map((layer) => layer.length)), [Array(12).fill(1), [2, 1, 1]]);
+  assert.equal(stacks[0][11][0].name, "Hood_FurShell12"); assert.equal(stacks[1][2][0], file[0]);
+  assert.deepEqual([40, 213, 430, 900].map((metre) => fluffWanted(12, metre)), [2, 6, 12, 12]); // the slope, the Style Studio of a phone, up close
+  assert.equal(fluffWanted(1, 40), 1);
+
+  const before = globalThis.window, camera = new THREE.PerspectiveCamera(43, 0.57, 0.1, 100); camera.position.set(0, 1, 5.5); camera.updateMatrixWorld(true);
+  const shown = async (touch) => {
+    globalThis.window = { matchMedia: () => ({ matches: touch }) };
+    const coat = await import(`../components/snow360PlushCoat.js?fluff-${touch}`), character = new THREE.Group(), [body, bones] = garment(); body.material.userData.plush = { unit: 1, velvet: true }; coat.withPlushCoat(body.material); body.bind(bones);
+    character.add(body); character.userData.snow360Plush = coat.createPlushLayers(body); character.userData.snow360Fluff = stacks; for (const [layer] of stacks[0]) layer.visible = true;
+    coat.showPlushLayers(character, camera, 691); return stacks[0].map(([layer]) => layer.visible);
+  };
+  try {
+    assert.deepEqual(await shown(false), Array(12).fill(true));
+    const phone = await shown(true); assert.ok(phone[11] && phone.filter(Boolean).length < 8 && phone.filter(Boolean).length > 2, String(phone));
+  } finally { globalThis.window = before; }
 });

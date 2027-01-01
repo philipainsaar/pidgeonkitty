@@ -11,7 +11,7 @@ const { PI, sin, cos, abs, min, max, hypot, atan2 } = Math, WIDE = ICE.r * 1.08;
 /** The strawberry lamps that stand near enough to be seen in it. */
 const NEAR = LAMPS.filter(({ x, z }) => hypot(x - ICE.x, z - ICE.z) < ICE.r + 5).map(({ x, z, turn, berry, out }) => new THREE.Vector3(x + out * sin(turn), bare(x, z) + berry, z + out * cos(turn)));
 const MIRRORED = 4; // so many friends show in it
-export const COATS = { "alien-cat": "#a9b356", "alien-bear": "#a8683f", "alien-tiger": "#f29a3f", "alien-kangaroo": "#f3e7b8", "alien-koala": "#d9d6e4", "alien-penguin": "#a5cdea" };
+export const COATS = { "alien-cat": "#a9b356", "alien-bear": "#a8683f", "alien-tiger": "#f29a3f", "alien-kangaroo": "#f3e7b8", "alien-koala": "#d9d6e4", "alien-penguin": "#a5cdea", "alien-lamb": "#f6ecdd" };
 
 /** What lies in the ice: red = cracks and old tracks, green = frost, blue = hearts, stars and bubbles. */
 function pattern(size) {

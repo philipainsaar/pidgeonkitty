@@ -33,7 +33,7 @@ function thins(job) {
 
 /** An attribute as it can be sent: its numbers as they are, and how to read them. */
 const plain = (one) => ({ array: one.isInterleavedBufferAttribute ? one.data.array : one.array, size: one.itemSize, stride: one.isInterleavedBufferAttribute ? one.data.stride : one.itemSize, from: one.offset ?? 0, normalized: one.normalized });
-const COUNTS = ["position", "normal", "color", "uv", "plushPressed"];
+const COUNTS = ["position", "normal", "color", "uv", "plushPressed", "_wool", "_puff"];
 
 const FEW = 600; // so few triangles are drawn in no time
 

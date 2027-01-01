@@ -7,7 +7,7 @@ import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.j
 /** How far a thinner version may be off, as a share of the whole shape; each is made from the one before. */
 const OFF = [0.00025, 0.0007, 0.002, 0.0055, 0.015, 0.04];
 /** What a wrong slope, colour or place in the picture counts, next to a wrong place. */
-const COUNT = { normal: 0.012, color: 0.03, uv: 1, plushPressed: 0.012 };
+const COUNT = { normal: 0.012, color: 0.03, uv: 1, plushPressed: 0.012, _wool: 0.05, _puff: 1 };
 const FEWEST = 60, SAVES = 0.8, MOST = 32; // triangles; a version has to save a fifth; the tool looks at 32 numbers of each point
 
 export const leanReady = MeshoptSimplifier.ready;

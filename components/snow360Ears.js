@@ -20,6 +20,7 @@ const HEADS = new Set([HEAD, "Bone_014"]);
 const EARS = {
   "alien-cat":      { inner: [0.16, 1.36], outer: [0.43, 1.22], tip: [0.35, 1.458], out: 0.5 },
   "alien-bear":     { inner: [0.17, 1.33], outer: [0.41, 1.17], tip: [0.37, 1.46],  out: 0.5 },
+  "alien-lamb":     { inner: [0.41, 1.235], outer: [0.40, 1.09], tip: [0.66, 0.96], out: 0.8, round: 0.12, thick: 0.06, apart: true },
   "alien-tiger":    { inner: [0.19, 1.38], outer: [0.43, 1.19], tip: [0.46, 1.54],  out: 0.55, apart: true },
   "alien-kangaroo": { inner: [0.20, 1.36], outer: [0.44, 1.18], tip: [0.52, 1.84],  out: 0.6, thick: 0.06, apart: true },
   "alien-koala":    { inner: [0.27, 1.37], outer: [0.43, 1.09], tip: [0.78, 1.40],  out: 0.8, round: 0.28, thick: 0.09, apart: true },

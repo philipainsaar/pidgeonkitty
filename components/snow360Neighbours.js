@@ -3,7 +3,7 @@
  * happy about it, and like to be pulled on a sledge. Like snow360Explorer.js this is only numbers: Node can test it, and
  * Snow360MeadowNeighbour.jsx draws it.
  *
- *   homes   five places: { x, z, heading, who }. `who` lives there. When somebody else is steered, those two change places.
+ *   homes   six places: { x, z, heading, who }. `who` lives there. When somebody else is steered, those two change places.
  *           With `sits` it sits there on a cushion, eats a piece of cake now and then, and gets up when somebody brings it something.
  *   friend  { id, x, y, z, heading, move, mode, got, thing }: `got` = has its gift, `thing` = what it holds just now
  *
@@ -32,11 +32,13 @@ export const NATURE = {
   "alien-koala": { little: ["Shy_Wiggle", "HeadTilt_Curious", "Antenna_Wiggle"], joy: ["Shy_Wiggle", "Clap_Hands"] },
   "alien-kangaroo": { little: ["Hop_Soft", "Look_Around", "Tail_Swish"], joy: ["Happy_Jump", "Happy_Jump", "Clap_Hands"] },
   "alien-tiger": { little: ["Look_Around", "Tail_Swish", "HeadTilt_Curious"], joy: ["Victory_Cheer", "Happy_Jump"] },
+  "alien-lamb": { little: ["Hop_Soft", "HeadTilt_Curious", "Tail_Swish"], joy: ["Happy_Jump", "Happy_Twirl"] },
 };
 /** What is in the gift for each of them. They put it on at once. */
 export const PRESENTS = {
   "alien-cat": { scarf: "marshmallow-puff-scarf" }, "alien-bear": { held: "held-cocoa-mug" }, "alien-penguin": { scarf: "marshmallow-twist-scarf" },
   "alien-koala": { scarf: "marshmallow-berry-scarf" }, "alien-kangaroo": { hat: "candy-bead-hat" }, "alien-tiger": { hat: "bubblegum-cap" },
+  "alien-lamb": { hat: "flower-hairpin" },
 };
 /** What they also know sitting. */
 export const SEATED = Object.fromEntries(Object.entries(SAME_ARMS).map(([seated, standing]) => [standing, seated]));
@@ -302,7 +304,7 @@ export function createNeighbours({ homes, floor, rolls = () => true, ice = null,
   };
   return api;
 }
-/** Five homes for the five who are not steered. */
+/** Six homes for the six who are not steered. */
 export const settle = (homes, steered, before) => homes.map((home) => (home.who === steered ? { ...home, who: before } : home));
 /** How far a gift is on its way from one to the other, by how much of Give_Gift is played. */
 export const handed = (share) => smooth(...GIVE.over, share);

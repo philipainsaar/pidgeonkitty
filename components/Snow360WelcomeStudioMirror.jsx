@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { glassShare, mirrorPause } from "./snow360MirrorView.js";
 
 /**
  * One Canvas, one animated Alien Cat, two camera views.
@@ -30,13 +31,16 @@ export default function Snow360WelcomeStudioMirror({ active, enabled = true, mob
 
   // This useFrame is mounted AFTER Snow64StartCeremony: it captures the posed
   // character after the current animation update and camera tween.
-  useFrame(({ gl, scene }, delta) => {
+  useFrame(({ gl, scene, camera: eye }, delta) => {
     // Studio framing (centering) is owned by Snow64StartCeremony.
     if (!active || !enabled || !root.current) {captureTime.current=0;return;}
+    // Nobody sees what it shows? Then it waits, and paints at once when it comes into view.
+    const pause = mirrorPause(glassShare(root.current, eye), mobile);
+    if (pause === Infinity) {captureTime.current=1;return;}
     // Avoid an extra full-resolution draw on every frame on weaker phones.
     if (mobile) {
       captureTime.current += Math.min(delta,0.05);
-      if (captureTime.current < 1/24) return;
+      if (captureTime.current < pause) return;
       captureTime.current = 0;
     }
     const mirror = root.current;

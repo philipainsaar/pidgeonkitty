@@ -1,4 +1,4 @@
-// The round heads of the six friends (components/snow360HeadShape.js): the friend, its eyelids and everything it wears share one shape.
+// The round heads of the seven friends (components/snow360HeadShape.js): the friend, its eyelids and everything it wears share one shape.
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -15,7 +15,9 @@ const apart = (a, b, i, j = i) => Math.hypot(a[3 * i] - b[3 * j], a[3 * i + 1] -
 test("every friend has a head shape of its own; without one everything stays exactly as it is", () => {
   assert.ok(CHARACTERS.every((friend) => hasHeadShape(`alien-${friend}`)));
   const places = Float32Array.from([0.4, 1, 0.1]);
-  assert.equal(new Set(CHARACTERS.map((friend) => onHeadShape(`alien-${friend}`, places).join())).size, CHARACTERS.length);
+  const own = CHARACTERS.filter((friend) => friend !== "lamb"); // the lamb has the bear's head, so it can wear the bear's hats
+  assert.equal(new Set(own.map((friend) => onHeadShape(`alien-${friend}`, places).join())).size, own.length);
+  assert.deepEqual(onHeadShape("alien-lamb", places), onHeadShape("alien-bear", places));
   assert.equal(onHeadShape(PLAIN, places), places);
   assert.equal(turnHeadShape(PLAIN, places, places), places);
   assert.equal(armLean(PLAIN), 0);

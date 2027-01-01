@@ -1,5 +1,5 @@
 // Puts the moves and the clothes fit into the game: node tools/character/control_rig/publish.mjs
-//   aliens_motion.json -> public/models/snow360-moves.glb       (one file for all six aliens)
+//   aliens_motion.json -> public/models/snow360-moves.glb       (one file for all seven aliens)
 //   clothes_fit.json   -> public/models/snow360-clothes-fit.json
 // Used by every rider with `wardrobe` in components/snow360RiderConfig.js. Run it again after fit.mjs or after changing a move.
 import fs from "node:fs"; import path from "node:path"; import { REPO } from "./glb.mjs";

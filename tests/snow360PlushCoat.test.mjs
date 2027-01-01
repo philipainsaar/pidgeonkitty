@@ -3,7 +3,7 @@ import test from "node:test";
 import * as THREE from "three";
 import sharp from "sharp";
 import { createPlushLayers, createPlushPace, plushLayerShown, plushReady, showPlushLayers, withPlushCoat } from "../components/snow360PlushCoat.js";
-import { TUFTS, VELVET, readPile } from "../components/snow360PlushFurs.js";
+import { TUFTS, VELVET, WOOL, readPile } from "../components/snow360PlushFurs.js";
 import { pressedFur } from "../components/snow360PlushPress.js";
 
 const FURS = [[TUFTS, { unit: 0.88 }], [VELVET, { unit: 0.88, velvet: true }], [VELVET, { unit: 0.88, velvet: true, strong: true }]];
@@ -166,6 +166,25 @@ test("far away only a few layers are drawn, up close all of them", () => {
   assert.doesNotThrow(() => showPlushLayers(new THREE.Group(), camera, 1000), "friends without fur");
 });
 
+test("wool costs a phone no more layers than short fur, and a laptop sees all of them", async () => {
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100), before = globalThis.window;
+  const count = (coat, plush, z) => {
+    const character = new THREE.Group(), mesh = friend({ unit: 0.88, velvet: true, ...plush }); character.add(mesh); character.userData.snow360Plush = coat.createPlushLayers(mesh);
+    camera.position.set(0, 1, z); camera.updateMatrixWorld(true); coat.showPlushLayers(character, camera, 760);
+    return character.userData.snow360Plush.filter((layer) => layer.visible).length;
+  };
+  try {
+    globalThis.window = { matchMedia: () => ({ matches: true }) };
+    const phone = await import("../components/snow360PlushCoat.js?phone");
+    for (const z of [5, 7, 9, 12, 20]) assert.ok(count(phone, { wool: true }, z) >= 1 && count(phone, { wool: true }, z) <= count(phone, {}, z) + 1, `${count(phone, { wool: true }, z)} layers of wool, ${count(phone, {}, z)} of short fur, ${z} m away`);
+    assert.ok(count(phone, { wool: true }, 1.2) <= WOOL.fewest);
+  } finally { globalThis.window = before; }
+  assert.equal(count({ createPlushLayers, showPlushLayers }, { wool: true }, 1.2), WOOL.layers);
+  const shader = { uniforms: {}, ...THREE.ShaderLib.physical }; withPlushCoat(friend({ unit: 0.88, velvet: true, wool: true }).material).onBeforeCompile(shader);
+  const short = shader.fragmentShader.indexOf("fromX = texture2D( uPlushHairs"), asks = shader.fragmentShader.lastIndexOf("if ( woolly < 1.0 )", short);
+  assert.ok(asks > 0 && short - asks < 200, "the short hairs are only looked up where they show");
+});
+
 test("slow computers get fewer layers, but short stops do not count", () => {
   const play = (pace, took, pictures, from = 0) => { let now = from, most; for (let i = 0; i < pictures; i++) most = pace(now += took(i)); return most; };
   assert.equal(play(createPlushPace(), () => 16.7, 900), TUFTS.layers);
@@ -197,4 +216,15 @@ test("the drawn velvet repeats without a seam and thins out evenly", async () =>
     assert.ok(Math.abs(above - (1 - level) / 0.8) < 0.02, `${above} of the fibres are higher than ${level}`);
   }
   assert.ok([light, soft].every((list) => list.length === width * height && list.every((v) => v >= 0 && v <= 1)));
+});
+
+test("clothes press thick wool by its own height at every point", () => {
+  const wide = 12, index = [], cloth = new Float64Array(2 * wide).fill(Infinity), wool = new Float32Array(2 * wide).fill(0.06);
+  for (let i = 0; i < wide - 1; i++) index.push(i, i + 1, i + wide, i + 1, i + wide + 1, i + wide);
+  for (const row of [0, wide]) { cloth[row] = 0.001; cloth[row + 11] = 0.05; wool[row + 11] = 0.02; wool[row + 10] = 0.02; }
+  const pressed = pressedFur({ tri: index }, cloth, wool);
+  assert.ok(pressed[0] > 0.99, "flat under tight cloth");
+  for (let i = 1; i < 8; i++) assert.ok(pressed[i] <= pressed[i - 1], "less and less further away");
+  assert.ok(pressed[5] > 0 && pressedFur({ tri: index }, cloth)[5] === 0, "high wool rises more slowly than short fur");
+  assert.equal(pressedFur({ tri: index }, cloth.map((far) => (far < 0.01 ? Infinity : far)), wool)[11], 0, "a cloth far above short wool does not touch it");
 });

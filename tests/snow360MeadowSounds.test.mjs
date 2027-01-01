@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMeadowSounds } from "../components/snow360MeadowSounds.js";
+import { createMeadowSounds, quivers } from "../components/snow360MeadowSounds.js";
 
 /** An AudioContext that only notes down what is asked of it. */
 function listening({ sampleRate = 48000 } = {}) {
@@ -40,4 +40,12 @@ test("a phone asks for some sound in reserve, a laptop does not", () => {
   const asked = [], was = globalThis.window; class Fake { constructor(options) { asked.push(options); Object.assign(this, listening({ sampleRate: options?.sampleRate })); } }
   try { for (const coarse of [true, false]) { globalThis.window = { AudioContext: Fake, matchMedia: (query) => ({ matches: coarse && query.includes("coarse") }) }; const sounds = createMeadowSounds(); sounds.wake(); sounds.dispose(); } } finally { if (was === undefined) delete globalThis.window; else globalThis.window = was; }
   assert.equal(asked.length, 2); assert.ok(asked[0].latencyHint >= 0.03 && asked[0].latencyHint <= 0.06); assert.equal(asked[0].sampleRate, 32000); assert.equal(asked[1], undefined);
+});
+
+test("the voice of the lamb quivers, keeps its tune, and its last note stays a moment", () => {
+  const tune = [[0, 1], [0.2, 1.4], [0.5, 1.1]], baa = quivers(tune);
+  assert.ok(baa.length > tune.length); assert.equal(baa[0][0], 0); assert.ok(baa.at(-1)[0] >= 0.5 && baa.at(-1)[0] < 0.7);
+  for (let i = 1; i < baa.length; i++) assert.ok(baa[i][0] > baa[i - 1][0], "never back in time");
+  const at = (t) => { const k = tune.findIndex(([when]) => when >= t), [a, b] = [tune[Math.max(0, k - 1)], tune[k < 0 ? tune.length - 1 : k]]; return a === b || b[0] === a[0] ? b[1] : a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]); };
+  for (const [t, high] of baa) assert.ok(Math.abs(high / at(Math.min(t, 0.5)) - 1) < 0.1, `${high} at ${t}`);
 });

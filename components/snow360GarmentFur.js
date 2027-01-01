@@ -116,6 +116,22 @@ function makeFurMaterial(source, fur, level) {
   return material;
 }
 
+const LAYER = /_Fur(?:Shell)?(\d+)$/;
+/** The layers of fluff among `meshes`, stack by stack and from the inside out: [[[mesh, ...], ...], ...]. Some are grown above, some are in the file. */
+export function fluffStacks(meshes) {
+  const stacks = new Map();
+  for (const mesh of meshes) {
+    const name = mesh.userData.furShell ? mesh.name : mesh.material.name, level = LAYER.exec(name); if (!level) continue;
+    const key = name.slice(0, level.index), stack = stacks.get(key) ?? stacks.set(key, new Map()).get(key);
+    (stack.get(+level[1]) ?? stack.set(+level[1], []).get(+level[1])).push(mesh);
+  }
+  return [...stacks.values()].map((stack) => [...stack].sort(([a], [b]) => a - b).map(([, layer]) => layer));
+}
+
+const ALL_FROM = 430; // pixels: twice as big as a friend stands in the Style Studio of a phone
+/** So many of `count` layers of fluff look like all of them when a metre is `metre` pixels long: half in the Style Studio of a phone, two from afar. */
+export const fluffWanted = (count, metre) => Math.min(count, Math.max(2, Math.ceil(count * metre / ALL_FROM)));
+
 /** Fur shells for one bound garment primitive, or [] when its material has no `fur` extras. */
 export function createFurShells(skinned, skeleton) {
   const fur = skinned.material?.userData?.fur;

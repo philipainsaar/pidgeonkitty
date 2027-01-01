@@ -29,7 +29,18 @@ const BEAT = 60 / 88;
 export const DANCE = { beats: 10, long: 5, low: [[0, 48], [1, 55], [2, 53], [3, 60], [4, 55], [5, 59], [6, 57], [7, 52], [8, 55], [9, 48]],
   tune: [[0, 79, 0.5], [0.5, 76, 0.5], [1, 79, 1], [2, 81, 0.5], [2.5, 77, 0.5], [3, 81, 1], [4, 83, 0.5], [4.5, 86, 0.5], [5, 91, 1], [6, 88, 0.5], [6.5, 84, 0.5], [7, 88, 0.5], [7.5, 84, 0.5], [8, 86, 0.5], [8.5, 83, 0.5], [9, 84, 1]] };
 /** How high the small voices are. */
-export const VOICES = { "alien-cat": 1.12, "alien-bear": 0.82, "alien-penguin": 1.2, "alien-koala": 1, "alien-kangaroo": 1.06, "alien-tiger": 0.9 };
+export const VOICES = { "alien-cat": 1.12, "alien-bear": 0.82, "alien-penguin": 1.2, "alien-koala": 1, "alien-kangaroo": 1.06, "alien-tiger": 0.9, "alien-lamb": 1.25 };
+/** Whose voice quivers, like a little "baa". */
+const BLEATS = new Set(["alien-lamb"]);
+/** The same tune, quickly going up and down a little; its last note stays a moment. */
+export function quivers(tune, much = 0.075, beat = 0.052) {
+  const [from] = tune[0], to = tune.at(-1)[0] + 0.16, points = [];
+  for (let k = 0, when = from; when < to; when = from + ++k * beat) {
+    const next = tune.findIndex(([at]) => at > when), [a, high] = tune[(next < 0 ? tune.length : next) - 1], [b, higher] = next < 0 ? [a + 1, high] : tune[next];
+    points.push([when, (high + ((higher - high) * (when - a)) / (b - a)) * (k ? 1 + (k % 2 ? much : -much) : 1)]);
+  }
+  return points;
+}
 
 /** For phones and tablets. ahead: seconds of sound in reserve (more would come too late after a tap); rate: samples a second; echo: seconds of the room, for one side; late: a sound starts so many seconds later, as several are made in one go, and one that starts in the past clicks */
 const LIGHT = { ahead: 0.03, rate: 32000, echo: 1, late: 0.02 }, touches = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
@@ -79,7 +90,7 @@ export function createMeadowSounds(context = null, light = touches()) {
   }
   /** A small voice: `tune` = [seconds, how high]. */
   function voice(at, who, tune, { strong = 0.075, long = 0.2 } = {}) {
-    const k = VOICES[who] ?? 1, base = 560 * k; tone(at, tune.map(([when, high]) => [when, base * high]), { type: "triangle", strong, up: 0.03, down: long, wet: 0.4 }); tone(at, tune.map(([when, high]) => [when, base * high * 2]), { strong: strong * 0.35, up: 0.03, down: long * 0.8, wet: 0.2 });
+    const k = VOICES[who] ?? 1, base = 560 * k; if (BLEATS.has(who)) tune = quivers(tune); tone(at, tune.map(([when, high]) => [when, base * high]), { type: "triangle", strong, up: 0.03, down: long, wet: 0.4 }); tone(at, tune.map(([when, high]) => [when, base * high * 2]), { strong: strong * 0.35, up: 0.03, down: long * 0.8, wet: 0.2 });
   }
 
   const PLAYS = {

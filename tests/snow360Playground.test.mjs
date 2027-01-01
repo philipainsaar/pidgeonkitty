@@ -187,7 +187,7 @@ test("nobody walks through a friend", () => {
 });
 
 test("a gift goes from paws to paws, is hugged and opened, and its friend is happy", () => {
-  for (const id of ["tiger", "koala", "penguin", "bear", "kangaroo"]) {
+  for (const id of ["tiger", "koala", "penguin", "bear", "kangaroo", "lamb"]) {
     const home = homesFor("alien-cat").find(({ who }) => who === `alien-${id}`), side = home.sits ? -1.9 : 1.9, all = visit(home.x + side * Math.sin(home.heading), home.z + side * Math.cos(home.heading), { heading: home.heading + (home.sits ? 0 : Math.PI) + 1.2 }), gift = loaded(all), f = all.who(id);
     all.does("give", f.x, f.z); const moves = [], held = [];
     const watch = () => { if (moves.at(-1) !== f.move.name) moves.push(f.move.name); held.push([gift.hold, gift.held ?? 0, all.friend.mode]); return f.got; };
@@ -196,7 +196,7 @@ test("a gift goes from paws to paws, is hugged and opened, and its friend is hap
     held.forEach(([, h], i) => { if (i) assert.ok(Math.abs(h - held[i - 1][1]) < 0.16, "never jumps"); });
     assert.ok(held.some(([, h, mode]) => mode === "give" && h > 0.4 && h < 0.6), "between both");
     assert.ok(Math.abs(Math.hypot(f.x - all.friend.place.x, f.z - all.friend.place.z) - GIVE.apart) < 0.05); assert.equal(all.friend.carries, null);
-    all.go(1.2); assert.equal(gift.opens, 1); assert.ok(NATURE[f.id].joy.includes(f.move.name), f.move.name); assert.deepEqual(all.friend.gifts, { given: 1, of: 5 });
+    all.go(1.2); assert.equal(gift.opens, 1); assert.ok(NATURE[f.id].joy.includes(f.move.name), f.move.name); assert.deepEqual(all.friend.gifts, { given: 1, of: 6 });
     assert.ok(all.go(16, {}, () => f.mode === "idle")); assert.ok(!all.go(2, {}, ({ offer }) => offer?.kind === "pick"), "an open gift is gone"); all.fine();
   }
 });
@@ -208,12 +208,12 @@ test("what is in the gifts exists, one for each", () => {
 
 test("when everybody has a gift they dance; then there are new ones in other places", () => {
   const homes = homesFor("alien-cat").map((home) => ({ ...home, got: home.who !== "alien-koala" })), all = visit(-1.5, -0.4, { homes });
-  all.go(0.2); assert.deepEqual(all.friend.gifts, { given: 4, of: 5 }); all.friend.again(); all.go(2); assert.equal(all.friend.gifts.given, 4, "not before the last one has its gift");
-  loaded(all); const koala = all.who("koala"); all.does("give", koala.x, koala.z); assert.ok(all.go(14, {}, ({ gifts }) => gifts.given === 5)); all.go(0.3);
+  all.go(0.2); assert.deepEqual(all.friend.gifts, { given: 5, of: 6 }); all.friend.again(); all.go(2); assert.equal(all.friend.gifts.given, 5, "not before the last one has its gift");
+  loaded(all); const koala = all.who("koala"); all.does("give", koala.x, koala.z); assert.ok(all.go(14, {}, ({ gifts }) => gifts.given === 6)); all.go(0.3);
   assert.ok(all.heard.includes("party")); assert.ok(all.friend.others.friends.filter(({ mode }) => mode === "joy").length >= 4);
   const before = all.friend.things.filter(({ size, tea }) => size && !tea).map(({ x, z }) => [x, z]); all.go(12); all.friend.again(); all.go(2);
   const gifts = all.friend.things.filter(({ size, tea }) => size && !tea); assert.equal(all.friend.gifts.given, 0); assert.ok(gifts.every(({ opens, shown }) => opens === undefined && shown === 1));
-  assert.equal(new Set(gifts.map(({ x, z }) => `${x},${z}`)).size, 5, "each in a place of its own"); assert.ok(gifts.every(({ x, z }, i) => Math.hypot(x - before[i][0], z - before[i][1]) > 1)); all.fine();
+  assert.equal(new Set(gifts.map(({ x, z }) => `${x},${z}`)).size, 6, "each in a place of its own"); assert.ok(gifts.every(({ x, z }, i) => Math.hypot(x - before[i][0], z - before[i][1]) > 1)); all.fine();
   // The next friend finds all of it: the one that was steered lives where it lived.
   const left = all.friend.leave(), next = createExplorer({ ...MEADOW, ...left, homes: settle(left.homes, "alien-koala", "alien-cat") }, lengths);
   assert.deepEqual(next.others.friends.map(({ id }) => id).sort(), IDS.filter((id) => id !== "alien-koala").sort());

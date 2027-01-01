@@ -47,10 +47,12 @@ const PADS = {
   kangaroo: [[0, -0.36, 0.42, 0.46], [0, 0.5, 0.25, 0.4], [0.5, 0.27, 0.19, 0.32, 0.2], [-0.48, 0.25, 0.15, 0.26, -0.2]],
   // penguin: three webbed toes with little claws
   penguin: [[0, -0.42, 0.42, 0.3], [-0.36, 0.2, 0.17, 0.55, -0.32], [0, 0.26, 0.18, 0.6], [0.36, 0.2, 0.17, 0.55, 0.32]],
+  // lamb: a little cloven hoof, two drops side by side
+  lamb: [[-0.35, 0.02, 0.3, 0.74, 0.13], [0.35, 0.02, 0.3, 0.74, -0.13]],
   hand: [[0, -0.2, 0.55, 0.42], [-0.62, 0.26, 0.21, 0.24, -0.4], [-0.23, 0.62, 0.22, 0.24, -0.1], [0.23, 0.62, 0.22, 0.24, 0.1], [0.62, 0.26, 0.21, 0.24, 0.4]],
   seat: [[-0.42, 0, 0.52, 0.86], [0.42, 0, 0.52, 0.86]],
 };
-export const PADS_OF = { "alien-bear": "bear", "alien-koala": "koala", "alien-kangaroo": "kangaroo", "alien-penguin": "penguin" };
+export const PADS_OF = { "alien-bear": "bear", "alien-koala": "koala", "alien-kangaroo": "kangaroo", "alien-penguin": "penguin", "alien-lamb": "lamb" };
 
 /** How far outside a five-pointed star. */
 const star = (x, z, r) => { const part = 0.4 * PI, a = ((atan2(x, z) + 6 * PI + part / 2) % part) - part / 2; return hypot(x, z) - r * (1 - 0.5 * (abs(a) / (part / 2)) ** 0.8); };

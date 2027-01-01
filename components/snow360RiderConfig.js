@@ -59,6 +59,14 @@ const riders = Object.freeze({
     scale: 1.36, bindingHeight: .169, offsetX: .16,
     wave: "Wave_Hello", plush: true, wardrobe: true,
   }),
+  "alien-lamb": Object.freeze({
+    id: "alien-lamb", name: "Alien Lamb",
+    // Built from the bear wardrobe GLB (tools/character/make_lamb.mjs): same rig, clips, body and node names; own ears and curly wool.
+    desktop: friendFile("alien-lamb"),
+    mobile: friendFile("alien-lamb"),
+    scale: 1.36, bindingHeight: .169, offsetX: .16,
+    wave: "Wave_Hello", plush: true, wardrobe: true,
+  }),
   pidgeonkitty: Object.freeze({
     id: "pidgeonkitty", name: "PidgeonKitty",
     desktop: "/models/pidgeonkitty-snowboard-v2.glb",
@@ -76,7 +84,7 @@ export function getSnow360Rider(id) {
 
 /**
  * The visible rider: the secret PidgeonKitty stays as is; otherwise the
- * Style Studio character (Alien Cat, Bear, Penguin, Koala, Kangaroo or Tiger) chosen with the outfit.
+ * Style Studio character (Alien Cat, Bear, Penguin, Koala, Kangaroo, Tiger or Lamb) chosen with the outfit.
  */
 export function resolveSnow360Rider(riderId, character) {
   if (riderId === "pidgeonkitty") return riders.pidgeonkitty;

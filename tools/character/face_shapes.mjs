@@ -317,7 +317,7 @@ async function makeGlass(file, eyes) {
 const args = process.argv.slice(2), take = (name) => { const at = args.indexOf(name); return at < 0 ? undefined : path.resolve(args.splice(at, 2)[1]); };
 const from = take("--from"), out = take("--out") ?? path.join(REPO, "public/models");
 for (const friend of args) if (!NOSES[friend]) throw new Error(`Unknown friend "${friend}". Known: ${CHARACTERS.join(", ")}`);
-for (const friend of args.length ? args : CHARACTERS) {
+for (const friend of args.length ? args : CHARACTERS.filter((one) => NOSES[one])) { // the lamb has the face of the bear (make_lamb.mjs)
   const file = openCharacter(`alien-${friend}`, from), eyes = eyesOf(file), notes = [...(SEATS.includes(friend) ? seatEyes(file, eyes) : []), ...(CALM_EARS.includes(friend) ? calmEars(file) : [])], nose = makeNose(file, friend, eyes);
   await makeGlass(file, eyes);
   file.pack(path.join(out, `alien-${friend}-wardrobe.glb`));

@@ -31,7 +31,7 @@ import { pressedFur } from "/components/snow360PlushPress.js";
 import { furOf } from "/components/snow360PlushFurs.js";
 import { OUTFITS } from "/tool/outfits.mjs";
 import { WRONG_SHADOWS, poseShape, isEyeShape, blinkPath, createLids } from "/tool/shapes.mjs";
-const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search), CHARS = ["alien-cat", "alien-bear", "alien-penguin", "alien-koala", "alien-kangaroo", "alien-tiger"]; let CHAR = Q.get("char") || "alien-cat";
+const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search), CHARS = ["alien-cat", "alien-bear", "alien-penguin", "alien-koala", "alien-kangaroo", "alien-tiger", "alien-lamb"]; let CHAR = Q.get("char") || "alien-cat";
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), cache = new Map(), load = u => cache.get(u) || cache.set(u, loader.loadAsync(u).catch(e => { cache.delete(u); throw e; })).get(u);      // a failed download is tried again next time
 const motion = await (await fetch(Q.get("motion") || "/art/aliens_motion.json")).json(), boardGlb = await load("/models/snow64-snowboard.glb");
 const getJson = (u, d) => fetch(u, { cache: "no-store" }).then(r => r.ok ? r.json() : d).catch(() => d);

@@ -12,7 +12,7 @@ import {
 } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { rememberRestPose } from "./snow360HeldItem.js";
-import { createFurShells } from "./snow360GarmentFur.js";
+import { createFurShells, fluffStacks } from "./snow360GarmentFur.js";
 import { createSway, createSwayBones, isSwayBone } from "./snow360HairSway.js";
 import { paintItem } from "./snow360Colours.js";
 import { withMetalShine } from "./snow360MetalShine.js";
@@ -142,6 +142,9 @@ function toRestSpace({ skeleton }, bind) {
   return new Matrix4().fromArray(bind[skeleton.bones[known].name]).multiply(skeleton.boneInverses[known]);
 }
 
+/** How high the wool of a lamb stands, for each point: the puff and its curls. */
+const woolOf = ({ attributes: { _puff: puff } }, fur) => puff && fur?.wool && Float32Array.from({ length: puff.count }, (_, i) => puff.getX(i) + (puff.getX(i) > 0 ? fur.wool.length : fur.length));
+
 /** One mesh, as plain arrays for snow360OutfitFit.js. The last two looks of a mesh are kept. `turning`: its surface may turn too. */
 function describe(mesh, shapes, bind, turning) {
   const known = described.get(mesh) || described.set(mesh, new Map()).get(mesh);
@@ -173,7 +176,7 @@ function readMesh(mesh, shapes, bind, turning) {
     }
   }
   return {
-    position, skinIndex, skinWeight, solid: solid(mesh.material), clear: !!mesh.material.userData?.foil?.clear, band: mesh.material.userData?.band, flat: !!mesh.material.userData?.patch, fur: furOf(mesh.material)?.length,
+    position, skinIndex, skinWeight, solid: solid(mesh.material), clear: !!mesh.material.userData?.foil?.clear, band: mesh.material.userData?.band, flat: !!mesh.material.userData?.patch, fur: furOf(mesh.material)?.length, wool: woolOf(geometry, furOf(mesh.material)),
     index: geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: at.count }, (_, i) => i),
     names: skeleton.bones.map((bone) => bone.name),
     toLocal: new Matrix3().setFromMatrix4(toRest.invert()).elements,
@@ -518,6 +521,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
   readyForSnow(character);
   character.traverse((mesh) => { if (mesh.isSkinnedMesh) settle(mesh); });
   character.userData.snow360Pieces = pieces; // the game measures them when the friend lies in the snow
+  const fluff = character.userData.snow360Fluff = groups.flatMap((group) => fluffStacks(group.children)); // showPlushLayers: phones draw fewer
   character.userData.snow360Antennae = dressed.antennae; // { free, outs }, each [left, right]: see createSnowPlay()
   character.userData.snow360Outline = dressed.outline; // the Style Studio camera fits it in
   tidyGarments(origin, dressed.pieces);
@@ -529,6 +533,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
     takeOff() {
       worn = false;
       if (character.userData.snow360Pieces === pieces) character.userData.snow360Pieces = null;
+      if (character.userData.snow360Fluff === fluff) character.userData.snow360Fluff = null;
       for (const group of groups) group.removeFromParent();
       for (const sway of sways) sway.dispose();
       for (const skeleton of skeletons) skeleton.dispose();

@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   WARDROBE_CATEGORIES, WARDROBE_CHARACTERS, WARDROBE_NODE_NAMES, resolveWardrobe,
-  wardrobeWearFor, isWardrobeItemAvailable, findWardrobeItem, WARDROBE_SLOTS, findWardrobeCategory, WARDROBE_THICK_CLOTHES, wardrobeItemSlot,
+  WARDROBE_FITTED_FROM, wardrobeWearFor, isWardrobeItemAvailable, findWardrobeItem, WARDROBE_SLOTS, findWardrobeCategory, WARDROBE_THICK_CLOTHES, wardrobeItemSlot,
 } from "../components/snow360WardrobeCatalog.js";
 import { WARDROBE_ARM_MORPHS, WARDROBE_BELT_MORPHS, WARDROBE_CAPE_MORPHS, WARDROBE_ROOM } from "../components/snow360WardrobeRoom.js";
 import {
   readSnow360Outfit, writeSnow360Outfit, SNOW360_OUTFIT_KEY, EMPTY_SNOW360_OUTFIT,
 } from "../components/snow360Wardrobe.js";
+
+/** Whose file of a fitted piece a friend wears: its own, or the bear's for the lamb, which has the same head. */
+const fittedTo = (character, id) => { const c = character.replace("alien-", ""); return c === "lamb" && !WARDROBE_FITTED_FROM[character].made.includes(id) ? "bear" : c; };
 
 const memory = () => {
   const values = new Map();
@@ -176,7 +179,7 @@ test("embroidered leggings: soft knit with their own motifs, for every character
   const start = (url) => { const bytes = fs.readFileSync(new URL(`../public${url}`, import.meta.url)); assert.ok(bytes.length < 1e6, `${url} is ${bytes.length} bytes`); return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()); };
   for (const id of PRINTED) {
     for (const { id: character } of WARDROBE_CHARACTERS) {
-      const urls = legwearUrls(resolveWardrobe({ legs: id }, character).urls), c = character.replace("alien-", "");
+      const urls = legwearUrls(resolveWardrobe({ legs: id }, character).urls), c = fittedTo(character, id);
       assert.deepEqual(urls, [`/models/${id}-${["bear", "penguin"].includes(c) ? c : "cat"}.glb`], character);
     }
     for (const c of ["cat", "bear", "penguin"]) {
@@ -362,7 +365,7 @@ test("helmet, visor, sunglasses: every character has its own fitted GLB", () => 
     assert.ok(fs.existsSync(new URL(`../public${item.image}`, import.meta.url)), item.image);
     for (const { id: character } of WARDROBE_CHARACTERS) {
       const { urls } = resolveWardrobe({ [slot]: id }, character);
-      assert.deepEqual(urls, [`/models/${id}-${character.replace("alien-", "")}.glb`]);
+      assert.deepEqual(urls, [`/models/${id}-${fittedTo(character, id)}.glb`]);
       assert.ok(fs.existsSync(new URL(`../public${urls[0]}`, import.meta.url)), urls[0]);
     }
   }
@@ -440,8 +443,8 @@ test("platform shoes raise the character (catalog lift)", () => {
 });
 
 test("festive demon: dress, boots and wings are one GLB each; glasses, horns, side ears and wings are worn together", () => {
-  for (const character of ["alien-cat", "alien-bear", "alien-penguin", "alien-koala", "alien-kangaroo", "alien-tiger"]) {
-    const c = character.replace("alien-", "");
+  for (const character of ["alien-cat", "alien-bear", "alien-penguin", "alien-koala", "alien-kangaroo", "alien-tiger", "alien-lamb"]) {
+    const c = fittedTo(character);
     const { urls, lift } = resolveWardrobe({ suit: "festive-demon-dress", shoes: "festive-demon-boots", hat: "festive-demon-hat",
       accessory: "festive-demon-ruby-glasses", horns: "festive-demon-horns", ears: "festive-demon-elf-ears", wings: "festive-demon-wings" }, character);
     assert.deepEqual([...urls].sort(), ["/models/festive-demon-boots.glb", "/models/festive-demon-dress.glb", `/models/festive-demon-elf-ears-${c}.glb`,
@@ -456,7 +459,7 @@ test("festive demon: dress, boots and wings are one GLB each; glasses, horns, si
 });
 
 test("raven gown: skirt, corset and fur collar are one GLB each for every character", () => {
-  for (const character of ["alien-cat", "alien-bear", "alien-penguin", "alien-koala", "alien-kangaroo", "alien-tiger"]) {
+  for (const character of ["alien-cat", "alien-bear", "alien-penguin", "alien-koala", "alien-kangaroo", "alien-tiger", "alien-lamb"]) {
     const { urls, morphs } = resolveWardrobe({ skirt: "raven-gown-skirt", top: "raven-gown-corset", scarf: "raven-gown-fur-collar" }, character);
     for (const id of ["raven-gown-skirt", "raven-gown-corset", "raven-gown-fur-collar"]) assert.ok(urls.includes(`/models/${id}.glb`), `${id} ${character}`);
     assert.equal(morphs.ShirtOn_Fit, 1, character);
@@ -471,7 +474,7 @@ test("rose ribbon: top, skirt, sleeves, leggings and shoes are one GLB each, hai
   for (const { id: character } of WARDROBE_CHARACTERS) {
     const { urls, lift } = resolveWardrobe({ top: "rose-ribbon-top", skirt: "rose-ribbon-skirt", gloves: "rose-ribbon-sleeves",
       legs: "rose-ribbon-leggings", shoes: "rose-ribbon-shoes", hat: "rose-ribbon-hair" }, character);
-    assert.deepEqual([...urls].sort(), [`/models/rose-ribbon-hair-${character.replace("alien-", "")}.glb`, "/models/rose-ribbon-leggings.glb",
+    assert.deepEqual([...urls].sort(), [`/models/rose-ribbon-hair-${fittedTo(character)}.glb`, "/models/rose-ribbon-leggings.glb",
       "/models/rose-ribbon-shoes.glb", "/models/rose-ribbon-skirt.glb", "/models/rose-ribbon-sleeves.glb", "/models/rose-ribbon-top.glb"], character);
     assert.equal(lift, 0.032, character);
   }
@@ -483,7 +486,7 @@ test("rose ribbon: top, skirt, sleeves, leggings and shoes are one GLB each, hai
 
 test("demonette princess: top, skirt, wristbands and wings are one GLB each, hair and horns are fitted per character", () => {
   for (const { id: character } of WARDROBE_CHARACTERS) {
-    const c = character.replace("alien-", "");
+    const c = fittedTo(character);
     const { urls } = resolveWardrobe({ top: "demonette-princess-top", skirt: "demonette-princess-skirt", gloves: "demonette-princess-wristbands",
       hat: "demonette-princess-hair", horns: "demonette-princess-horns", wings: "demonette-princess-wings" }, character);
     assert.deepEqual([...urls].sort(), [`/models/demonette-princess-hair-${c}.glb`, `/models/demonette-princess-horns-${c}.glb`,
@@ -722,4 +725,17 @@ test("backpack, bow and knit scarf lie on thick clothes, wings and each other in
   assert.deepEqual(glbTargetNames("/models/frost-scarf.glb"), ["CollarOn_Fit"]);
   assert.deepEqual(glbTargetNames("/models/star-fleece.glb"), ["PantsOn_Fit"]);
   assert.deepEqual(glbTargetNames("/models/snow-suit.glb"), ["BootsOn_Tuck"]);
+});
+
+test("the lamb wears the bear's clothes, and hoods of its own without holes for a bear's ears", () => {
+  const { made } = WARDROBE_FITTED_FROM["alien-lamb"];
+  const files = (item, character) => { const wear = wardrobeWearFor(item, character); return [wear?.url, wear?.held].filter(Boolean); };
+  for (const { items } of WARDROBE_CATEGORIES) for (const item of items.filter((one) => one.wear)) {
+    const mine = files(item, "alien-lamb"), its = files(item, "alien-bear");
+    assert.deepEqual(mine, made.includes(item.id) ? its.map((url) => url.replace("-bear.glb", "-lamb.glb")) : its, item.id);
+    for (const url of mine) assert.ok(fs.existsSync(new URL(`../public${url}`, import.meta.url)), url);
+    assert.equal(isWardrobeItemAvailable(item, "alien-lamb"), isWardrobeItemAvailable(item, "alien-bear"), item.id);
+  }
+  const fit = JSON.parse(fs.readFileSync(new URL("../public/models/snow360-clothes-fit.json", import.meta.url)));
+  for (const key of Object.keys(fit)) if (key.startsWith("alien-bear/")) assert.ok(fit[key.replace("bear", "lamb")], `${key} is fitted to the lamb too`);
 });

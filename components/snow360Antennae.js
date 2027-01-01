@@ -13,13 +13,14 @@ import { stalkRise } from "./snow360LegField.js";
 
 const FEET = [[-0.133, 1.329, 0.127], [0.138, 1.322, 0.124]]; // the bones, the same in all friends
 const BALL = [0.157, 1.645, 0.126], LOW_BALL = [0.127, 1.65, 0.127]; // the middle of the ball as modelled, right side
-const LOW = new Set(["alien-cat", "alien-bear"]);
+const LOW = new Set(["alien-cat", "alien-bear", "alien-lamb"]);
 const LEAST = 0.11;          // the bend is at least so far above the bone
 // at: the middle of each stalk just above the head (right side); half: half its thickness; out: where it leaves a pointed head;
 // folded: how far to the side and how far up its ball points when it lies on the back of the head, so that it rests there, clear of the ears
 const STALKS = {
   "alien-cat":      { at: [0.096, 1.43, 0.072],  half: 0.053, folded: [0.2, -0.5] },
   "alien-bear":     { at: [0.088, 1.43, 0.062],  half: 0.053, folded: [0.12, -0.5] },
+  "alien-lamb":     { at: [0.088, 1.43, 0.062],  half: 0.053, folded: [0.12, -0.5] },
   "alien-tiger":    { at: [0.132, 1.487, 0.089], half: 0.043, folded: [0.12, -0.45] },
   "alien-kangaroo": { at: [0.138, 1.45, 0.1],    half: 0.041, folded: [0.12, -0.7] },
   "alien-koala":    { at: [0.132, 1.44, 0.089],  half: 0.042, folded: [0.35, -0.55] },
