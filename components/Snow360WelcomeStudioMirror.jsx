@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { glassShare, mirrorPause } from "./snow360MirrorView.js";
+import { glassShare, mirrorPause, softColours } from "./snow360MirrorView.js";
 
 /**
  * One Canvas, one animated Alien Cat, two camera views.
@@ -23,11 +23,13 @@ export default function Snow360WelcomeStudioMirror({ active, enabled = true, mob
       stencilBuffer: false,
       samples: mobile ? 0 : 4, // smooth edges; the plush fur needs them for its fine hairs
     });
-    rt.texture.colorSpace = THREE.SRGBColorSpace;
-    return rt;
+    return softColours(rt);
   }, [mobile]);
 
-  useEffect(() => () => target.dispose(), [target]);
+  // Made by hand: as a JSX material React Three Fiber would turn the picture's linear colours into sRGB ones, and it would be too pale.
+  const glass = useMemo(() => new THREE.MeshBasicMaterial({ map: target.texture, toneMapped: false, side: THREE.DoubleSide }), [target]);
+
+  useEffect(() => () => { target.dispose(); glass.dispose(); }, [target, glass]);
 
   // This useFrame is mounted AFTER Snow64StartCeremony: it captures the posed
   // character after the current animation update and camera tween.
@@ -78,9 +80,8 @@ export default function Snow360WelcomeStudioMirror({ active, enabled = true, mob
         <boxGeometry args={[1.95, 2.63, 0.15]} />
         <meshStandardMaterial color="#ebcfe8" metalness={0.18} roughness={0.29} />
       </mesh>
-      <mesh position={[0, 0, 0.006]}>
+      <mesh position={[0, 0, 0.006]} material={glass}>
         <planeGeometry args={[1.78, 2.45]} />
-        <meshBasicMaterial map={target.texture} toneMapped={false} side={THREE.DoubleSide} />
       </mesh>
       <mesh position={[-0.94, 0, 0.045]}>
         <boxGeometry args={[0.11, 2.69, 0.12]} />
