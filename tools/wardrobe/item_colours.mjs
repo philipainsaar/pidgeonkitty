@@ -163,6 +163,21 @@ const BY_HAND = {
   "popgirl-tuft-jacket": ["main", 5, 0.21, 0.56], // the pink wool; the pictures stay
   "popgirl-tuft-slippers": ["main", 5, 0.21, 0.56], // the pink wool, not the blue sole
   "popgirl-tuft-hair": ["many", 6, 0.16, 0.52],
+  "surfpop-soda-hoodie": ["main", 12, 0.2, 0.55], // the raspberry cloth with its cherries; foam, leaves and ice stay
+  "surfpop-soda-corset": ["main", 20, 0.15, 0.6], // cherries, stripes and cords; the cream cloth stays
+  "surfpop-soda-shorts": ["main", 175, 0.07, 0.82], // the mint satin; soda and cherries stay
+  "surfpop-soda-sneakers": ["main", 8, 0.19, 0.6], // soda, toes and cherries; leather and mint stay
+  "surfpop-soda-hair": ["many", 12, 0.14, 0.6],
+  "surfpop-club-hoodie": ["main", 12, 0.21, 0.56], // the pink towel cloth; sun and palm stay
+  "surfpop-club-shorts": ["main", 205, 0.08, 0.48], // the teal corduroy; the flowers stay
+  "surfpop-club-sneakers": ["main", 12, 0.2, 0.56], // the pink suede
+  "surfpop-club-hair": ["many", 51, 0.13, 0.65],
+  "surfpop-club-glasses": ["many", 25, 0.18, 0.53], // frame and sunset turn together
+  "surfpop-club-necklace": ["many", 52, 0.15, 0.68],
+  "surfpop-shark-hoodie": ["main", 350, 0.225, 0.61], // the pink cloth; the sharks stay
+  "surfpop-shark-shorts": ["main", 223, 0.1, 0.5], // cloth and sharks; the bubble gum stays
+  "surfpop-shark-sneakers": ["main", 350, 0.22, 0.62], // the pink leather; the sharks stay
+  "surfpop-shark-hair": ["many", 235, 0.12, 0.65],
   "puffbeard-coat": ["main", 338, 0.08, 0.45], // the plum velvet and the red sash, the same for both; leather and gold stay
   "puffbeard-hat": ["main", 338, 0.08, 0.45],
 };
