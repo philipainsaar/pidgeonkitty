@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useGLTF } from "@react-three/drei";
+import { useGLTF, useProgress } from "@react-three/drei";
 import useSnow360Loading from "./useSnow360Loading";
 import SnowboardGame from "./SnowboardGame";
 import Snow64StartCeremony from "./Snow64StartCeremony";
@@ -23,6 +23,13 @@ import Snow360Picture from "./Snow360Picture";
 import Snow360SlopeMenu, { Way } from "./Snow360SlopeMenu";
 import { MUSIC, useSwitch } from "./snow360Switches";
 import { WARDROBE_CHARACTERS } from "./snow360WardrobeCatalog";
+import { loadQuietly } from "./snow360QuietLoads";
+
+/** What three.js is loading at the moment, for loadQuietly(). */
+const LOADS = {
+  wanted: () => { const { active, item } = useProgress.getState(); return active ? item : null; },
+  watch: (call) => useProgress.subscribe(call), ready: (url) => useGLTF.preload(url),
+};
 
 // The original gameplay scene loads behind the welcome. The intro camera and
 // rider animations stay exactly as before; the visual changes are CSS only.
@@ -99,12 +106,17 @@ export default function Snow64Welcome(){
     let outfit=EMPTY_SNOW360_OUTFIT;
     try {outfit=readSnow360Outfit(window.localStorage);} catch {}
     setStudioOutfit(outfit);
-    // Warm both wardrobe characters so Cat/Bear switching is instant.
-    for(const c of WARDROBE_CHARACTERS) useGLTF.preload(getSnow360Rider(c.id).desktop);
     setStudioAnimation("Idle_Breathe");setStudioPlaying(true);setStudioView("front");
     setStudioYaw(0);setStudioZoom(1);setStudioMirror(true);
     setMenuOpen(false);setStudioOpen(true);
   },[]);
+  // The other friends come in the background, so that changing between them is quick; the one that is tapped goes first.
+  const otherFriends=useRef(new Set(WARDROBE_CHARACTERS.map(({id})=>getSnow360Rider(id).desktop)));
+  useEffect(()=>{
+    if(!studioOpen)return undefined;
+    otherFriends.current.delete(getSnow360Rider(studioOutfit.character).desktop); // already on the screen
+    return loadQuietly(otherFriends.current,LOADS);
+  },[studioOpen]); // `studioOutfit` is set together with it
   const closeStudio=useCallback(()=>setStudioOpen(false),[]);
   const saveStudio=useCallback(()=>{
     let saved;
