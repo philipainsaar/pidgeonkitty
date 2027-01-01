@@ -16,11 +16,12 @@ import { handheld } from "./snow360Thumbs";
 import Snow360MeadowFriend from "./Snow360MeadowFriend";
 import Snow360LoadingScreen from "./Snow360LoadingScreen";
 import Snow360StyleStudioPanel from "./Snow360StyleStudioPanel";
+import Snow360StudioCircles from "./Snow360StudioCircles";
 import useSnow360Loading from "./useSnow360Loading";
 import { WARDROBE_CHARACTERS } from "./snow360WardrobeCatalog";
 import { EMPTY_SNOW360_OUTFIT, readSnow360BrowserOutfit, writeSnow360Outfit } from "./snow360Wardrobe";
 import { likesMove } from "./snow360FriendMoments";
-import { BACK, START } from "./snow360Meadow";
+import { BACK, MEADOW, START } from "./snow360Meadow";
 import { createMeadowSounds } from "./snow360MeadowSounds";
 import { createDay } from "./snow360MeadowDay";
 import { paintHaze } from "./Snow360MeadowDeep";
@@ -153,6 +154,7 @@ const World = memo(function World({ mobile, sharp, onSharp, lit, onLit, there, f
     <Suspense fallback={null}>
       <Snow360MeadowScenery mobile={mobile} />
       <StartsEarly /><Spares />
+      <Snow360StudioCircles ground={MEADOW.ground} />
       <Snow360RiderBoundary key={friendId} onError={onFails}>
         <Suspense fallback={null}>
           <Snow360MeadowFriend friendId={friendId} outfit={outfit} mobile={mobile} controls={controls} memory={memory} trails={trails} sounds={sounds} day={day} {...tells} />

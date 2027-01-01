@@ -31,6 +31,7 @@ import Snow360MeadowLamps from "./Snow360MeadowLamps";
 import { settle } from "./snow360Neighbours";
 import { BED, onJelly } from "./snow360Toys";
 import { FLIGHT } from "./snow360Sky";
+import { STUDIO_RING } from "./snow360StudioRing.js";
 import { frameFriend, glide, slideView } from "./snow360StudioFrame";
 
 /** Behind everything round: the heavier, the deeper and the wider it sinks in. */
@@ -404,6 +405,7 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
       const shot = frameFriend({ vw: width, vh: height, room: room0, tanV: Math.tan(THREE.MathUtils.degToRad(19)), stored: Math.max(0.5, Math.min(1.5, tall)), outline: outline?.map(([x, y, z]) => [x, y, -z]), dir: { x: -Math.sin(a) * Math.cos(up), y: Math.sin(up), z: -Math.cos(a) * Math.cos(up) } });
       if (now.shot && tent.open) glide(now.shot, shot, dt); else if (tent.open) now.shot = shot;
       if (now.shot) {
+        STUDIO_RING.at = { x: place.x, y: place.y - SINKS, z: place.z, tall: Math.max(0.5, Math.min(1.5, tall)), ready: k };
         const { middle, distance, turn, rise } = now.shot, from = tent.turn + turn, far = distance * (input.dressing?.zoom ?? 1), high = place.y - SINKS + middle; look.yaw = tent.turn + Math.PI; look.pitch = 0.12; look.rest = 0.5;
         camera.position.lerp(v.set(place.x + Math.sin(from) * Math.cos(rise) * far, high + Math.sin(rise) * far, place.z + Math.cos(from) * Math.cos(rise) * far), k); camera.lookAt(v.set(place.x, high, place.z).lerp(now.at, 1 - k));
         camera.fov = THREE.MathUtils.lerp(camera.fov, 38, k); slideView(camera, now.shot, width, height, k); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
