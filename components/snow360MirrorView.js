@@ -1,4 +1,4 @@
-import { Vector3 } from "three";
+import { LinearSRGBColorSpace, Vector3 } from "three";
 
 /**
  * When the mirror of the Style Studio is painted (Snow360WelcomeStudioMirror.jsx). It shows the whole scene once more, which is a lot of work
@@ -20,3 +20,16 @@ export function glassShare(mirror, eye) {
 
 /** Seconds from one picture in the mirror to the next: none while nobody sees the glass, two a second for a sliver of it on a phone. */
 export const mirrorPause = (share, mobile) => (share === 0 ? Infinity : !mobile ? 0 : share < SLIVER ? 0.5 : 1 / 24);
+
+/**
+ * Makes the picture in the mirror as soft as the picture on the screen. three.js softens bright colours (tone mapping) only on the screen and
+ * in pictures for VR glasses, not in any other picture, so pastel clothes came out loud and the cream lamb yellow. Said to be one for VR glasses, the
+ * picture gets the same softening, material by material: the sky and the clouds do without it here as there. Its numbers stay linear for
+ * three.js, and the graphics chip keeps them the way pictures are kept, fine enough for the dark tones.
+ */
+export function softColours(target) {
+  target.isXRRenderTarget = true;
+  target.texture.colorSpace = LinearSRGBColorSpace;
+  target.texture.internalFormat = "SRGB8_ALPHA8";
+  return target;
+}
