@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import "./snow360SparedLight";
@@ -9,6 +9,7 @@ import EvenBeat from "./Snow360EvenBeat";
 import Snow360RiderBoundary from "./Snow360RiderBoundary";
 import Snow360MeadowScenery from "./Snow360MeadowScenery";
 import Snow360Picture from "./Snow360Picture";
+import { buttonPicture } from "./snow360Pictures";
 import Snow360MeadowMenu, { FOR_TWO, TRICKS } from "./Snow360MeadowMenu";
 import Snow360MeadowThumbs, { Hold, tap } from "./Snow360MeadowThumbs";
 import { handheld } from "./snow360Thumbs";
@@ -131,12 +132,42 @@ function Pace({ lit, onSharp }) {
   return null;
 }
 
+/** A button of clear glass with a picture and no words; those are for screen readers and under the mouse, with its key (`by`). All pictures: snow360Pictures.js. */
+const Glass = ({ says, kind, by, className = "", ...props }) => <Hold className={`s360-m-glass ${className}`} aria-label={says} title={by ? `${says} (${by})` : undefined} {...props}><Snow360Picture name={buttonPicture(says, kind)} /></Hold>;
+
+/**
+ * The 3D world. The page around it changes all the time (a button that says something else, one more star), and every time the whole world was gone
+ * through once more, up to 40 milliseconds: in a game of tennis at every single stroke. So it only looks again when something of its own is different.
+ * `tells`: what the friend tells the page, always the same functions.
+ */
+const World = memo(function World({ mobile, sharp, onSharp, lit, onLit, there, friendId, outfit, controls, memory, trails, sounds, day, sky, tells, onFails }) {
+  return <Canvas shadows="percentage" frameloop={mobile ? "never" : "always"} dpr={mobile ? sharp : [1, 1.6]} camera={{ position: [0, 2.6, -13], fov: 42, near: 0.08, far: 260 }}
+    gl={{ antialias: true, powerPreference: "high-performance" }}>
+    <color attach="background" args={["#d9e3f1"]} /><fog attach="fog" args={["#d9e3f1", 26, 92]} />
+    <Snow64HDRSky stateRef={sky} mobile={mobile} last />
+    {mobile && <EvenBeat />}{mobile && <Pace lit={lit} onSharp={onSharp} />}
+    {lit && wantsSpeed() && <Snow360MeadowSpeed />}
+    <Light controls={controls} day={day} sky={sky} />
+    {!lit && <Prepares there={there} onLit={onLit} />}
+    {lit && <LooksRound controls={controls} />}
+    <Suspense fallback={null}>
+      <Snow360MeadowScenery mobile={mobile} />
+      <StartsEarly /><Spares />
+      <Snow360RiderBoundary key={friendId} onError={onFails}>
+        <Suspense fallback={null}>
+          <Snow360MeadowFriend friendId={friendId} outfit={outfit} mobile={mobile} controls={controls} memory={memory} trails={trails} sounds={sounds} day={day} {...tells} />
+        </Suspense>
+      </Snow360RiderBoundary>
+    </Suspense>
+  </Canvas>;
+});
+
 export default function Snow360Meadow() {
   const controls = useRef(null), memory = useRef(null), trails = useRef([]), sky = useRef({ t: 40, night: 0 }), [day] = useState(createDay), [dark, setDark] = useState(false), page = useRef(null), stick = useRef(null), fingers = useRef(new Map());
   controls.current ??= createControls();
   const [sounds] = useState(createMeadowSounds), [loud, setLoud] = useState(true);
   const [outfit, setOutfit] = useState(null), [friendId, setFriendId] = useState(null), [mobile, setMobile] = useState(null), [touch, setTouch] = useState(false);
-  const [offer, setOffer] = useState(null), [near, setNear] = useState(0), [next, setNext] = useState("Jump"), [extra, setExtra] = useState(null), [water, setWater] = useState({ does: null, swims: false }), [stars, setStars] = useState(null), [trick, setTrick] = useState(null), [here, setHere] = useState(null), [sneaks, setSneaks] = useState(false), [gifts, setGifts] = useState({ given: 0, of: 5 }), [broken, setBroken] = useState(false);
+  const [offer, setOffer] = useState(null), [near, setNear] = useState(0), [next, setNext] = useState("Jump"), [extra, setExtra] = useState(null), [water, setWater] = useState({ does: null, swims: false }), [stars, setStars] = useState(null), [score, setScore] = useState(null), [trick, setTrick] = useState(null), [here, setHere] = useState(null), [sneaks, setSneaks] = useState(false), [gifts, setGifts] = useState({ given: 0, of: 5 }), [broken, setBroken] = useState(false);
   const [leaving, setLeaving] = useState(false); // on the way to the slope
   const [sharp, setSharp] = useState(1.25); // dots for one unit of the page, on phones and tablets
   const [all, setAll] = useState(false); // the other friends are there, too
@@ -232,29 +263,12 @@ export default function Snow360Meadow() {
   const onAway = useCallback(() => { keeps(); setLeaving(true); setTimeout(() => window.location.assign(SLOPE), 620); }, [keeps]);
   const ready = useCallback((id) => setHere(id), []), allHere = useCallback(() => setAll(true), []), fails = useCallback(() => setBroken(true), []);
   useEffect(() => { if (here === null || all) return; const late = setTimeout(allHere, OTHERS * 1000); return () => clearTimeout(late); }, [here, all, allHere]);
+  const tells = useMemo(() => ({ onDressing, onOffer: setOffer, onNear: setNear, onNext: setNext, onDips, onExtra: setExtra, onStars: setStars, onScore: setScore, onTrick: setTrick, onGifts: setGifts, onAway, onReady: ready, onAllHere: allHere }), [onDressing, onDips, onAway, ready, allHere]);
   const friends = WARDROBE_CHARACTERS, current = friends.find(({ id }) => id === friendId);
 
-  return <><main ref={page} className={dressing ? "s360-m s360-m-tent" : "s360-m"} data-touch={touch || undefined}>
+  return <><main ref={page} className={dressing ? "s360-m s360-m-tent" : "s360-m"} data-touch={touch || undefined} data-match={score ? "" : undefined}>
     <div className="s360-m-view" {...turn}>
-      {mobile !== null && friendId && <Canvas shadows="percentage" frameloop={mobile ? "never" : "always"} dpr={mobile ? sharp : [1, 1.6]} camera={{ position: [0, 2.6, -13], fov: 42, near: 0.08, far: 260 }}
-        gl={{ antialias: true, powerPreference: "high-performance" }}>
-        <color attach="background" args={["#d9e3f1"]} /><fog attach="fog" args={["#d9e3f1", 26, 92]} />
-        <Snow64HDRSky stateRef={sky} mobile={mobile} last />
-        {mobile && <EvenBeat />}{mobile && <Pace lit={lit} onSharp={setSharp} />}
-        {lit && wantsSpeed() && <Snow360MeadowSpeed />}
-        <Light controls={controls} day={day} sky={sky} />
-        {!lit && <Prepares there={(here !== null && all) || broken} onLit={onLit} />}
-        {lit && <LooksRound controls={controls} />}
-        <Suspense fallback={null}>
-          <Snow360MeadowScenery mobile={mobile} />
-          <StartsEarly /><Spares />
-          <Snow360RiderBoundary key={friendId} onError={fails}>
-            <Suspense fallback={null}>
-              <Snow360MeadowFriend friendId={friendId} outfit={outfit} mobile={mobile} controls={controls} memory={memory} trails={trails} sounds={sounds} day={day} onDressing={onDressing} onOffer={setOffer} onNear={setNear} onNext={setNext} onDips={onDips} onExtra={setExtra} onStars={setStars} onTrick={setTrick} onGifts={setGifts} onAway={onAway} onReady={ready} onAllHere={allHere} />
-            </Suspense>
-          </Snow360RiderBoundary>
-        </Suspense>
-      </Canvas>}
+      {mobile !== null && friendId && <World mobile={mobile} sharp={sharp} onSharp={setSharp} lit={lit} onLit={onLit} there={(here !== null && all) || broken} friendId={friendId} outfit={outfit} controls={controls} memory={memory} trails={trails} sounds={sounds} day={day} sky={sky} tells={tells} onFails={fails} />}
     </div>
 
     <Snow360MeadowMenu tricks={TRICKS.filter(([move]) => likesMove(move, outfit))} near={near} touch={touch} onTrick={(move) => { controls.current.trick = move; controls.current.sneaks = false; setSneaks(false); }} friends={friends} friendId={friendId} onFriend={setFriendId}
@@ -262,37 +276,37 @@ export default function Snow360Meadow() {
     {trick && <p key={trick.id} className={trick.spree ? "s360-m-trick s360-m-spree" : "s360-m-trick"} role="status"><span className="s360-m-said">{trick.name}{trick.combo > 1 && `, ${trick.combo} in a row`}{trick.spree && `, star shower, ${trick.total} stars`}</span>
       {trick.row.length > 0 && <small>{pictures(trick.row)}</small>}<b><Snow360Picture name={trick.icon} /></b><i>{pictures(Array(trick.stars).fill("star"))}</i>{trick.spree && <em>{pictures(SHOWER)}</em>}</p>}
     {touch && <Snow360MeadowThumbs controls={controls} stick={stick} starts={opened} stays={sneaks}>
-      {water.does || water.swims ? <Hold controls={controls} does="crouch" className="s360-m-small" disabled={!water.does}>{water.does ?? "Dive"}</Hold> : <button type="button" aria-pressed={sneaks} className="s360-m-small" {...tap(() => { controls.current.sneaks = !controls.current.sneaks; setSneaks(controls.current.sneaks); })}>{sneaks ? "Get up" : "Duck"}</button>}
-      <Hold controls={controls} does="jump" className="s360-m-jump">{next}</Hold>
+      {water.does || water.swims ? <Glass controls={controls} does="crouch" disabled={!water.does} says={water.does ?? "Dive"} /> : <button type="button" aria-pressed={sneaks} aria-label={sneaks ? "Get up" : "Duck"} className="s360-m-glass" {...tap(() => { controls.current.sneaks = !controls.current.sneaks; setSneaks(controls.current.sneaks); })}><Snow360Picture name={buttonPicture(sneaks ? "Get up" : "Duck")} /></button>}
+      <Glass controls={controls} does="jump" className="s360-m-jump" says={next} />
     </Snow360MeadowThumbs>}
     <div className="s360-m-offers" data-always={offer?.kind === "sit" && !extra ? "" : undefined}>
-      {offer && <Hold controls={controls} does="action" className="s360-m-offer">{!touch && <kbd>E</kbd>}{offer.label}</Hold>}
-      {extra && <Hold controls={controls} does="extra" className={extra === "Hyper speed" ? "s360-m-offer s360-m-hyper" : "s360-m-offer"}>{!touch && <kbd>Q</kbd>}{extra === "Hyper speed" && <><Snow360Picture name="hyper" /> </>}{extra}</Hold>}
+      {offer && !(touch && offer.kind === "hit") && <Glass controls={controls} does="action" says={offer.label} kind={offer.kind} by={touch ? null : "E"} />}
+      {extra && <Glass controls={controls} does="extra" says={extra} className={extra === "Hyper speed" ? "s360-m-hyper" : ""} by={touch ? null : "Q"} />}
     </div>
+    {score && <p className="s360-m-score" role="status" aria-label={`Tennis, ${score.own} to ${score.cloud}`}>{[[friendId, score.own], ["cloudy", score.cloud]].map(([who, points]) => <span key={who}><Snow360Picture name={who} />{Array.from({ length: score.to }, (_, i) => <i key={i} data-lit={i < points || undefined}><Snow360Picture name="point" /></i>)}</span>)}</p>}
     {stars && <p className={stars.caught === stars.of ? "s360-m-stars s360-m-bow" : "s360-m-stars"} role="status" aria-label={`${stars.caught} of ${stars.of} stars`}>{stars.caught === stars.of ? pictures(ALL_CAUGHT) : Array.from({ length: stars.of }, (_, i) => <i key={i} data-lit={i < stars.caught || undefined}><Snow360Picture name="star" /></i>)}</p>}
-    {!touch && water.swims && <p className="s360-m-keys"><kbd>W A S D</kbd> swim <kbd>Shift</kbd> fast {water.does === "Down" ? <><kbd>C</kbd> deeper <kbd>Space</kbd> up, with <kbd>Shift</kbd> a dolphin leap</> : <><kbd>C</kbd> dive <kbd>Shift</kbd> + <kbd>Space</kbd> dolphin leap</>} <kbd>N</kbd> night</p>}
-    {!touch && !water.swims && <p className="s360-m-keys"><kbd>W A S D</kbd> walk <kbd>Shift</kbd> run <kbd>Space</kbd> jump, again to glide <kbd>C</kbd> duck {!extra && <><kbd>Q</kbd> roll </>}<kbd>1–5</kbd> tricks {near === 2 && <><kbd>6</kbd> hug <kbd>7</kbd> high five </>}<kbd>N</kbd> night</p>}
     <h1 className="s360-m-said">SNOW360, the snow meadow</h1>
     <Arrival there={lit} onOpen={onOpen} />
     {leaving && <Snow360LoadingScreen enters ready={false} percent={0} started={false} />}
     {here !== friendId && <p className="s360-m-wait" role="status">{broken ? "The friend could not come. Please load the page again." : `${current?.short ?? "Your friend"} is on the way…`}</p>}
 
     <style>{`
-      .s360-m{position:fixed;inset:0;overflow:hidden;background:#d9e3f1;font-family:Fredoka,var(--snow360-fredoka),system-ui,sans-serif;font-weight:700;color:#5b4676;touch-action:none;user-select:none;-webkit-user-select:none}
+      .s360-m{position:fixed;inset:0;overflow:hidden;background:#d9e3f1;font-family:Fredoka,var(--snow360-fredoka),system-ui,sans-serif;font-weight:700;color:#5b4676;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
       ${MENU_STYLE}
       .s360-m-wardrobe{position:fixed;inset:0;pointer-events:none}.s360-m-tent>:not(.s360-m-view,style,.s360-m-wait){display:none!important}
       .s360-m-view{position:absolute;inset:0;cursor:grab;touch-action:none}.s360-m-view:active{cursor:grabbing}
       .s360-m-offers{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 52px);translate:-50% 0;display:flex;gap:10px;width:max-content}
-      .s360-m-offer{white-space:nowrap;padding:12px 20px;font-size:17px!important;display:flex;gap:10px;align-items:center}
-      .s360-m .s360-m-hyper{background:linear-gradient(100deg,#ffb3d1e6,#ffe3a6e6 32%,#b4ecc8e6 60%,#b5cbffe6)}
+      .s360-m-offers .s360-m-glass{animation:s360-m-comes .28s cubic-bezier(.2,1.5,.4,1)}@keyframes s360-m-comes{0%{opacity:0;transform:scale(.5)}}
+      .s360-m .s360-m-glass.s360-m-hyper{background:linear-gradient(100deg,#ffb3d199,#ffe3a699 32%,#b4ecc899 60%,#b5cbff99)}
       .s360-m-stars{position:absolute;left:50%;top:max(14px,env(safe-area-inset-top));translate:-50% 0;margin:0;padding:10px 20px;border-radius:999px;border:1.5px solid var(--edge);background:#ffffffb8;box-shadow:var(--drop);font-size:19px;white-space:nowrap;pointer-events:none}.s360-m-bow{background:linear-gradient(100deg,#ffb3d1f0,#ffe3a6f0 32%,#b4ecc8f0 60%,#b5cbfff0)}
+      .s360-m-score{position:absolute;left:max(14px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));margin:0;display:grid;gap:3px;padding:8px 14px 9px 10px;border-radius:22px;border:1.5px solid var(--edge);background:linear-gradient(150deg,#ffffffe0,#f6eeffcc);box-shadow:var(--drop);font-size:15px;line-height:1.25;white-space:nowrap;pointer-events:none}
+      .s360-m-score span{display:inline-flex;gap:3px;align-items:center}.s360-m-score>span>span:first-child,.s360-m-score>span>img:first-child{font-size:21px;margin-right:4px}.s360-m-score i{font-style:normal;opacity:.5;filter:grayscale(1) brightness(.82)}.s360-m-score i[data-lit]{opacity:1;filter:none;animation:s360-m-comes .4s cubic-bezier(.2,1.8,.4,1)}
+      @media (max-width:700px){.s360-m[data-match] .s360-m-trick{margin-top:82px}}
       .s360-m-trick{position:absolute;left:50%;top:max(16px,env(safe-area-inset-top));translate:-50% 0;margin:0;display:grid;justify-items:center;gap:2px;font-size:16px;line-height:1.15;white-space:nowrap;pointer-events:none;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 9px #ffffffd9);animation:s360-m-pop 1.9s cubic-bezier(.2,1.2,.4,1) forwards}
       .s360-m-trick b{font-weight:400;font-size:2.1em;line-height:1.1}.s360-m-trick small{font-size:.9em;letter-spacing:.12em;opacity:.9}.s360-m-trick i,.s360-m-trick em{font-style:normal;font-size:.85em;letter-spacing:.06em}.s360-m-trick em{font-size:1.15em}
       .s360-m-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.s360-m-stars i{font-style:normal;opacity:.28;filter:grayscale(1)}.s360-m-stars i[data-lit]{opacity:1;filter:none}.s360-m-spree{animation-duration:3.2s}
       @keyframes s360-m-pop{0%{opacity:0;transform:translateY(18px) scale(.6)}14%{opacity:1;transform:none}72%{opacity:1;transform:translateY(-3px)}100%{opacity:0;transform:translateY(-16px)}}
       @media (prefers-reduced-motion:reduce){@keyframes s360-m-pop{0%,80%{opacity:1}100%{opacity:0}}}
-      .s360-m kbd{font:inherit;font-size:.86em;padding:3px 8px;border-radius:8px;background:#ffffffb8;box-shadow:0 1px 0 #b9add6}
-      .s360-m-keys{position:absolute;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));margin:0;text-align:center;font-size:13.5px;color:#66548a;pointer-events:none;text-shadow:0 0 8px #fff,0 0 3px #fff}.s360-m-keys kbd{margin-left:12px}
       .s360-m-wait{position:absolute;left:50%;top:50%;translate:-50% -50%;margin:0;padding:14px 22px;border-radius:999px;background:#ffffffc4;box-shadow:var(--drop);font-size:17px;pointer-events:none;white-space:nowrap}
       .s360-m-offers{transition:opacity .35s}.s360-m:has(.s360-m-thumbs:not([data-awake])) .s360-m-offers[data-always]{opacity:0;pointer-events:none}
       .s360-m[data-touch] .s360-m-offers{bottom:calc(max(26px,env(safe-area-inset-bottom)) + 150px)}

@@ -13,6 +13,7 @@ import { picturesOf, sendsEarly } from "./snow360EarlyPictures";
 import { REACH, push } from "./snow360Thumbs";
 import Snow360SlopeMenu, { Way } from "./Snow360SlopeMenu";
 import Snow360SlopeThumbs from "./Snow360SlopeThumbs";
+import { Snow360ControlsInfo } from "./Snow360Controls";
 import { farPoints, farPointsKnown, reach } from "./snow360FarPoints";
 import { createSnow360PlushResponse, snow360GripResponse } from "./snow360PlushPhysics";
 import { snowSurfaceAt, sweptRockHit, sweptRampSideHit, sweptAirRampContact } from "./snow64Collision";
@@ -3785,7 +3786,8 @@ export default function SnowboardGame({rider="alien-cat",onRiderChange,onRiderSt
           {riderError && <div role="alert">The rider could not load. <button type="button" onClick={retryRider}>Retry rider</button></div>}
         </div>}
         <div style={{fontSize:22,fontStyle:"italic",fontWeight:1000,color:"#ffe395",animation:"snowboardPulse 1.7s ease-in-out infinite"}}>{!riderReady?"LOADING RIDER…":phase==="ready"?"TAP / CLICK ANYWHERE TO START":phase==="paused"?"TAP / CLICK ANYWHERE TO RESUME":"TAP / CLICK ANYWHERE TO RESTART"}</div>
-        <p style={{fontSize:11,color:"#b3dbe9",lineHeight:1.7,margin:"22px 0 0"}}>{mobile ? <>LEFT HALF: DRAG TO CARVE · DRAG UP TO TUCK<br/>{gameMode==="token"?"RIGHT HALF: TAP TO OLLIE · NO TRICKS":trickMode==="draw"?"RIGHT HALF: TAP TO JUMP · AIR TAP = GRAB · FLICK OR DRAW TRICKS":"RIGHT HALF: TAP TO JUMP · USE THE ICONS FOR ALL TRICKS"}</> : <>A / D = CARVE &nbsp; • &nbsp; W = TUCK &nbsp; • &nbsp; SPACE = OLLIE · SHIFT+SPACE = POWER<br/>{gameMode==="token"?"TOKENS SCORE · 3 LIVES · NO TRICKS":trickMode==="draw"?"1–0 / F = TRICKS":"TAP ICON BUTTONS OR USE 1–0 / F FOR TRICKS"} &nbsp; • &nbsp; C = CAMERA &nbsp; • &nbsp; P = PAUSE</>}</p>
+        {/* No keys and no words about the controls here: they are behind the small "i". */}
+        <Snow360ControlsInfo place="slope" touch={mobile===true} tricks={gameMode==="token"?false:trickMode} />
       </div>
     </div>}
     {phase==="playing" && <FollowCameraDragArea cameraOrbitRef={cameraOrbit} mobile={mobile} />}

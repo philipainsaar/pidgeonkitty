@@ -1,5 +1,6 @@
 "use client";
 
+import Snow360Controls from "./Snow360Controls";
 import Snow360Menu from "./Snow360Menu";
 import { tap } from "./Snow360MeadowThumbs";
 import Snow360Picture from "./Snow360Picture";
@@ -20,7 +21,7 @@ export default function Snow360SlopeMenu({ open, onOpen, stays, name, place, tou
   const [music, turnMusic] = useSwitch(MUSIC), [bare, turnBare] = useSwitch(BARE);
   return <div className="s360-m-on s360-m-own" data-place={place} data-touch={touch ? "" : undefined} hidden={hidden}>
     <style>{MENU_STYLE}</style>
-    <Snow360Menu open={open} onOpen={onOpen} stays={stays} name={name} place={place}>
+    <Snow360Menu open={open} onOpen={onOpen} stays={stays} name={name} place={place} how={<Snow360Controls place="slope" touch={touch} tricks={pad === null ? false : pad ? "buttons" : "draw"} />}>
       {above}
       <div className="s360-m-row s360-m-faces s360-m-turns" role="group" aria-label="Settings">
         {pad !== null && <>

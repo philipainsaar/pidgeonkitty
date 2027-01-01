@@ -51,7 +51,7 @@ test("rolled, the balls grow; the first one stays, the second one hops on top; t
   }
   assert.equal(snowman.stage, 5); assert.ok(heard.includes("awake")); go(3); assert.ok(snowman.waves === 0 || snowman.waves > 0); fine();
   // It looks after whoever walks by, waves, and dances along.
-  go(5, all.to(SNOWMAN.x + 1.6, SNOWMAN.z + 1.2)); assert.ok(snowman.turn > 0.3); go(6, all.to(SNOWMAN.x, SNOWMAN.z + 7)); heard.length = 0; assert.ok(go(6, all.to(SNOWMAN.x, SNOWMAN.z + 1.5), () => snowman.waves > 0), "says hello"); assert.ok(heard.includes("coo"));
+  go(5, all.to(SNOWMAN.x + 1.6, SNOWMAN.z + 1.2)); assert.ok(snowman.turn > 0.3); go(6, all.to(SNOWMAN.x + 5.5, SNOWMAN.z + 2.5)); heard.length = 0; assert.ok(go(6, all.to(SNOWMAN.x, SNOWMAN.z + 1.5), () => snowman.waves > 0), "says hello"); assert.ok(heard.includes("coo"));
   go(2.5); go(0.1, { trick: "Dance_Happy" }); go(0.6); assert.ok(snowman.dance > 2, "dances along"); go(5); fine();
   // And a new one, another day.
   assert.ok(go(6, all.to(SNOWMAN.x, SNOWMAN.z), ({ offer }) => offer?.kind === "anew")); const look = snowman.look; press(); go(1.5); assert.equal(snowman.stage, 0); assert.notEqual(snowman.look, look); assert.ok(snowman.look < LOOKS); for (const ball of snowman.balls) assert.ok(ball.r === SMALL && abs(ball.y - ground(ball.x, ball.z)) < 1e-6 && ball.shown === 1); fine();

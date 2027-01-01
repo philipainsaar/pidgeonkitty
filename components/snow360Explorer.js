@@ -972,7 +972,7 @@ export function createExplorer(world, lengths = {}) {
 
   function moment(dt, input, last = true) { // `last`: the last one before the next picture
     const { x = 0, z = 0 } = input, amount = min(1, hypot(x, z)), pressed = (key) => !!input[key] && !was[key];
-    const want = { amount: amount < 0.1 ? 0 : amount, heading: amount ? atan2(x, z) : undefined, jump: pressed("jump"), press: pressed("action"), extra: pressed("extra"), duck: pressed("crouch"), trick: input.trick && input.trick !== was.trick && (!PAIRS[input.trick] || s.others?.partner(place)) ? input.trick : pressed("extra") && s.mode !== "swing" ? "Roll_Over" : null }; // a hug needs somebody; the key for hyper speed rolls everywhere else
+    const want = { amount: amount < 0.1 ? 0 : amount, heading: amount ? atan2(x, z) : undefined, jump: pressed("jump"), press: pressed("action"), extra: pressed("extra"), duck: pressed("crouch"), trick: input.trick && input.trick !== was.trick && (!PAIRS[input.trick] || s.others?.partner(place)) ? input.trick : pressed("extra") && s.mode !== "swing" && s.mode !== "tennis" ? "Roll_Over" : null }; // a hug needs somebody; the key for hyper speed rolls everywhere else
     if (want.heading === undefined) want.heading = s.heading;
     if (want.amount && ["ground", "air", "land", "tumble"].includes(s.mode)) { const way = toys.leads(want.heading, dt); if (way === "stay") { want.amount = 0; want.heading = s.heading; } else want.heading = way; } else toys.leads(null);
     was = { jump: input.jump, action: input.action, extra: input.extra, crouch: input.crouch, trick: input.trick };
@@ -1001,7 +1001,7 @@ export function createExplorer(world, lengths = {}) {
     if (s.others) { s.gifts.of = s.others.friends.length; const given = s.others.friends.filter(({ got }) => got).length; if (given === s.gifts.of && s.gifts.given === given - 1) { s.others.party(); tell("party"); } s.gifts.given = given; }
     renews(dt);
     if (s.rides) { const k = min(1, dt * 14); place.x += (s.rides.x - place.x) * k; place.z += (s.rides.z - place.z) * k; place.y = s.rides.y + SITS; }
-    if (last) { s.offer = offer(); s.extra = toys.extra(); s.dips = diving.offers(); } // that is for the buttons
+    if (last) { s.offer = offer(); s.extra = tennis.extra() ?? toys.extra(); s.dips = diving.offers(); } // that is for the buttons
     s.lean += (clamp(turnTo(before, s.heading) / dt, -2, 2) * { glide: 0.2, ground: running ? 0.045 : 0, skate: 0.055 + 0.03 * s.speed, dive: 0.1 + 0.05 * s.speed, swim: 0.05 * max(0, s.speed - 1.2) }[s.mode] - s.lean || -s.lean) * min(1, dt * 6);
     s.posture = posture;
     const over = s.mode === "over" ? smooth(0.05, 0.95, played()) : 0;

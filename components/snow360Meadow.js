@@ -205,8 +205,8 @@ function takeOff(x, z) {
 export const BACK = { x: BOARD.x - 0.6 * Math.sin(BOARD.turn) - 0.95 * Math.cos(BOARD.turn), z: BOARD.z - 0.6 * Math.cos(BOARD.turn) + 0.95 * Math.sin(BOARD.turn), heading: BOARD.turn };
 /** Where the tent is to change clothes in, and the clearing where a snowman wants to be built. */
 /** The goal and the hoop (snow360BallGames.js), to the left behind whoever starts, and the flat snow before both. */
-export const SPORTS = { goal: { x: -18.4, z: -19.8, turn: Math.PI / 2 }, hoop: { x: -8.4, z: -25.4, turn: 0 }, tennis: { x: 0, z: -25, turn: 0 } };
-const FIELDS = [{ x0: -19.8, x1: -5.6, z0: -26.6, z1: -17 }, { x0: -2.2, x1: 3.2, z0: -28, z1: -21.3 }];
+export const SPORTS = { goal: { x: -18.4, z: -19.8, turn: Math.PI / 2 }, hoop: { x: -8.4, z: -25.4, turn: 0 }, tennis: { x: -1.6, z: -24.2, turn: 0 } };
+const FIELDS = [{ x0: -19.8, x1: -5.6, z0: -26.6, z1: -17 }, { x0: -4.5, x1: 1.5, z0: -28, z1: -19.2 }];
 export const TENT = { x: -13.6, z: -10.4, r: 1.75, turn: 1.2, high: 3.5 };
 
 /** Trees: close around the meadow, a few inside it. */
@@ -248,7 +248,7 @@ export const createThings = () => [
   { id: "ball-light", kind: "ball", x: -0.1, z: -6.6, r: 0.5, weight: 0.15, look: ["#ffa9cb", "#fff6e3", "#a9e4d2", "#fff6e3", "#c6b4f5", "#fff6e3"] },
   { id: "ball-heavy", kind: "ball", x: 2.3, z: -0.4, r: 0.75, weight: 6 },
   // two small snowballs for the snowman: they grow while somebody rolls them
-  ...[[1.9, -18.6], [-7.4, -19.4]].map(([x, z], i) => ({ id: `snow-${i}`, kind: "ball", snow: true, x, z, home: { x, z }, r: SMALL, full: 0.54, weight: 0.55 })),
+  ...[[1.5, -17.2], [-7.8, -19.1]].map(([x, z], i) => ({ id: `snow-${i}`, kind: "ball", snow: true, x, z, home: { x, z }, r: SMALL, full: 0.54, weight: 0.55 })),
   // the three balls to play with: snow360BallGames.js, snow360Tennis.js
   { id: "football", kind: "play", play: "foot", ...BALL_HOMES.foot(spotOf(SPORTS.goal)), r: BALL.foot, weight: 0.12 }, { id: "basketball", kind: "play", play: "basket", ...BALL_HOMES.basket(spotOf(SPORTS.hoop)), r: BALL.basket, weight: 0.12 },
   { id: "tennis-ball", kind: "play", play: "tennis", ...spotOf(SPORTS.tennis).at(...COURT.ball), r: TENNIS_BALL, weight: 0.05 },
@@ -268,7 +268,7 @@ const HOMES = [
 export const homesFor = (steered) => HOMES.map((home) => ({ ...home, who: home.who === steered ? "alien-cat" : home.who }));
 
 /** Where the snowman is built: `heading` = where it looks. */
-export const SNOWMAN = { x: -2.9, z: -20.6, heading: 0.25 };
+export const SNOWMAN = { x: -5.3, z: -16.3, heading: 0.25 };
 export const START = { x: 1.3, z: -13.4, heading: -0.3 };
 /** Where the pond freezes at night: from its shore over more than half of it. The rest stays water. */
 export const ICE = { x: -9.3, z: 7.9, r: 3.9, level: POND.level + 0.035, way: [[-11.6, 0.2], [-14.3, 2.6], [-15.0, 5.6], [-13.4, 7.2], [-11.8, 7.6]] }; // `way`: how the friend by the pond gets there

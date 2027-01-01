@@ -59,7 +59,7 @@ const TOWER = BLOCKS.find(({ id }) => id === "tower"), PEG = { x: TOWER.x - 1.36
 const CONFETTI = ["#ff8fbd", "#ffd36e", "#8fdcc6", "#b8a4f0", "#8cc9f5"];
 
 /** A friend that is steered by `controls` (a ref: x = right, z = forward on the screen, the buttons, and the camera's `look`). */
-export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, controls, onDressing, onOffer, onNear, onNext, onDips, onExtra, onStars, onTrick, onGifts, onAway, onReady, onAllHere, memory, trails, sounds, day }) {
+export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, controls, onDressing, onOffer, onNear, onNext, onDips, onExtra, onStars, onScore, onTrick, onGifts, onAway, onReady, onAllHere, memory, trails, sounds, day }) {
   const { character, animations, animator } = useSnow360Character(getSnow360Rider(friendId), mobile);
   const { camera, get } = useThree(), outfit = useDeferredValue(chosen); // new clothes are put on when they have arrived; until then it keeps the old ones on
   const body = useRef(null), thingRefs = useRef({}), draws = useRef(new Set());
@@ -337,9 +337,9 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
     const ride = friend.rapids, shreds = friend.board.on > 0, along = shreds ? friend.board.turn : ride ? ride.heading ?? friend.heading : friend.lift ? friend.heading : null; /* on the snowboard it stands sideways */ now.ride = (now.ride ?? 0) + ((ride ? 1 : 0) - (now.ride ?? 0)) * (1 - Math.exp(-dt * 2)); now.lean = (now.lean ?? 0) + ((ride && !ride.out ? ride.lean : 0) - (now.lean ?? 0)) * (1 - Math.exp(-dt * 5));
     if (along !== null && look.rest > (shreds ? 0.3 : 0.9)) look.yaw += Math.atan2(Math.sin(along - look.yaw), Math.cos(along - look.yaw)) * (1 - Math.exp(-dt * (shreds ? 2.4 : ride ? 3.2 : 1)));
     if (along === null && round === null && look.rest > 1.4 && Math.abs(friend.going) > 0.1 && Math.abs(turned) < 2.3 && friend.mode !== "over") look.yaw += turned * Math.min(1, dt * (friend.mode === "glide" ? 1.3 : 0.8));
-    // Playing ball: from behind, a little from the side of the paw with the ball, so that the ball, its way and the goal or the hoop are all in the picture.
-    const game = friend.sports.game ?? friend.tennis.game, rally = game && game === friend.tennis.game, aims = game && (rally ? friend.tennis.court : game.kind === "kick" ? friend.sports.goal : friend.sports.hoop); now.game = (now.game ?? 0) + ((game ? 1 : 0) - (now.game ?? 0)) * (1 - Math.exp(-dt * 2));
-    if (aims) { (now.aims ??= new THREE.Vector3()).set(aims.x, 0, aims.z); if (look.rest > 0.6) { const to = Math.atan2(aims.x - place.x, aims.z - place.z) + (rally ? 0.3 : Math.min(0.74, 0.32 + 0.4 * camera.aspect)) - look.yaw; look.yaw += Math.atan2(Math.sin(to), Math.cos(to)) * (1 - Math.exp(-dt * 2.6)); } }
+    // Playing ball: from behind, a little from the side of the paw with the ball, so that the ball, its way and the goal or the hoop are all in the picture. At tennis straight from behind and from above, so that left is left: the whole court, the cloud over the net and the friend below.
+    const game = friend.sports.game ?? friend.tennis.game, rally = game && game === friend.tennis.game, aims = game && (rally ? friend.tennis.court : game.kind === "kick" ? friend.sports.goal : friend.sports.hoop); now.game = (now.game ?? 0) + ((game ? 1 : 0) - (now.game ?? 0)) * (1 - Math.exp(-dt * 2)); now.rally = (now.rally ?? 0) + ((rally ? 1 : 0) - (now.rally ?? 0)) * (1 - Math.exp(-dt * 2));
+    if (aims) { (now.aims ??= new THREE.Vector3()).set(aims.x, 0, aims.z); if (look.rest > 0.6) { const to = Math.atan2(aims.x - place.x, aims.z - place.z) + Math.min(0.74, 0.32 + 0.4 * camera.aspect), turns = (rally ? aims.turn + Math.PI : to) - look.yaw; look.yaw += Math.atan2(Math.sin(turns), Math.cos(turns)) * (1 - Math.exp(-dt * (rally ? 4 : 2.6))); } }
     // Under a low roof it looks along the way, from behind or from in front.
     let under = crawls;
     for (let d = 0.4; d < now.far && !under; d += 0.3) under = passage(now.at.x - Math.sin(look.yaw) * d, now.at.z - Math.cos(look.yaw) * d, place.y);
@@ -361,10 +361,11 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
     if (flung && look.rest > 1) look.yaw += turned * Math.min(1, dt * 1.6);
     aim.x += (swing.x + Math.cos(swing.turn) * (seat?.along ?? 0) - aim.x) * now.wheel; aim.z += (swing.z - Math.sin(swing.turn) * (seat?.along ?? 0) - aim.z) * now.wheel; aim.y += (swing.y + swing.high - aim.y) * now.wheel;
     aim.x += (now.mate.x - focus.x) * 0.42 * now.meet; aim.z += (now.mate.z - focus.z) * 0.42 * now.meet;
-    if (now.game > 0.001 && now.aims) { const far = Math.hypot(now.aims.x - focus.x, now.aims.z - focus.z) || 1, on = (now.game * Math.min(1.5, 0.26 * far)) / far; aim.x += (now.aims.x - focus.x) * on; aim.z += (now.aims.z - focus.z) * on; aim.y += (game?.kind === "kick" ? 0.15 : 0.62) * now.game; }
+    if (now.game > 0.001 && now.aims) { const far = Math.hypot(now.aims.x - focus.x, now.aims.z - focus.z) || 1, on = ((now.game - now.rally) * Math.min(1.5, 0.26 * far)) / far; aim.x += (now.aims.x - focus.x) * on; aim.z += (now.aims.z - focus.z) * on; aim.y += (game?.kind === "kick" ? 0.15 : 0.62) * (now.game - now.rally);
+      if (now.rally > 0.001) { const { court } = friend.tennis, own = court.of(focus), p = court.at(own.ahead - 1.5 + 0.25 * (3.2 - own.ahead), 0.55 * own.side); aim.x += (p.x - focus.x) * now.rally; aim.z += (p.z - focus.z) * now.rally; aim.y -= 0.5 * now.rally; } }
     if (now.first) now.at.copy(aim); else { const k = 1 - Math.exp(-dt * 9); now.at.x += (aim.x - now.at.x) * k; now.at.z += (aim.z - now.at.z) * k; now.at.y += (aim.y - now.at.y) * (1 - Math.exp(-dt * (aim.y < now.at.y - 0.25 || flung ? 12 : 6))); } // falls with the friend
     // Held upright, a phone shows little to the sides: farther away, and a wider view.
-    const slim = THREE.MathUtils.clamp((1 - camera.aspect) / 0.54, 0, 1), far = Math.max(look.far * (1 - 0.14 * now.meet - 0.16 * now.pair), 3.4 * now.low) * (1 + (0.22 + 0.4 * now.meet) * slim) + now.wheel * Math.max(0, 7.2 + 4 * slim - look.far) + 1.3 * now.sky + 1.1 * now.game, fov = 42 + 8 * slim + 7 * now.sky + now.ride * (3 + 1.1 * Math.max(0, friend.speed));
+    const slim = THREE.MathUtils.clamp((1 - camera.aspect) / 0.54, 0, 1), far = Math.max(look.far * (1 - 0.14 * now.meet - 0.16 * now.pair), 3.4 * now.low) * (1 + (0.22 + 0.4 * now.meet) * slim) + now.wheel * Math.max(0, 7.2 + 4 * slim - look.far) + 1.3 * now.sky + (1.1 + (1.7 + 2.6 * slim) * now.rally) * now.game, fov = 42 + 8 * slim + 7 * now.sky + now.ride * (3 + 1.1 * Math.max(0, friend.speed));
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     const back = v, low = Math.min(now.at.y, aim.y), spot = (d) => [now.at.x + back.x * d, low + back.y * d, now.at.z + back.z * d];
     const towards = (pitch) => { back.set(-Math.sin(look.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(look.yaw) * Math.cos(pitch)); };
@@ -375,7 +376,7 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
       return [far];
     };
     // Something high close behind the friend: the camera looks over it from above.
-    const own = THREE.MathUtils.lerp(look.pitch, Math.min(look.pitch, 0.07), now.low) + 0.16 * now.sky + 0.1 * now.ride, enough = Math.min(far, 3.1);
+    const own = THREE.MathUtils.lerp(look.pitch, Math.min(look.pitch, 0.07), now.low) + 0.16 * now.sky + 0.1 * now.ride + 0.24 * now.rally, enough = Math.min(far, 3.1);
     let lift = 0;
     if (!under && room(own)[0] < enough) { let best = 0; for (const more of [0.2, 0.4, 0.6, 0.8, 1]) { const [there] = room(Math.min(1.3, own + more)); if (there > best + 0.3) { best = there; lift = more; } if (there >= enough) break; } }
     now.lift = now.first ? lift : now.lift + (lift - now.lift) * (1 - Math.exp(-dt * (lift > now.lift ? friend.mode === "air" || friend.mode === "glide" ? 7 : 5 : 2)));
@@ -417,7 +418,8 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
     const { label = null, kind } = friend.offer ?? {}, offer = label && `${kind} ${label}`;
     if (offer !== now.offer) { now.offer = offer; onOffer?.(label && { label, kind }); }
     if (friend.board.gone !== now.away) { now.away = friend.board.gone; if (now.away) onAway?.(); }
-    const next = friend.mode === "swim" && !friend.carries && friend.speed > 1.7 ? "Leap" : { spring: "Glide", air: "Glide", glide: "Let go", fling: "Wheee!", dive: "Up", leap: "Wheee!" }[friend.mode] ?? "Jump"; // what the jump button does now
+    const next = friend.mode === "swim" && !friend.carries && friend.speed > 1.7 ? "Leap" : { spring: "Glide", air: "Glide", glide: "Let go", fling: "Wheee!", dive: "Up", leap: "Wheee!", tennis: "Hit" }[friend.mode] ?? "Jump"; // what the jump button does now
+    const { score } = friend.tennis, match = friend.tennis.game ? `${score.own}:${score.cloud}` : null; if (match !== now.match) { now.match = match; onScore?.(match && { ...score }); }
     const extra = friend.extra?.label ?? null; if (extra !== now.extra) { now.extra = extra; onExtra?.(extra); }
     const dips = friend.dips, swims = friend.mode === "swim" || Boolean(friend.dives), does = `${dips} ${swims}`; if (does !== now.dips) { now.dips = does; onDips?.({ does: dips, swims }); }
     if (next !== now.next) { now.next = next; onNext?.(next); }
