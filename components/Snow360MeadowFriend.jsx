@@ -439,7 +439,7 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
     <Snow360MeadowWaters friend={friend} sounds={sounds} draws={draws} mobile={mobile} />
     <Snow360MeadowDeep friend={friend} sounds={sounds} draws={draws} mobile={mobile} />
     <Snow360MeadowLamps day={day} draws={draws} mobile={mobile} />
-    {friend.others.friends.map((f) => <Suspense key={f.id} fallback={null}><Snow360MeadowNeighbour f={f} mobile={mobile} draws={draws} onHere={comes} /></Suspense>)}
+    {friend.others.friends.map((f) => <Suspense key={f.id} fallback={null}><Snow360MeadowNeighbour f={f} furs={outfit?.furs} mobile={mobile} draws={draws} onHere={comes} /></Suspense>)}
     {friend.things.filter(({ sledge }) => !sledge).map((thing) => thing.play ? <group key={thing.id} ref={(object) => { thingRefs.current[thing.id] = object; }} /> : thing.r
       ? <Ball key={thing.id} thing={thing} ref={(object) => { thingRefs.current[thing.id] = object; }} />
       : thing.seat ? <Ring key={thing.id} thing={thing} ref={(object) => { thingRefs.current[thing.id] = object; }} />

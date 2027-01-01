@@ -110,7 +110,8 @@ export default function Snow360SkinnedWardrobe({ character, characterId = "alien
     return () => { worn.current = null; wearing.takeOff(); };
   }, [character, dressed]); // `resolved` and `garments` change together with `dressed`
   // A new colour changes nothing else: no new fit, nothing is put on again.
-  useLayoutEffect(() => { worn.current?.paint(outfit.colours); }, [character, dressed, outfit.colours]);
+  const look = outfit.furs?.[characterId]; // the friend's own colours
+  useLayoutEffect(() => { worn.current?.paint(outfit.colours, characterId, look); }, [character, dressed, outfit.colours, characterId, look]);
   useEffect(() => setLate(true), []);
 
   return (

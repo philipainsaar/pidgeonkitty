@@ -176,7 +176,7 @@ export const VELVET = {
     #ifdef PLUSH_STRONG
       float pale = smoothstep( 0.0, 0.16, white ); // strong colours stay strong, only pale fur gets a white shine
     #else
-      float pale = 1.0;
+      float pale = uFurNew > 0.5 ? smoothstep( 0.0, 0.16, white ) : 1.0; // in new colours (snow360FriendColours.js) like the others
     #endif
     vec3 tip = mix( own, vec3( 1.0, 0.98, 0.86 ), 0.03 + 0.06 * pale ) * 1.17;
     vec3 fur = mix( deep, tip, hair.y );
