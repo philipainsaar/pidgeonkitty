@@ -18,6 +18,7 @@
  * Cloth presses the hairs flat: `plushPressed` of a point is 0 for free fur and 1 for none (snow360OutfitFit.js).
  */
 import { Box3, BufferAttribute, CustomBlending, FrontSide, Matrix4, OneFactor, SkinnedMesh, Vector3, ZeroFactor } from "three";
+import { FUR_DYE, dyeFur, furValues, lookUp } from "./snow360FriendColours.js";
 import { fluffWanted } from "./snow360GarmentFur.js";
 import { withGlass } from "./snow360GlassEyes.js";
 import { TUFTS, VELVET, furOf } from "./snow360PlushFurs.js";
@@ -67,7 +68,8 @@ const FRAGMENT_HEAD = /* glsl */ `#include <common>
     uniform vec3 uPlushEyes[ 4 ]; // for each eye its middle and one through its reach
     float plushGloss = 0.0;
     float plushRound = 0.0; // 1 around an eye that closes
-  #endif`;
+  #endif
+  ${FUR_DYE}`;
 
 /** The hairs at this place: how high, how light, and how they slope. */
 const hairs = (fur) => /* glsl */ `#include <color_fragment>
@@ -75,6 +77,9 @@ const hairs = (fur) => /* glsl */ `#include <color_fragment>
     #ifdef USE_MAP
       plushSmooth = clamp( 2.0 - 2.0 * sampledDiffuseColor.a, 0.0, 1.0 );
       diffuseColor.a = 1.0;
+    #endif
+    if ( uFurNew > 0.5 ) diffuseColor.rgb = furDyed( diffuseColor.rgb, ${fur.wool ? "smoothstep( 0.3, 0.7, vWoolly )" : "smoothstep( 0.1, 0.25, plushSmooth )"} ); // another colour than its own
+    #ifdef USE_MAP
       #ifdef PLUSH_VELVET
         plushGloss = 1.0 - smoothstep( 0.2, 0.4, sampledDiffuseColor.a );
         // The dark edge of the eyes gets the colour of the fur while they close, and at last its hairs. Where it runs out into the fur
@@ -161,8 +166,8 @@ const glow = ({ glow: [much, edge, tips], name }) => /* glsl */ `
 
 const coats = new WeakMap(); // source material -> [the skin, layer 1, layer 2, ...], with `shut`: how far the eyes are closed, 0 to 1
 
-function makeCoat(source, layer, { shut, eyes }) {
-  const fur = furOf(source), { short, unit, strong, lid = [0, 0, 0] } = source.userData.plush, velvet = fur !== TUFTS; // short: a lid unfolds while it closes, its hairs keep to where it is now
+function makeCoat(source, layer, { shut, eyes, lid, dye }) {
+  const fur = furOf(source), { short, unit, strong } = source.userData.plush, velvet = fur !== TUFTS; // short: a lid unfolds while it closes, its hairs keep to where it is now
   const material = source.clone();
   material.name = layer ? `${source.name}_Hairs` : source.name;
   material.side = layer ? FrontSide : source.side; // the skin needs its inside, too: stalks of antennas turn inside out where they fold
@@ -171,7 +176,7 @@ function makeCoat(source, layer, { shut, eyes }) {
     material.alphaToCoverage = true; // soft edges for every hair, without sorting
     Object.assign(material, { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor }); // but the picture stays solid behind them
   }
-  const uniforms = { uPlushHairs: { value: fur.picture() }, uPlushUnit: { value: unit }, uPlushLayer: { value: layer }, uPlushShut: shut, uPlushLid: { value: lid }, uPlushEyes: { value: eyes }, ...(fur.wool && { uPlushWool: { value: fur.wool.picture() } }) };
+  const uniforms = { uPlushHairs: { value: fur.picture() }, uPlushUnit: { value: unit }, uPlushLayer: { value: layer }, uPlushShut: shut, uPlushLid: lid, uPlushEyes: { value: eyes }, ...dye, ...(fur.wool && { uPlushWool: { value: fur.wool.picture() } }) };
   material.defines = { ...material.defines, ...(short && { PLUSH_LID: "" }), ...(velvet && { PLUSH_VELVET: "" }), ...(strong && { PLUSH_STRONG: "" }), ...(fur.wool && { PLUSH_WOOL: "" }), ...(layer && { PLUSH_HAIRS: "" }) };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -198,7 +203,7 @@ function makeCoat(source, layer, { shut, eyes }) {
       .replace("#include <opaque_fragment>", glow(fur));
     if (velvet) shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.24, plushGloss );");
   };
-  material.customProgramCacheKey = () => `snow360-plush-coat-v5-${fur.name}${short ? "-short" : ""}`;
+  material.customProgramCacheKey = () => `snow360-plush-coat-v6-${fur.name}${short ? "-short" : ""}`;
   return material;
 }
 
@@ -207,7 +212,7 @@ export function withPlushCoat(material) {
   if (material?.userData?.glass) return withGlass(material);
   if (!material?.userData?.plush) return material;
   if (!coats.has(material)) {
-    const own = { shut: { value: 0 }, eyes: [0, 1, 2, 3].map((k) => new Vector3().setScalar(k % 2 ? 1e6 : 1e3)) }; // eyes: nowhere yet
+    const own = { shut: { value: 0 }, lid: { value: [...(material.userData.plush.lid ?? [0, 0, 0])] }, dye: furValues(), eyes: [0, 1, 2, 3].map((k) => new Vector3().setScalar(k % 2 ? 1e6 : 1e3)) }; // eyes: nowhere yet
     const coat = Object.assign([makeCoat(material, 0, own)], own);
     coats.set(material, coat);
     coats.set(coat[0], coat);
@@ -310,6 +315,15 @@ export function seamOf(line, body) {
     seam.customProgramCacheKey = () => `snow360-seam-${wide}`;
   }
   return seams.get(material);
+}
+
+/** Shows a friend, given as its meshes, in a new look ({ fur, tummy, stars }, snow360FriendColours.js), or in its own colours without one. */
+export function dyeFriend(meshes, friendId, look) {
+  const worn = new Set(meshes.map(({ material }) => coats.get(material)).filter(Boolean));
+  const table = dyeFur([...worn].map((coat) => coat.dye), friendId, look);
+  for (const coat of worn) { const own = coat[0].userData.plush.lid; if (own) coat.lid.value = table ? lookUp(table, own) : [...own]; } // exactly the colour of the lids
+  const { lid } = meshes.map(({ material }) => coats.get(material)).find((coat) => coat?.[0].userData.plush.lid) ?? {};
+  if (lid) for (const { name, material } of meshes) if (name.startsWith("BlinkCrease_")) material.color.setRGB(...lid.value.map((v) => 0.3 * v));
 }
 
 /** Which of `count` layers to draw when `wanted` are enough: spread evenly, the outermost one always among them. */

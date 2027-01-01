@@ -304,3 +304,7 @@ The seventh friend (since 2027-01-01) is made from the bear: the same body, bone
 - Speed of the Style Studio on a phone (vivo Y200): the lamb went from 21 to 35 pictures a second, the cat from 28 to 42, the lamb in the fluffy Rainbow hoodie from about 15 to 27. The mirror is only painted when its glass is in the picture, and twice a second for a sliver of it (`components/snow360MirrorView.js`). Small on a touch screen, a friend gets two layers of hairs, and fluffy clothes get as many as can be told apart (`fluffWanted` in `snow360GarmentFur.js`). Tried and left out: painting only the outside of the body. The stalks of antennas turn inside out where they fold, so a headstand showed gaps.
 - Something new to wear: make it for the bear as always, the lamb takes the same file. `fit.mjs` also fits it to the lamb. With `--for lamb` only the lamb's fit is written and the others stay.
 - Clothes fit: the lamb's entries in `clothes_fit.json` began as the bear's. After a change to the bear's fit, fit the item to the lamb as well.
+
+## The friends' colours
+
+Players choose them in the Style Studio ("Colours"). The painted pictures never change: `components/snow360FriendColours.js` works out how much fur, tummy, star, stripe and cheek paint is in each colour and gives the fur a small table to look its new colours up in. Whoever changes a colour in `tools/character/plush_skins.mjs`, or adds a friend, changes `PAINTS` there too; `tests/snow360FriendColours.test.mjs` notices dirty colours. The ready-made looks are in `components/snow360FriendLooks.js`.

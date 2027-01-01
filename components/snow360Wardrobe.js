@@ -4,6 +4,7 @@ import {
   findWardrobeCategory, wardrobeItemSlot,
 } from "./snow360WardrobeCatalog.js";
 import { canColour, cleanHue } from "./snow360Colours.js";
+import { cleanFurs } from "./snow360FriendColours.js";
 import { cleanOrder } from "./snow360WearOrder.js";
 import { cleanGoggles } from "./snow360Goggles.js";
 
@@ -14,6 +15,7 @@ export const EMPTY_SNOW360_OUTFIT = Object.freeze({
   character: DEFAULT_WARDROBE_CHARACTER,
   ...Object.fromEntries(WARDROBE_SLOTS.map(slot => [slot, null])),
   colours: Object.freeze({}), // item id -> chosen hue; an item that is not in here is "Standard"
+  furs: Object.freeze({}), // friend -> the chosen colours of its fur, tummy and stars (snow360FriendColours.js); a friend that is not in here has its own
   order: Object.freeze([]), // what was put on last lies outside (snow360WearOrder.js)
   goggles: null, // "eyes": goggles are worn over the eyes, not up (snow360Goggles.js)
 });
@@ -38,6 +40,7 @@ export function readSnow360Outfit(storage) {
     const result = { ...EMPTY_SNOW360_OUTFIT, character: normalizeWardrobeCharacter(saved.character) };
     for (const slot of WARDROBE_SLOTS) result[slot] = normalized(saved[slot], slot);
     result.colours = normalizedColours(saved.colours);
+    result.furs = cleanFurs(saved.furs);
     // An item saved in a sibling slot of a layered category (socks saved as "legs" before
     // Legwear was split into layers) moves to its own slot when that one is empty.
     for (const slot of WARDROBE_SLOTS) {
@@ -55,7 +58,7 @@ export function readSnow360Outfit(storage) {
 
 /**
  * Accepts the original V4 top string OR a partial record of outfit slots
- * (and optionally `character`, `colours`, `order` and `goggles`). Keeps every other saved value intact.
+ * (and optionally `character`, `colours`, `furs`, `order` and `goggles`). Keeps every other saved value intact.
  */
 export function writeSnow360Outfit(storage, change) {
   const existing = readSnow360Outfit(storage);
@@ -70,6 +73,7 @@ export function writeSnow360Outfit(storage, change) {
     }
   }
   if (Object.prototype.hasOwnProperty.call(updates, "colours")) outfit.colours = normalizedColours(updates.colours);
+  if (Object.prototype.hasOwnProperty.call(updates, "furs")) outfit.furs = cleanFurs(updates.furs);
   outfit.order = cleanOrder(updates.order ?? outfit.order, outfit);
   if (Object.prototype.hasOwnProperty.call(updates, "goggles")) outfit.goggles = cleanGoggles(updates.goggles);
   storage?.setItem(SNOW360_OUTFIT_KEY, JSON.stringify(outfit));

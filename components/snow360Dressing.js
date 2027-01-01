@@ -22,7 +22,7 @@ import { withGel } from "./snow360Gel.js";
 import { knowArms, withReachingSleeves } from "./snow360ReachingSleeves.js";
 import { withGlitter } from "./snow360Glitter.js";
 import { withNeon } from "./snow360Neon.js";
-import { closeAround, createPlushLayers, seamOf, withPlushCoat } from "./snow360PlushCoat.js";
+import { closeAround, createPlushLayers, dyeFriend, seamOf, withPlushCoat } from "./snow360PlushCoat.js";
 import { settle } from "./snow360StillShapes.js";
 import { furOf } from "./snow360PlushFurs.js";
 import { addStalkBones } from "./snow360Antennae.js";
@@ -440,7 +440,7 @@ function seenThrough(material) {
 
 /**
  * Puts a fitted outfit on. garments: [{ url, scene, item }]. Returns { sways, paint, takeOff };
- * paint({ itemId: hue }) shows each item in its chosen colour, the others as they always were.
+ * paint({ itemId: hue }, friendId, look) shows each item in its chosen colour, the others as they always were, and so the friend itself.
  */
 export function wearSnow360Outfit(character, entry, dressed, garments) {
   const origin = origins.get(character);
@@ -529,7 +529,7 @@ export function wearSnow360Outfit(character, entry, dressed, garments) {
 
   return {
     sways,
-    paint(colours) { for (const [item, meshes] of items) paintItem(meshes, item, colours?.[item]); },
+    paint(colours, friendId, look) { for (const [item, meshes] of items) paintItem(meshes, item, colours?.[item]); dyeFriend(bare, friendId, look); },
     takeOff() {
       worn = false;
       if (character.userData.snow360Pieces === pieces) character.userData.snow360Pieces = null;

@@ -40,11 +40,11 @@ const AWAY = 6, NOW_AND_THEN = 0.3; // metres, seconds: whoever is farther away 
 /** Its bones are put into place by `draw`; while it is out of sight the scene need not go through them all. */
 const rests = (group) => { group.updateMatrixWorld = function (force) { if (this.visible || force === "now") THREE.Group.prototype.updateMatrixWorld.call(this, Boolean(force)); }; };
 
-/** One of the friends that live in the meadow. `f` is moved by snow360Neighbours.js; `draws` calls it when everything has its new place. `onHere(id)`: it is there, dressed and can be drawn. */
-export default function Snow360MeadowNeighbour({ f, mobile, draws, onHere }) {
+/** One of the friends that live in the meadow. `f` is moved by snow360Neighbours.js; `draws` calls it when everything has its new place. `onHere(id)`: it is there, dressed and can be drawn. `furs`: the colours chosen for the friends. */
+export default function Snow360MeadowNeighbour({ f, furs, mobile, draws, onHere }) {
   const { character, animator } = useSnow360Character(getSnow360Rider(f.id), mobile);
   const body = useRef(null), wishes = useRef(null), [happy, setHappy] = useState(f.got);
-  const dressed = useMemo(() => ({ ...EMPTY_SNOW360_OUTFIT, ...PRESENTS[f.id] }), [f]);
+  const wears = happy ? PRESENTS[f.id] : null, dressed = useMemo(() => ({ ...EMPTY_SNOW360_OUTFIT, ...wears, furs }), [wears, furs]);
   const material = useMemo(() => new THREE.SpriteMaterial({ map: (bubble ??= wish()), transparent: true, depthWrite: false, toneMapped: false, fog: false }), []);
   useEffect(() => {
     animator.reset(); animator.setPose(f.move.name, "start", { fadeSeconds: 0 });
@@ -78,7 +78,7 @@ export default function Snow360MeadowNeighbour({ f, mobile, draws, onHere }) {
   return <>
     <group ref={body}>
       <primitive object={character} dispose={null} />
-      <Suspense fallback={null}><Snow360SkinnedWardrobe character={character} characterId={f.id} outfit={happy ? dressed : EMPTY_SNOW360_OUTFIT} /></Suspense>
+      <Suspense fallback={null}><Snow360SkinnedWardrobe character={character} characterId={f.id} outfit={dressed} /></Suspense>
     </group>
     {f.skates && <Snow360IceBlades character={character} bones={FEET} worn={worn} soles={same} ice={f.ice} draws={draws} />}
     <sprite ref={wishes} material={material} center={[0.36, 0]} renderOrder={5} />

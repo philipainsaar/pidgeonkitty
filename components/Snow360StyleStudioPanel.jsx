@@ -8,6 +8,8 @@ import { EMPTY_SNOW360_OUTFIT } from "./snow360Wardrobe";
 import { wearing } from "./snow360WearOrder";
 import { cleanGoggles, isGoggles } from "./snow360Goggles";
 import { HUE_BAR, canColour, hueTone, ownHue } from "./snow360Colours";
+import { FRIEND_LOOKS, sameLook } from "./snow360FriendLooks";
+import { COLOURS_ICON, FriendColourBars, FriendLookTiles } from "./Snow360FurPicker";
 
 const MOTIONS = [
   "Idle_Breathe", "Wave_Hello", "Blink_Natural", "HeadTilt_Curious",
@@ -20,6 +22,22 @@ const MOTIONS = [
   "SnowboardFrontflip", "SnowboardWipeout", "SnowboardRemount",
 ];
 const pretty = name => name.replace(/^Snowboard/, "Snowboard · ").replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+// On the ring beside the clothes: the colours of the friend itself.
+const COLOURS = { id: "colours", label: "Colours", short: "Colours", icon: COLOURS_ICON, items: [] };
+const RING = [...WARDROBE_CATEGORIES, COLOURS];
+/** How long the way around an oval is up to each of 180 steps. It starts at the front, in the middle of a long side. */
+function wayAround(along, across) {
+  const way = [0], step = Math.PI / 90;
+  for (let i = 0; i < 180; i++) way.push(way[i] + Math.hypot(along * Math.cos((i + .5) * step), across * Math.sin((i + .5) * step)));
+  return way;
+}
+/** The angle after this part (0 to 1) of the way around: equal steps, so nothing hides behind its neighbour at the narrow ends. */
+function evenStep(part, way) {
+  const goal = (part - Math.floor(part)) * way[180];
+  let i = 0;
+  while (i < 179 && way[i + 1] < goal) i++;
+  return (i + (goal - way[i]) / (way[i + 1] - way[i] || 1)) * Math.PI / 90;
+}
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
 /**
@@ -50,6 +68,7 @@ export default function Snow360StyleStudioPanel({
   const [categoryId, setCategoryId] = useState(null);
   const [touched, setTouched] = useState(null); // the item last tapped in the open category
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [furPart, setFurPart] = useState("fur"); // what the colour bars of the friend change
   const orbitRef = useRef(null);
   const namesRef = useRef(null);
   const popupRef = useRef(null);
@@ -60,7 +79,7 @@ export default function Snow360StyleStudioPanel({
   const pinchDistance = useRef(0);
   const gestureLength = useRef(0);
 
-  const category = WARDROBE_CATEGORIES.find(c => c.id === categoryId) || null;
+  const category = RING.find(c => c.id === categoryId) || null;
   const character = outfit?.character || WARDROBE_CHARACTERS[0].id;
   const characterInfo = WARDROBE_CHARACTERS.find(c => c.id === character) || WARDROBE_CHARACTERS[0];
   // Layered categories (Legwear) hold several slots: each item is worn in its own slot,
@@ -74,16 +93,16 @@ export default function Snow360StyleStudioPanel({
   const currentHue = outfit?.colours?.[current?.id] ?? null; // null is "Standard"
   const showColours = !!current?.ready && currentAvailable && canColour(current.id);
   const showGoggles = !!current?.ready && currentAvailable && isGoggles(current.id);
-  const twoPi = Math.PI * 2;
   const upright = orbitSize.height > orbitSize.width; // the ring stands up beside the friend
   const ringMiddle = upright ? .5 : .53;
-  const orbs = WARDROBE_CATEGORIES.map((item, index) => {
-    let theta = (index - orbitAngle) * twoPi / WARDROBE_CATEGORIES.length;
-    theta -= (upright ? .19 : .1) * Math.sin(2 * theta); // more equal steps: nothing hides behind its neighbour at the narrow ends
+  const along = upright ? orbitSize.height * .416 : orbitSize.width * (orbitSize.width < 500 ? .40 : .445), across = upright ? orbitSize.width * .328 : orbitSize.height * .31;
+  const ringWay = useMemo(() => wayAround(along, across), [along, across]);
+  const orbs = RING.map((item, index) => {
+    const theta = evenStep((index - orbitAngle) / RING.length, ringWay);
     const depth = Math.cos(theta);
     // The front of the ring is the side towards the friend: above, or left when it stands up.
-    const x = upright ? -depth * orbitSize.width * .328 : Math.sin(theta) * orbitSize.width * (orbitSize.width < 500 ? .40 : .445);
-    const y = upright ? Math.sin(theta) * orbitSize.height * .416 : -depth * orbitSize.height * .31;
+    const x = upright ? -depth * across : Math.sin(theta) * along;
+    const y = upright ? Math.sin(theta) * along : -depth * across;
     return {item, index, x, y, depth, scale: .75 + .25 * (depth + 1) / 2, z: Math.round(30 + depth * 10)};
   });
 
@@ -240,6 +259,12 @@ export default function Snow360StyleStudioPanel({
   });
   // Goggles are worn up, or over the eyes; choosing a place also puts them on.
   const chooseGoggles = place => setOutfit?.(values => ({...wearing(values, {accessory: current.id}), goggles: place}));
+  // The friend's own colours: every friend keeps its look while another one is chosen.
+  const look = outfit?.furs?.[character] ?? null;
+  const chooseLook = next => setOutfit?.(values => {
+    const {[values.character]: _, ...furs} = values.furs || {};
+    return {...values, furs: next ? {...furs, [values.character]: next} : furs};
+  });
   const chooseCharacter = id => setOutfit?.(values => ({...values, character: id}));
   // Welcome writes the outfit (character + every slot) to localStorage.
   const save = () => onSave?.();
@@ -321,6 +346,15 @@ export default function Snow360StyleStudioPanel({
       .s360-v5-hue.is-standard::-moz-range-thumb{opacity:.45}
       .s360-v5-hue:focus-visible{outline:3px solid #ac7ce2;outline-offset:1px;border-radius:999px}
       .s360-v5-goggles{display:flex;gap:6px;margin:3px 0 1px}
+      /* The colours of the friend itself: little faces, what to colour, and two bars. */
+      .s360-v5-tile.is-look svg{display:block;width:100%;aspect-ratio:1.12;pointer-events:none;filter:drop-shadow(0 3px 3px #ab91b538)}
+      .s360-v5-parts{display:flex;justify-content:center;gap:6px;margin:4px 0 2px}
+      .s360-v5-parts .s360-v5-standard{display:flex;align-items:center;gap:6px;padding:5px 12px 5px 8px}
+      .s360-v5-parts i{width:18px;height:18px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 1px 5px #6d4a7c55}
+      .s360-v5-parts .is-back{padding:5px 11px;font-size:15px}
+      .s360-v5-parts .is-back:disabled{opacity:.4;cursor:default}
+      .s360-v5-bars{width:min(360px,calc(100% - 24px))}
+      .s360-v5-bars .s360-v5-hue{display:block;width:100%}
       .s360-v5-dye{position:absolute;top:5px;left:5px;width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 7px #6d4a7c55}
       .s360-v5-popup-foot{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;padding-top:3px;color:#5f4a75;text-align:center;text-shadow:0 1px 5px #fff,0 0 9px #fff}
       .s360-v5-popup-foot strong{font-size:14px;line-height:1.25}
@@ -448,7 +482,7 @@ export default function Snow360StyleStudioPanel({
       </div>
       <div className="s360-v5-row" style={{marginTop:12}}>
         {!tent && <button type="button" className="s360-v5-chip" aria-pressed={mirror} onClick={() => setMirror?.(!mirror)}>{mirror ? "✧ Mirror on" : "✧ Mirror off"}</button>}
-        <button type="button" className="s360-v5-chip" onClick={() => {setOutfit?.(values => ({...EMPTY_SNOW360_OUTFIT, character: values.character}));setClip?.("Idle_Breathe");setCameraView?.("front");}}>Reset</button>
+        <button type="button" className="s360-v5-chip" onClick={() => {setOutfit?.(values => {const {[values.character]: _, ...furs} = values.furs || {}; return {...EMPTY_SNOW360_OUTFIT, character: values.character, furs};});setClip?.("Idle_Breathe");setCameraView?.("front");}}>Reset</button>
       </div>
     </aside>}
 
@@ -492,6 +526,7 @@ export default function Snow360StyleStudioPanel({
         </header>
         <div className="s360-v5-grid" key={category.id} ref={gridRef} role="group" aria-label={`${category.label}: tap to try on`} onKeyDown={onGridKey}>
           <Glass shapes={tiles} style={{left: 0, top: 0, width: "100%", height: Math.max(...tiles.map(([, y,, h]) => y + h))}}/>
+          {category === COLOURS && <FriendLookTiles friendId={character} look={look} onLook={chooseLook}/>}
           {category.items.map(item => {
             const wearable = item.ready && isWardrobeItemAvailable(item, character), worn = isSelected(item);
             return <button key={item.id} type="button" aria-pressed={worn} title={item.label}
@@ -503,12 +538,12 @@ export default function Snow360StyleStudioPanel({
           })}
         </div>
         <footer className="s360-v5-popup-foot">
-          <strong aria-live="polite">{!current || current.id === "none" ? "Tap a picture to try it on ♡" : current.label}</strong>
+          <strong aria-live="polite">{category === COLOURS ? (!look ? `${characterInfo.label} in its own colours` : FRIEND_LOOKS.find(one => sameLook(one, look))?.label ?? "Your very own mix ♡") : !current || current.id === "none" ? "Tap a picture to try it on ♡" : current.label}</strong>
           {showGoggles && <div className="s360-v5-goggles" role="group" aria-label="Where to wear the goggles">
             {[[null, outfit?.hat ? "On the hat" : "On the forehead"], ["eyes", "Over the eyes"]].map(([place, label]) => <button key={label} type="button" className="s360-v5-standard"
               aria-pressed={outfit?.accessory === current.id && cleanGoggles(outfit?.goggles) === place} onClick={() => chooseGoggles(place)}>{label}</button>)}
           </div>}
-          {showColours ? <div className="s360-v5-colours" role="group" aria-label={`Colour of ${current.label}`}>
+          {category === COLOURS ? <FriendColourBars friendId={character} look={look} part={furPart} setPart={setFurPart} onLook={chooseLook}/> : showColours ? <div className="s360-v5-colours" role="group" aria-label={`Colour of ${current.label}`}>
             <button type="button" className="s360-v5-standard" aria-pressed={currentHue === null} onClick={chooseStandard}>Standard</button>
             <input type="range" className={`s360-v5-hue ${currentHue === null ? "is-standard" : ""}`} min="0" max="359" step="1"
               value={currentHue ?? ownHue(current.id)} onChange={event => chooseColour(Number(event.target.value))}
