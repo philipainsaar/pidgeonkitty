@@ -308,6 +308,17 @@ def climb(t):                                           # tummy on the wall, one
     s = cos(TAU * (t - .31)); r = cos(TAU * (t - .42)); b = cos(2 * TAU * (t - .36))
     d = pose(.006 * b, -.030, -.022 * s, .02, -.075 * s, -.05 * r, -.03 + .02 * b, -.05 * s, -.13 * r, -.57 - .03 * b, .06 * s, .10 * r, footL=(-.02, -.24 + bl, fl, -1.2), footR=(.02, -.24 + br, fr, -1.2), tail=(.30 * sin(TAU * (t - .2)), .06), eyes=0)
     d['paw_L'], d['paw_R'] = (dict(place=(.36, h, WALL - .064 - a), slide=(.02, .08)) for h, a in ((hl, al), (hr, ar))); return d
+def climb_fast(t):                                      # up a wall as fast as it runs: a short grab, paw after paw, and a long leap to the next; it wriggles like a lizard
+    p = TAU * t; T, V = 18 / 24, 1.87
+    def grip(ph, mid, on, off, over=.045):                         # holds on and is carried down as fast as the friend gets up, then off the wall and up to the next hold
+        c = (t + ph) % 1; far = V * T * on; top = mid + far / 2
+        if c < on: return top - far * c / on, 0
+        u = (c - on) / (1 - on); v = min(over, V * T * (1 - on) * .12); return flow(u, (0, top - far), (.12, top - far - v), (.84, top + v), (1, top)), off * sin(math.pi * u) ** .8
+    (hl, al), (hr, ar), (fl, bl), (fr, br) = grip(0, .565, .19, 1), grip(.5, .565, .19, 1), grip(.5, .112, .14, .080, .008), grip(0, .112, .14, .080, .008)
+    w = cos(p - .35); s = cos(p - 1.1); b = sin(2 * p - 2.5)
+    d = pose(.020 * b, -.030, -.014 * s, .03, -.060 * w, .05 * w, -.02 + .025 * b, .190 * w, .09 * w, -.61 - .03 * sin(2 * p - 3.2), -.085 * cos(p - .6), -.08 * cos(p - .6), squash=-.014 - .016 * b,
+             footL=(-.025, -.24 + bl, fl, -1.2), footR=(.025, -.24 + br, fr, -1.2), tail=(.20 * cos(p - 1.5), -.16 + .06 * b), antL=(0, -.24 - .05 * b), antR=(0, -.24 - .05 * b), eyes=0)
+    d['paw_L'], d['paw_R'] = (dict(place=(.42 + .10 * a, h, WALL - .071 - .055 * a), slide=(0, .06, .03 * k)) for h, a, k in ((hl, al, w), (hr, ar, -w))); return d
 EDGE = dict(place=(.31, LEDGE + .060, WALL + .005), slide=(.02, .10, .05))      # both paws over the edge
 def ledge_hold(t):                                      # hangs on with its chin up, looks about, feet kicking
     p = TAU * t; b = sin(2 * p); look = tr(t, (0, 0), (.12, 0), (.24, 1), (.40, 1), (.56, -1), (.74, -1), (.88, 0)); k = sin(3 * p)
@@ -712,6 +723,7 @@ MOVES = {
     'Crouch_Walk': (28, True, sneak, 1, .7, .5, 'NEW: tiptoes, deep in the knees'),
     'Crawl': (24, True, crawl, 1, .7, .4, 'NEW: on all fours'),
     'Climb_Wall': (30, True, climb, 1, .7, .4, 'NEW: up a wall, tummy first'),
+    'Climb_Fast': (18, True, climb_fast, 1, .8, .25, 'NEW: up a wall at a run, in long leaps'),
     'Ledge_Hold': (96, True, ledge_hold, 2, 1.0, .6, 'NEW: hangs on to an edge and looks about'),
     'Ledge_Up': (54, False, ledge_up, 1, .20, .16, 'NEW: pulls itself up and wriggles over'),
     'Sit_Down': (20, False, SIT_DOWN, 0, .18, .14, 'NEW: plop, on its bottom'),

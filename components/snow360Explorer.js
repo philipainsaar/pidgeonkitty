@@ -32,12 +32,12 @@ import { createWaterSlide } from "./snow360WaterSlide.js";
 import { createDiving } from "./snow360Dive.js";
 
 /** Metres a second. */
-export const SPEED = { walk: 1.7, run: 4, roll: 6, back: 1.1, crouch: 0.75, hurry: 1, crawl: 0.65, carry: 1.3, rush: 3.4, stoop: 0.75, push: 0.85, climb: 0.55, swim: 1.2, dart: 2.9, tow: 1, haul: 1.8, paddle: 1.2, hover: 2.7, dash: 4.1, glide: 3, sail: 4 };
+export const SPEED = { walk: 1.7, run: 4, roll: 6, back: 1.1, crouch: 0.75, hurry: 1, crawl: 0.65, carry: 1.3, rush: 3.4, stoop: 0.75, push: 0.85, climb: 0.55, scurry: 3.8, swim: 1.2, dart: 2.9, tow: 1, haul: 1.8, paddle: 1.2, hover: 4.8, dash: 6.6, glide: 3, sail: 4 };
 const AMBLES = 0.8, RUNS = 2.4;                                  // slower than that it walks, faster it runs, in between it trots
 const ROUND = 0.36, STEP = 0.14, HIGH = 1.45;                    // how wide a friend is, what it just steps up, how high it is for walls
 const PULL = 7.2, JUMP = 2.95, SINK = 0.62;                      // falls softly; a jump is 0.6 m high; sails down slowly
 const SWIMS = 0.53, STANDS = 0.46;                               // depth of water where it begins to swim and where it stands again
-const HOVER = 0.24, ONTO = 0.25;                                 // how high a ring with a friend on it floats over the snow; how soon the paws are on its edge
+const HOVER = 0.24, ONTO = 0.25, GRIP = 1.1;                                 // how high a ring with a friend on it floats over the snow; how soon the paws are on its edge; how well it holds its way there
 const AIRY = new Set(["air", "glide", "fling", "leap"]);
 const IDLES = ["Look_Around", "Tail_Swish", "HeadTilt_Curious", "Antenna_Wiggle"];
 /**
@@ -397,6 +397,7 @@ export function createExplorer(world, lengths = {}) {
     for (const off of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, PI]) {
       const heading = want.heading + off, x = place.x + sin(heading) * far, z = place.z + cos(heading) * far, to = solid(x, z, ROUND, place.y, ring);
       if (hypot(to.x - x, to.z - z) > 0.05) continue;
+      const slows = min(1, 1.6 / (hypot(ring.drift.x, ring.drift.z) || 1)); ring.drift.x *= slows; ring.drift.z *= slows; // it does not run into whoever hops off
       ring.drift.x -= sin(heading) * 0.6; ring.drift.z -= cos(heading) * 0.6; ring.drift.y -= 0.5; s.rides = null;
       const deep = water - ground(x, z) > SWIMS && floor(x, z, place.y) < water;
       hop(() => ({ x, y: deep ? water - 0.4 : floor(x, z, place.y + 0.3), z, heading }), 0.36, () => {
@@ -409,9 +410,18 @@ export function createExplorer(world, lengths = {}) {
   function splashIn(quiet) { drop(); enter("swim"); running = false; if (!quiet) tell("splash"); play("Float_Idle", { fade: 0.25 }); }
 
   function hang(touch) {                                                 // on to the wall
+    s.going = clamp(s.going, 0, SPEED.climb);                             // out of a run or a flight it does not whirr up it
     s.wall = touch; s.speed = 0; s.rise = 0; running = false;
     const up = touch.block.top - LEDGE;
     if (place.y >= up - 0.02) { place.y = up; enter("ledge"); play("Ledge_Hold", { fade: 0.2 }); } else { enter("climb"); play("Climb_Wall", { speed: 0, fade: 0.2 }); }
+  }
+  /** Over the edge it holds on to, if there is room to stand; with the run button in one go. */
+  function heaves(along, fast) {
+    if (along <= 0.3 || roof(place.x - s.wall.x * LEDGE_FORWARD, place.z - s.wall.z * LEDGE_FORWARD, s.wall.block.top) <= HIGH) return false;
+    s.heading = atan2(-s.wall.x, -s.wall.z);
+    const begins = fast ? 0.1 : 0, speed = fast ? 3 : 1.35;                // at a run it has swing enough, without the dip before the pull
+    enter("over"); play("Ledge_Up", { speed, fade: fast ? 0.1 : 0.18, startAt: begins }); s.since = begins * long("Ledge_Up") / speed;
+    return true;
   }
   const climbable = (touch) => touch?.block && !touch.block.sheer && touch.block.top - place.y > 0.75 && touch.block.bottom < place.y;
   /** Keeps it in front of the wall, not over its corner. */
@@ -610,7 +620,7 @@ export function createExplorer(world, lengths = {}) {
         const nx = dx / far, nz = dz / far, more = max(0, s.speed * (sin(s.heading) * nx + cos(s.heading) * nz)) * 1.08 + over * 3 - d.x * nx - d.z * nz;
         if (more > 0) { d.x += nx * more; d.z += nz * more; d.turn = clamp(d.turn + (nx * cos(s.heading) - nz * sin(s.heading)) * more * 0.4, -1.2, 1.2); }
       }
-      const dry = thing.seat && water - lies < floor(thing.x, thing.z, base), calm = Math.exp(-dt * (boards ? 6 : rides ? 0.9 + 0.5 * hovers(thing) : dry ? 5 : 0.75)); d.x *= calm; d.z *= calm; d.turn *= calm;
+      const dry = thing.seat && water - lies < floor(thing.x, thing.z, base), air = rides ? hovers(thing) : 0, pace = hypot(d.x, d.z), calm = Math.exp(-dt * (boards ? 6 : rides ? 0.9 + GRIP * air + 0.3 * (1 - air) * max(0, pace - 2) : dry ? 5 : 0.75)); /* whoever comes flying on to the water is slowed down by it */ d.x *= calm; d.z *= calm; d.turn *= calm;
       const x = thing.x + d.x * dt, z = thing.z + d.z * dt, to = solid(x, z, wide * 0.96, base, thing, rides ? 1.65 : 0.3), // the friend on it needs room too
          nx = to.x - x, nz = to.z - z, out = hypot(nx, nz), deep = water - ground(to.x, to.z), was = water - ground(thing.x, thing.z);
       if (out > 1e-6) {
@@ -619,14 +629,16 @@ export function createExplorer(world, lengths = {}) {
         d.x -= (1.3 * into * nx) / out; d.z -= (1.3 * into * nz) / out;
       }
       const goes = rides || dry || deep > lies - 0.03 || deep > was;                     // not farther up the shore than it floats
-      if (goes) { thing.x += clamp(to.x - thing.x, -0.09, 0.09); thing.z += clamp(to.z - thing.z, -0.09, 0.09); } else { d.x *= 0.5; d.z *= 0.5; }
+      if (goes) { const far = rides ? 0.13 : 0.09, mx = clamp(to.x - thing.x, -far, far), mz = clamp(to.z - thing.z, -far, far); thing.x += mx; thing.z += mz; if (rides) { place.x += mx; place.z += mz; } } else { d.x *= 0.5; d.z *= 0.5; }
       thing.afloat = goes; thing.turn = (thing.turn ?? 0) + (d.turn + 0.03 * sin(clock * 0.23 + i)) * dt;
       const low = floor(thing.x, thing.z, base), bob = sin(clock * 1.9 + i * 1.7), rest = water - lies + 0.011 * bob, up = max(low + (rides ? HOVER + 0.022 * bob : 0), rest), free = rest > low || rides ? 1 : 0;
-      d.y += ((up - thing.y) * (dry ? 26 : 42) - d.y * (dry ? 6.5 : 4.6)) * dt; thing.y += d.y * dt;
+      const rises = rides && dry && abs(up - d.up) < 0.06 ? max(-0.8, (up - d.up) / dt) : 0; d.up = up; // over a hill it rises with the snow, however fast it goes, and sails down behind it
+      d.y += ((up - thing.y) * (dry ? 26 : 42) - (d.y - rises) * (dry ? 6.5 : 4.6)) * dt; thing.y += d.y * dt;
       if (rides && !dry && d.y < -0.8 && thing.y <= water - lies && thing.y - d.y * dt > water - lies) tell("splash"); // from the shore on to the water
       if (thing.y < low) { thing.y = low; d.y = 0; }
-      const lean = (rides ? 0.02 : 0.05) * free; thing.tilt = [lean * sin(clock * 1.35 + i) + 0.05 * d.z * free, lean * cos(clock * 1.13 + 2 * i) - 0.05 * d.x * free];
+      const lean = (rides ? 0.02 : 0.05) * free, tips = 0.05 * free * min(1, 4 / (pace || 1)), leant = rides && thing.tilt; thing.tilt = [lean * sin(clock * 1.35 + i) + tips * d.z, lean * cos(clock * 1.13 + 2 * i) - tips * d.x];
       if (dry) { const [gx, gz] = slope(thing.x, thing.z); thing.tilt[0] -= gz; thing.tilt[1] += gx; } // over a slope it leans with the snow
+      if (leant) thing.tilt = thing.tilt.map((to, k) => leant[k] + (to - leant[k]) * min(1, dt * 7));                       // softly, like a cushion
       if (boards) { const heel = ringTilt(share); thing.tilt[0] -= heel * cos(s.climbs.heading); thing.tilt[1] += heel * sin(s.climbs.heading); }
     });
   }
@@ -803,25 +815,23 @@ export function createExplorer(world, lengths = {}) {
       else if (played() >= 1 || (s.since > 0.2 && want.amount > 0.3)) { s.going = abs(s.speed); enter("ground"); }
     },
 
-    climb(dt, want) {
+    climb(dt, want, input) {
       const up = atWall(dt), along = -(s.wall.x * sin(want.heading) + s.wall.z * cos(want.heading)) * want.amount;
       if (want.press || want.jump) { act({ kind: "drop" }); return; }
-      const speed = abs(along) > 0.3 ? SPEED.climb * Math.sign(along) : 0;
+      const moves = abs(along) > 0.3, fast = moves && input.run, speed = moves ? (fast ? SPEED.scurry : SPEED.climb) * Math.sign(along) : 0, move = fast || (s.move.name === "Climb_Fast" && abs(s.going) > 0.9) ? "Climb_Fast" : "Climb_Wall"; // out of a fast climb it slows down first
       s.going += (speed - s.going) * min(1, dt * 14);
       place.y = min(up, place.y + s.going * dt);
-      play("Climb_Wall", { speed: s.going / TRAVEL.Climb_Wall });
-      if (place.y >= up - 0.001) { enter("ledge"); play("Ledge_Hold", { fade: 0.22 }); }
+      play(move, { speed: s.going / TRAVEL[move], fade: 0.14 });
+      if (place.y >= up - 0.001 && !(fast && heaves(along, true))) { enter("ledge"); play("Ledge_Hold", { fade: 0.22 }); }
       const under = floor(place.x, place.z, place.y);
       if (place.y <= under + 0.001 && s.going < 0) { place.y = under; s.going = 0; enter("ground"); }
     },
-    ledge(dt, want) {
+    ledge(dt, want, input) {
       place.y = atWall(dt);
       const along = -(s.wall.x * sin(want.heading) + s.wall.z * cos(want.heading)) * want.amount;
       if (want.press) { act({ kind: "drop" }); return; }
-      if (s.since > 0.35 && (along > 0.3 || want.jump) && roof(place.x - s.wall.x * LEDGE_FORWARD, place.z - s.wall.z * LEDGE_FORWARD, s.wall.block.top) > HIGH) {
-        s.heading = atan2(-s.wall.x, -s.wall.z);
-        enter("over"); play("Ledge_Up", { speed: 1.35, fade: 0.18 });
-      } else if (s.since > 0.35 && along < -0.3) { s.going = 0; enter("climb"); play("Climb_Wall", { speed: 0, fade: 0.2 }); place.y -= 0.01; }
+      if (s.since > (input.run ? 0.12 : 0.35) && heaves(want.jump ? 1 : along, input.run)) return;
+      if (s.since > 0.35 && along < -0.3) { s.going = 0; enter("climb"); play("Climb_Wall", { speed: 0, fade: 0.2 }); place.y -= 0.01; }
     },
     over() {
       if (played() < 1) return;
@@ -899,12 +909,12 @@ export function createExplorer(world, lengths = {}) {
       s.going = s.speed; pushes(takes ? 0.5 : 0, dt);
     },
 
-    /** On a ring: it goes where the friend paddles, slowly, and drifts on. */
+    /** On a ring: on the water it goes where the friend paddles, slowly, and drifts on; over the snow it flies, faster than anybody runs. */
     ride(dt, want, input) {
-      const { drift: d } = s.rides, before = s.heading, air = hovers(s.rides), most = SPEED.paddle * (input.run ? 1.4 : 1) * (1 - air) + (input.run ? SPEED.dash : SPEED.hover) * 1.4 * air;
+      const { drift: d } = s.rides, before = s.heading, air = hovers(s.rides), most = SPEED.paddle * (input.run ? 1.4 : 1) * (1 - air) + (input.run ? SPEED.dash : SPEED.hover) * (0.9 + GRIP) * air;
       if (want.jump || want.press) { hopOff(want); return; }
       if (want.amount) {
-        face(want.heading, dt * (2.4 + 1.2 * air));
+        face(want.heading, dt * (2.4 + 2 * air));
         const on = most * want.amount * max(0, cos(turnTo(s.heading, want.heading))); d.x += sin(s.heading) * on * dt; d.z += cos(s.heading) * on * dt;
       } else s.heading += 0.05 * dt;
       s.rides.turn += s.heading - before; s.speed = hypot(d.x, d.z); s.going = want.amount ? s.speed : 0;

@@ -26,7 +26,7 @@ function visit(x, z, heading = 0) {
       const { place } = friend, went = Math.hypot(place.x - last.x, place.z - last.z);
       seen.add(friend.move.name);
       if (![place.x, place.y, place.z, friend.heading, friend.move.speed].every(Number.isFinite)) wrong.push("no number");
-      if (went > 0.08 && friend.mode !== "ground" && !climbs) wrong.push(`jumped ${went.toFixed(2)} m in ${friend.mode}`);
+      if (went > (friend.mode === "ride" ? 1.1 * SPEED.dash / 60 : 0.08) && friend.mode !== "ground" && !climbs) wrong.push(`jumped ${went.toFixed(2)} m in ${friend.mode}`);
       if (place.y < ground(place.x, place.z) - 0.05 && friend.mode !== "hoist") wrong.push(`${(ground(place.x, place.z) - place.y).toFixed(2)} m in the ground, ${friend.mode}`);
       last = { ...place };
       if (until?.(friend)) return true;
@@ -144,6 +144,41 @@ test("climbs the waffle hill step by step, pulls itself up, and comes down again
   assert.ok(low.go(5, { x: -1 }, ({ mode }) => mode === "ground")); low.fine();
   assert.ok(low.friend.place.y < 0.05);
   fine();
+});
+
+test("climbs slowly, or fast with the run button, up and down, and is over the edge sooner then", () => {
+  const wall = block("tower"), top = ({ mode, place }) => mode === "ground" && place.y > wall.top - 0.05, climbs = ({ mode }) => mode === "climb", took = {};
+  for (const run of [false, true]) {
+    const { friend, go, seen, fine } = visit(wall.x + wall.w / 2 + 2, wall.z, -Math.PI / 2), up = { x: -1, run };
+    assert.ok(go(4, up, climbs), "takes hold");
+    const grabs = friend.place.y; go(0.4, up); const from = friend.place.y; go(1, up);
+    assert.ok(Math.abs(friend.place.y - from - (run ? SPEED.scurry : SPEED.climb)) < 0.05, `${run ? "fast" : "slow"}: ${(friend.place.y - from).toFixed(2)} m in a second`);
+    assert.equal(friend.move.name, run ? "Climb_Fast" : "Climb_Wall"); assert.ok(friend.move.speed < (run ? 2.1 : 3)); assert.ok(from - grabs < SPEED.run * 0.4);
+    let time = 0; assert.ok(go(20, up, (now) => { time++; return top(now); }), "gets to the top"); took[run] = time / 60 + 1.4; // with the 1.4 s before
+    assert.equal(seen.has("Climb_Fast"), run); assert.equal(seen.has("Ledge_Hold"), !run, "fast it goes over the edge in one go"); fine();
+  }
+  assert.ok(took.true < 2.55 && took.false > 10, `${took.true.toFixed(2)} s fast, ${took.false.toFixed(1)} s slowly`); // the tower in two and a half seconds
+  assert.ok(SPEED.scurry < SPEED.run, "up a wall it is not faster than on the snow");
+  // from fast to slow, stop, and down again
+  const { friend, go, fine } = visit(wall.x + wall.w / 2 + 2, wall.z, -Math.PI / 2);
+  go(4, { x: -1, run: true }, climbs); go(0.7, { x: -1, run: true }); assert.equal(friend.move.name, "Climb_Fast");
+  let fastest = 0; go(0.6, { x: -1 }, ({ move }) => { fastest = Math.max(fastest, move.speed); return false; });
+  assert.equal(friend.move.name, "Climb_Wall"); assert.ok(fastest < 5, "no whirring paws on the way");
+  go(0.8, {}); const stays = friend.place.y; go(1, { run: true }); assert.ok(Math.abs(friend.place.y - stays) < 0.005); assert.equal(friend.move.name, "Climb_Wall", "holds on with a paw while it waits");
+  go(0.6, { x: -1, run: true }); const high = friend.place.y; go(0.5, { x: 1, run: true });
+  assert.ok(high - friend.place.y > 1, "down as fast"); assert.ok(friend.move.speed < 0 && friend.move.name === "Climb_Fast");
+  assert.ok(go(5, { x: 1, run: true }, ({ mode }) => mode === "ground")); assert.ok(friend.place.y < 0.1); fine();
+});
+
+test("whoever comes to a wall at a run, in a jump or sailing does not whirr up it", () => {
+  const wall = block("tower");
+  for (const run of [true, false]) for (const [name, jumps] of [["on foot", 0], ["jumping", 1], ["sailing", 2]]) {
+    const { friend, go, seen } = visit(wall.x + wall.w / 2 + (run ? 5 : 3.2), wall.z, -Math.PI / 2), on = { x: -1, run }; let most = 0;
+    go(0.5, on); if (jumps) { go(0.1, { ...on, jump: true }); go(0.35, on); } if (jumps > 1) go(0.1, { ...on, jump: true });
+    assert.ok(go(4, on, ({ mode }) => mode === "climb"), `${name}: takes hold`); if (jumps > 1) assert.ok(seen.has("Glide"));
+    go(0.5, on, ({ move }) => { most = Math.max(most, Math.abs(move.speed)); return false; });
+    assert.ok(most > 0.5 && most < 3.2, `${run ? "running" : "walking"}, ${name}: played ${most.toFixed(1)} times as fast`);
+  }
 });
 
 test("picks a gift up, carries it and puts it down where it stands then", () => {
@@ -422,11 +457,27 @@ test("out of the pond the ring hovers over the snow, and settles on the water ag
     const { friend, ring, go, near, press, wrong, fine, to } = beside(-2.6, 6.5); go(20, near, ({ offer }) => offer?.kind === "board"); press(); go(4, {}, ({ mode }) => mode === "ride"); go(1, {}); let last = ring.y, low = 9; for (const other of friend.things) if (other !== ring) other.z += 40;
     const over = () => ring.y - ground(ring.x, ring.z), watch = () => { if (Math.abs(ring.y - last) > 0.05) wrong.push("jerks"); last = ring.y; low = Math.min(low, over()); return false; };
     assert.ok(!go(4, to(-1, -3, { run }), watch)); assert.ok(POND.level - ground(friend.place.x, friend.place.z) < 0 && friend.mode === "ride", "out of the pond"); assert.ok(low > 0.04, `${low.toFixed(2)} m over the snow`); assert.equal(friend.move.name, "Ring_Sit");
-    go(2.5, to(0, -14, { run }), watch); assert.ok(friend.speed > (run ? 3 : 2) && friend.speed < (run ? 4.3 : 2.9), `${friend.speed.toFixed(1)} m a second`); assert.ok(over() > 0.17 && over() < 0.32);
+    go(2, to(0, -27, { run }), watch); assert.ok(friend.speed > 1.05 * SPEED.run && friend.speed < 1.05 * (run ? SPEED.dash : SPEED.hover), `${friend.speed.toFixed(1)} m a second`); assert.ok(over() > 0.17 && over() < 0.32);
     assert.ok(go(20, to(POND.x, POND.z, { run }), ({ place }) => { watch(); return Math.hypot(place.x - POND.x, place.z - POND.z) < 1.5; }), "back into the pond"); go(3, {}); assert.ok(wetBy(ring) > 0.1 && wetBy(ring) < 0.25); fine();
   }
   // Got off on the snow, it sinks down and waits there; then one can sit on it again.
   const { friend, ring, go, press, fine } = beside(2, -14); Object.assign(ring, { x: 2, z: -12.6, y: ground(2, -12.6) }); go(0.2, { z: 1 }); assert.equal(friend.offer.kind, "board"); press(); go(4, {}, ({ mode }) => mode === "ride"); go(1.5, { x: 1 }); go(1, {}); go(0.05, { jump: true }); assert.ok(go(3, {}, ({ mode }) => mode === "ground")); go(2.5, {}); assert.ok(!ring.drift && Math.abs(ring.y - ground(ring.x, ring.z)) < 0.01); fine();
+});
+
+test("over the snow the ring is faster than running, also where pictures come slowly, and the friend stays in its middle", () => {
+  assert.ok(SPEED.hover > SPEED.run && SPEED.dash > 1.5 * SPEED.run);
+  for (const [run, pictures] of [[false, 60], [true, 60], [false, 20], [true, 20]]) {
+    const { friend, ring, go, press, wrong, fine } = beside(2, -19.4); for (const other of friend.things) if (other !== ring) other.z += 60; Object.assign(ring, { x: 2, z: -18, y: ground(2, -18) }); go(0.2, { z: 1 }); press(); go(4, {}, ({ mode }) => mode === "ride"); go(1, {}); wrong.length = 0;
+    const what = `${run ? "fast" : "easy"}, ${pictures} pictures a second`; let low = 9, off = 0, before = { ...ring };
+    for (let i = 0; i < 2.2 * pictures; i++) { friend.step(1 / pictures, { x: -1, run }); low = Math.min(low, ring.y - ground(ring.x, ring.z)); off = Math.max(off, Math.hypot(friend.place.x - ring.x, friend.place.z - ring.z)); if (i === Math.round(1.7 * pictures)) before = { ...ring }; }
+    const speed = Math.hypot(ring.x - before.x, ring.z - before.z) / ((Math.ceil(2.2 * pictures) - 1 - Math.round(1.7 * pictures)) / pictures), most = run ? SPEED.dash : SPEED.hover;
+    assert.ok(speed > 0.95 * most && speed < 1.03 * most, `${what}: ${speed.toFixed(2)} m a second`); assert.ok(low > 0.15, `${what}: ${low.toFixed(2)} m over the snow`); assert.ok(off < 0.05, `${what}: ${off.toFixed(2)} m off the middle`); assert.ok(Math.hypot(...ring.tilt) < 0.3, what);
+    const from = { ...ring }; go(1 / 60, {}); wrong.length = 0; go(2, {}); assert.ok(friend.speed < 0.4 && Math.hypot(ring.x - from.x, ring.z - from.z) < 3.5, `${what}: comes to rest`); fine();
+  }
+  // Flying on to the pond it splashes, is slowed down by the water and stays there.
+  const { friend, ring, go, press, to, fine } = beside(-1, -4.4); for (const other of friend.things) if (other !== ring) other.z += 60; Object.assign(ring, { x: -1, z: -3, y: ground(-1, -3) }); go(0.2, { z: 1 }); press(); go(4, {}, ({ mode }) => mode === "ride"); go(1, {});
+  assert.ok(go(6, to(POND.x, POND.z, { run: true }), () => wetBy(ring) > 0 && POND.level - ground(ring.x, ring.z) > 0.4)); assert.ok(friend.speed > SPEED.run); let splashes = 0, heard = friend.event.at; go(3, {}, () => { if (friend.event.at !== heard) { heard = friend.event.at; if (friend.event.kind === "splash") splashes++; } return false; });
+  assert.ok(splashes === 1 && friend.speed < 0.6 && friend.mode === "ride" && POND.level - ground(ring.x, ring.z) > 0.2, `${splashes} splashes, ${friend.speed.toFixed(1)} m a second`); fine();
 });
 
 test("hovering, it goes round trees, walls and the edge of the world, and never under low beams", () => {

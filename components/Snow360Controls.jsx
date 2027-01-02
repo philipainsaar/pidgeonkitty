@@ -9,9 +9,9 @@ import { MENU_STYLE } from "./snow360MenuStyle";
  * `touch`: for thumbs instead of keys. `place`: "meadow" or "slope"; `tricks`: false in the game with the stars, "draw" or "buttons" for the others.
  */
 const MEADOW = {
-  keys: [[["W", "A", "S", "D"], ["walk"], "walk"], [["Shift"], ["run"], "run, swim fast"], [["Space"], ["jump", "glide"], "jump, again to glide"], [["E"], ["button"], "what the round button shows"], [["C"], ["duck", "dive"], "duck, dive in the water"], [["Q"], ["flip"], "roll"],
+  keys: [[["W", "A", "S", "D"], ["walk"], "walk"], [["Shift"], ["run"], "run, swim and climb fast"], [["Space"], ["jump", "glide"], "jump, again to glide"], [["E"], ["button"], "what the round button shows"], [["C"], ["duck", "dive"], "duck, dive in the water"], [["Q"], ["flip"], "roll"],
     [["1", "–", "5"], ["wave", "clap", "dance", "flip", "headstand"], "tricks"], [["6", "7"], ["hug", "five"], "close to a friend"], [["Shift", "Space"], ["leap"], "dolphin leap in the water"], [["N"], ["night"], "day and night"], [null, ["turn"], "drag to look around"], [null, ["nearer"], "turn the wheel to come closer"]],
-  touch: [[null, ["walk"], "left thumb: walk, farther to run"], [null, ["jump", "glide"], "jump, again to glide"], [null, ["duck", "dive"], "duck, dive in the water"], [null, ["button"], "a new round button: tap it to do what it shows"], [null, ["turn"], "drag to look around"], [null, ["nearer"], "two fingers to come closer"]],
+  touch: [[null, ["walk"], "left thumb: walk, farther to run or climb fast"], [null, ["jump", "glide"], "jump, again to glide"], [null, ["duck", "dive"], "duck, dive in the water"], [null, ["button"], "a new round button: tap it to do what it shows"], [null, ["turn"], "drag to look around"], [null, ["nearer"], "two fingers to come closer"]],
 };
 const SLOPE = {
   keys: (tricks) => [[["A", "D"], ["carve"], "carve"], [["W"], ["tuck"], "tuck, to go faster"], [["Space"], ["jump"], "jump"], [["Shift", "Space"], ["ramp"], "a very high jump"], tricks && [["1", "–", "0", "F"], ["turn360", "method", "backflip"], "tricks in the air"], [["C"], ["camera"], "camera"], [["P"], ["soon"], "break"]],

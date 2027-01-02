@@ -7,7 +7,7 @@
  *                   Roll_Forward out of a walk or a run and Roll_Backward out of steps backwards, once: the game moves the friend on (ROLLS)
  *   a jump          Jump_Start once, Jump_Air for as long as the friend is in the air, Jump_Land once. The game moves it up and down
  *                   and takes off when Jump_Start ends. In between once Flip_Forward, Flip_Backward or Headstand_Air (IN_THE_AIR).
- *   a wall          stand WALL in front of it, play Climb_Wall and move the friend up. With the edge LEDGE above the friend's
+ *   a wall          stand WALL in front of it, play Climb_Wall (slow) or Climb_Fast (a run up the wall) and move the friend up. With the edge LEDGE above the friend's
  *                   place: Ledge_Hold, then Ledge_Up once. After it the friend stands LEDGE higher and LEDGE_FORWARD further on:
  *                   move its place there and play the next move without a fade.
  *   sitting         Sit_Down once, Sit_Idle, Stand_Up once. On a bench: the friend's place is the top of the bench, near its front.
@@ -39,7 +39,7 @@
 import { Vector3 } from "three";
 
 /** Metres per second at normal speed. Play a move faster by the same factor when the friend goes faster. */
-export const TRAVEL = { Walk: 0.4, Walk_Back: 0.76, Trot: 1.38, Scamper: 3.24, Crouch_Walk: 0.26, Crawl: 0.22, Climb_Wall: 0.19, Carry_Walk: 0.57, Carry_Run: 3.00, Carry_Low: 0.33, Push: 0.29, Push_Low: 0.29, Push_Trot: 1.01, Push_Run: 2.93, Push_Heavy: 0.26, Pull_Walk: 1.38, Pull_Run: 3.24, Pull_Low: 0.33 };
+export const TRAVEL = { Walk: 0.4, Walk_Back: 0.76, Trot: 1.38, Scamper: 3.24, Crouch_Walk: 0.26, Crawl: 0.22, Climb_Wall: 0.19, Climb_Fast: 1.87, Carry_Walk: 0.57, Carry_Run: 3.00, Carry_Low: 0.33, Push: 0.29, Push_Low: 0.29, Push_Trot: 1.01, Push_Run: 2.93, Push_Heavy: 0.26, Pull_Walk: 1.38, Pull_Run: 3.24, Pull_Low: 0.33 };
 /** How many seconds a roll on the way takes, by how fast the friend goes; at a run it is over sooner and gets farther, and out of a run it whizzes along. */
 export const ROLLS = (speed) => Math.min(1, Math.max(0.64, 1.1 - 0.08 * speed));
 /**
@@ -102,7 +102,7 @@ export const BIG_BALL = 0.3;
 /** All moves whose arms can lie over another move. */
 export const ARMS_OF = { ...ON_THE_GO, [HUGS.name]: [0, 1] };
 /** Both paws are busy: a friend puts away what it holds. */
-export const NEEDS_PAWS = new Set(["Throw_Ball", "Tennis_Ready", "Tennis_Swing", "Roll_Forward", "Roll_Backward", "Flip_Forward", "Flip_Backward", "Headstand_Air", "Sit_Clap", "Crawl", "Climb_Wall", "Ledge_Hold", "Ledge_Up", "Pick_Up", "Carry_Idle", "Carry_Walk", "Carry_Run", "Carry_Low", "Carry_Jump_Start", "Carry_Jump_Air", "Carry_Jump_Land", "Carry_Glide", "Put_Down", "Push", "Push_Low", "Push_Trot", "Push_Run", "Push_Heavy", "Swim", "Swim_Fast", "Float_Idle", "Dive_Down", "Dive_Swim", "Dive_Dash", "Dive_Idle", "Water_Pop", "Carry_Swim", "Carry_Float", "Ring_Climb", "Ring_Sit", "Ring_Paddle", "Ring_Carry", "Give_Gift", "Get_Gift", "Hug_Gift", "Swing", "Pull_Idle", "Pull_Walk", "Pull_Run", "Pull_Low", "Drink_Tea", "Sit_Drink", "Sit_Eat", "Hug_Friend", "High_Five"]);
+export const NEEDS_PAWS = new Set(["Throw_Ball", "Tennis_Ready", "Tennis_Swing", "Roll_Forward", "Roll_Backward", "Flip_Forward", "Flip_Backward", "Headstand_Air", "Sit_Clap", "Crawl", "Climb_Wall", "Climb_Fast", "Ledge_Hold", "Ledge_Up", "Pick_Up", "Carry_Idle", "Carry_Walk", "Carry_Run", "Carry_Low", "Carry_Jump_Start", "Carry_Jump_Air", "Carry_Jump_Land", "Carry_Glide", "Put_Down", "Push", "Push_Low", "Push_Trot", "Push_Run", "Push_Heavy", "Swim", "Swim_Fast", "Float_Idle", "Dive_Down", "Dive_Swim", "Dive_Dash", "Dive_Idle", "Water_Pop", "Carry_Swim", "Carry_Float", "Ring_Climb", "Ring_Sit", "Ring_Paddle", "Ring_Carry", "Give_Gift", "Get_Gift", "Hug_Gift", "Swing", "Pull_Idle", "Pull_Walk", "Pull_Run", "Pull_Low", "Drink_Tea", "Sit_Drink", "Sit_Eat", "Hug_Friend", "High_Five"]);
 /** The top of a friend's head without ears and antennae, for low places: standing, crouching, crawling, pushing. Folded over they need 0.08 more. */
 export const HEAD_TOP = { Walk: 1.51, Crouch_Walk: 1.34, Crawl: 1.15, Push: 1.5, Push_Low: 1.37, Carry_Low: 1.37 };
 
