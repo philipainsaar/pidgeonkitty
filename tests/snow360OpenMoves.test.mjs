@@ -7,6 +7,7 @@ import { Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { CHARACTERS, REPO } from "../tools/character/control_rig/glb.mjs";
+import { takesHold } from "../components/snow360MeadowSounds.js";
 import { ARM_CHAINS } from "../components/snow360ArmChains.js";
 import { cloneSnow360Character, fitSnow360Outfit, wearSnow360Outfit } from "../components/snow360Dressing.js";
 import { friendFile } from "../components/snow360FriendFiles.js";
@@ -265,6 +266,16 @@ test("climbing fast, a paw and the other foot hold on while the friend passes th
       for (let k = first; k <= last; k++) assert.ok(rows[k].near[paw] < 0.02, `${name}: ${paw} ${(100 * rows[k].near[paw]).toFixed(1)} cm from the wall at ${k}/${N}`);
       assert.ok(Math.abs(speed - TRAVEL.Climb_Fast) < 0.4, `${name}: ${paw} goes down ${speed.toFixed(2)} m/s, the friend goes up ${TRAVEL.Climb_Fast}`);
       assert.ok(Math.max(...rows.map(({ near }) => near[paw])) > 0.07, `${name}: lifts ${paw} off the wall`);
+    }
+  }
+});
+
+test("climbing can be heard: each paw takes hold once a round, slow and fast, up and down", () => {
+  for (const name of ["Climb_Wall", "Climb_Fast"]) {
+    const N = 48, [[who, { look }]] = friends, highs = Array.from({ length: N }, (_, k) => { const sum = { pawL: [0, 0], pawR: [0, 0] }; look(name, k / N, (part, { y }) => { if (sum[part]) { sum[part][0] += y; sum[part][1]++; } }); return { pawL: sum.pawL[0] / sum.pawL[1], pawR: sum.pawR[0] / sum.pawR[1] }; });
+    for (const way of [1, -1]) for (const step of [1, 4]) for (const part of ["pawL", "pawR"]) { // at every picture, or on a slow phone at every fourth
+      const paw = {}; let heard = 0; for (let k = 0; k < 6 * N; k += step) if (takesHold(paw, highs[(((way * k) % N) + N) % N][part], way)) heard++;
+      assert.ok(heard === 6 || heard === 5, `${who}, ${name}, ${way > 0 ? "up" : "down"}: ${part} heard ${heard} times in 6 rounds`);
     }
   }
 });

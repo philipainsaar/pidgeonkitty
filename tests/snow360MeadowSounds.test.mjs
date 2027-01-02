@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMeadowSounds, quivers } from "../components/snow360MeadowSounds.js";
+import { createMeadowSounds, quivers, takesHold } from "../components/snow360MeadowSounds.js";
 
 /** An AudioContext that only notes down what is asked of it. */
 function listening({ sampleRate = 48000 } = {}) {
@@ -48,4 +48,20 @@ test("the voice of the lamb quivers, keeps its tune, and its last note stays a m
   for (let i = 1; i < baa.length; i++) assert.ok(baa[i][0] > baa[i - 1][0], "never back in time");
   const at = (t) => { const k = tune.findIndex(([when]) => when >= t), [a, b] = [tune[Math.max(0, k - 1)], tune[k < 0 ? tune.length - 1 : k]]; return a === b || b[0] === a[0] ? b[1] : a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]); };
   for (const [t, high] of baa) assert.ok(Math.abs(high / at(Math.min(t, 0.5)) - 1) < 0.1, `${high} at ${t}`);
+});
+
+test("a paw on a wall is heard each time it takes hold, up and down, and never while it only holds on", () => {
+  for (const way of [1, -1]) for (const rate of [60, 24]) { // it reaches on for most of a round, then the friend passes it
+    const paw = {}; let heard = 0; for (let i = 0; i <= 5 * 0.4 * rate; i++) { const u = (i / rate / 0.4) % 1; if (takesHold(paw, 0.5 + way * 0.15 * (u < 0.7 ? u / 0.7 : (1 - u) / 0.3), way)) heard++; }
+    assert.ok(heard === 5 || heard === 4, `${heard} times in five rounds, ${rate} pictures a second`);
+  }
+  const still = {}; for (let i = 0; i < 300; i++) assert.equal(takesHold(still, 0.5 + 0.004 * Math.sin(i / 3), 1), false, "breathing is no climbing");
+});
+
+test("higher up a wall the paws sound higher, and every wall can be heard", () => {
+  const ctx = listening(), pitches = [], tone = ctx.createOscillator; ctx.createOscillator = () => { const one = tone(); one.frequency.setValueAtTime = (pitch) => pitches.push(pitch); return one; };
+  const sounds = createMeadowSounds(ctx, false); sounds.wake(); pitches.length = 0;
+  for (const high of [0, 1]) for (const on of [undefined, "biscuit", "snow"]) { ctx.currentTime += 1; sounds.play("grip", { on, high }); }
+  assert.equal(pitches.length, 6); assert.ok(Math.min(...pitches.slice(3)) > 1.3 * Math.max(...pitches.slice(0, 3)), pitches.join(" "));
+  const from = ctx.log.starts.length; ctx.currentTime += 1; sounds.play("heave", { who: "alien-lamb" }); assert.ok(ctx.log.starts.length > from);
 });
