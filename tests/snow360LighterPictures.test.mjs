@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Bone, BoxGeometry, BufferAttribute, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, ShaderChunk, Skeleton, SkinnedMesh, SphereGeometry, Vector3 } from "three";
+import { Bone, BoxGeometry, BufferAttribute, Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, ShaderChunk, Skeleton, SkinnedMesh, SphereGeometry, Vector3 } from "three";
 import { lean, leanRange, leanStep, UNSEEN } from "../components/snow360Lean.js";
 import { leanReady, leanSteps } from "../components/snow360LeanSteps.js";
 import { borrowsBones, createSharedBones, givesBack, sharesBones } from "../components/snow360SharedBones.js";
@@ -33,6 +33,18 @@ test("what stands out of view is not drawn, and comes back with its place and si
   const spare = createSpares(scene), camera = eye(), at = new Vector3(), m = new Matrix4(); spare(camera, 800); assert.equal(many.count, 1); many.getMatrixAt(0, m); assert.equal(at.setFromMatrixPosition(m).z, -10);
   camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI); camera.updateMatrixWorld(); spare(camera, 800); assert.equal(many.count, 1); many.getMatrixAt(0, m); assert.equal(at.setFromMatrixPosition(m).z, 10);
   camera.position.set(0, 0, 120); camera.quaternion.identity(); camera.updateMatrixWorld(); spare(camera, 800); assert.equal(many.count, 3, "from far away all three are seen");
+});
+test("when its component writes the places again while most are out of view, all of them stay", () => {
+  const scene = new Scene(), many = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), 3), spots = [[0, 0, 10], [0, 0, -10], [40, 0, -10]], tones = ["#ff0000", "#00ff00", "#0000ff"], m = new Matrix4(), c = new Color(); many.userData = { ...STANDS };
+  const writes = () => { spots.forEach((at, i) => { many.setMatrixAt(i, m.makeTranslation(...at)); many.setColorAt(i, c.set(tones[i])); }); many.instanceMatrix.needsUpdate = many.instanceColor.needsUpdate = true; many.computeBoundingSphere(); };
+  writes(); scene.add(many); scene.updateMatrixWorld(true); let spare = createSpares(scene); const camera = eye(), looks = (x, z, turn) => { camera.position.set(x, 0, z); camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), turn); camera.updateMatrixWorld(); spare(camera, 800); };
+  const drawn = () => Array.from({ length: many.visible ? many.count : 0 }, (_, i) => { many.getMatrixAt(i, m); many.getColorAt(i, c); return `${new Vector3().setFromMatrixPosition(m).toArray()} #${c.getHexString()}`; }).sort(), all = spots.map((at, i) => `${at} ${tones[i]}`).sort();
+  looks(0, 0, 0); assert.deepEqual(drawn(), ["0,0,-10 #00ff00"]);
+  writes(); assert.equal(many.count, 1); looks(0, 0, 0); assert.deepEqual(drawn(), ["0,0,-10 #00ff00"], "at once, though the camera stands still"); // what the file watcher of the development server does
+  looks(0, 0, Math.PI); assert.deepEqual(drawn(), ["0,0,10 #ff0000"]); assert.ok(many.boundingSphere.radius > 20, "around all of them, or three.js leaves them out");
+  looks(40, 0, 0); assert.deepEqual(drawn(), ["40,0,-10 #0000ff"]); looks(0, 120, 0); assert.deepEqual(drawn(), all);
+  looks(0, -40, 0); assert.equal(many.visible, false); writes(); spare.end(); assert.deepEqual([many.visible, drawn()], [true, all], "afterwards everything is there again"); assert.ok(many.boundingSphere.radius > 20);
+  spare = createSpares(scene); looks(0, 120, 0); assert.deepEqual(drawn(), all, "and whoever comes next starts with all of them");
 });
 test("a shadow that falls into view keeps its thing", () => {
   const scene = new Scene(), tree = new InstancedMesh(new BoxGeometry(1, 20, 1), new MeshBasicMaterial(), 1); tree.userData = { ...STANDS }; tree.castShadow = true; tree.setMatrixAt(0, new Matrix4().makeTranslation(-7, 0, -9)); scene.add(tree); scene.updateMatrixWorld(true);

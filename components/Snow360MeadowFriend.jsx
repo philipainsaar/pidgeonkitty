@@ -32,10 +32,12 @@ import { settle } from "./snow360Neighbours";
 import { BED, onJelly } from "./snow360Toys";
 import { FLIGHT } from "./snow360Sky";
 import { STUDIO_RING } from "./snow360StudioRing.js";
+import { takesHold } from "./snow360MeadowSounds";
 import { frameFriend, glide, slideView } from "./snow360StudioFrame";
 
 /** Behind everything round: the heavier, the deeper and the wider it sinks in. */
 const furrowOf = ({ id, r, ...thing }) => { const sinks = Math.min(1, 0.25 + 0.55 * weightOf({ r, ...thing })); return Object.assign(createFurrow({ half: r * (0.36 + 0.24 * sinks), deep: 0.018 + 0.036 * sinks + 0.016 * Math.max(0, r - 0.5) }), { name: id }); };
+const WALLS = { waffle: "biscuit", bench: "biscuit", stool: "biscuit", snow: "snow" }; // what paws feel there; everything else is smooth
 const FEET = ["Bone_002", "Bone_005"], PAWS = ["Bone_011", "Bone_016"], SINKS = 0.013; // the soles press a little into the snow
 const UP = new THREE.Vector3(0, 1, 0), TUNNEL = BLOCKS.find(({ id }) => id === "tunnel");
 
@@ -211,7 +213,13 @@ export default function Snow360MeadowFriend({ friendId, outfit: chosen, mobile, 
       }
       step.low = (step.low ?? up) + 0.0004; step.y = up;
     });
+    // Climbing is heard too: each paw that takes hold, the edge, and the way over it.
+    const grip = (strong) => { const { block } = friend.wall, low = friend.floor(place.x, place.z, place.y); sounds.play("grip", { on: WALLS[block.kind], strong, high: (place.y - low) / Math.max(3, block.top - low), fast: Math.abs(friend.going) > 1.4 }); };
+    if (friend.mode === "climb" && now.mode === "climb") { if (Math.abs(friend.going) > 0.05) for (const i of [2, 3]) if (takesHold(now.feet[i], bones[i][1] - place.y, Math.sign(friend.going))) grip(Math.abs(friend.going) > 1.4 ? 1.1 : 0.85); }
+    else for (const i of [2, 3]) { const hand = now.feet[i]; hand.was = undefined; hand.reach = hand.back = 0; }
     if (friend.mode !== now.mode) {
+      if (friend.wall && ((friend.mode === "climb" && now.mode !== "ledge") || friend.mode === "ledge")) grip(1);
+      if (friend.mode === "over") sounds.play("heave", { who: friendId }); else if (now.mode === "over" && friend.mode === "ground") sounds.play("land", { strong: 0.4 });
       if (friend.mode === "land" && !inWater && now.soles) for (const i of [0, 1]) foot(i, { deep: 1.3 }); // both feet at once, deeper
       if (friend.mode === "stand" && (now.mode === "sit" || now.mode === "gesture") && !inWater) press(place.x + fs * 0.04, place.z + fc * 0.04, { kind: SEAT });
       now.mode = friend.mode;

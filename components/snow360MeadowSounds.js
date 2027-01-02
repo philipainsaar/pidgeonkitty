@@ -13,7 +13,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), any = (a, b) => 
 const hertz = (note) => 440 * 2 ** ((note - 69) / 12);
 const VOLUME = 1, MUSIC = 0.5;
 /** How loud each sound is beside the others; measured, not guessed: steps lie near the music, a splash or a boing well above it. */
-const LEVELS = { step: 5.4, tumble: 2.6, splash: 4.4, jump: 4, flip: 1.7, creak: 5, rope: 5, slide: 5, skate: 3.4, pirouette: 1.6, freeze: 1.6, pick: 4, put: 3.6, land: 2.8, boing: 2.6, plop: 2.7, ripple: 4, hop: 3, hello: 2, love: 1.8, give: 1.3, open: 1.4, party: 1.2, bell: 1.3, slurp: 3.6, bite: 3.4, yum: 1.9, star: 1.4, clap: 6.4, dance: 1.1, along: 1.8, glad: 1.7, five: 4.6, hug: 1.2, winds: 1.5, whirl: 1.5, fly: 2, catch: 1.5, rapids: 3, whee: 1.9, slosh: 4, plunge: 5, bubble: 2.2, pop: 2.6, pat: 3, stack: 2.6, deco: 1.9, awake: 1.4, coo: 2, puff: 3, curtain: 3.4, tada: 1.5, wears: 1.8, trick: 1.7, dive: 4.2, surface: 3.6, leap: 3, dolphin: 4.6, swoop: 2.4, blub: 2.6, pearl: 1.5, kick: 3.4, throw: 1.9, toss: 3, bounce: 3, ping: 1.7, bonk: 3, rim: 1.6, net: 3.2, swish: 3.4, goal: 1.6, hoop: 1.6, caught: 3, dribble: 3, pock: 2.8, takes: 3, tick: 3, vacuum: 2, gulp: 2, spit: 2.4, rally: 1.5 };
+const LEVELS = { step: 5.4, grip: 5, heave: 4, tumble: 2.6, splash: 4.4, jump: 4, flip: 1.7, creak: 5, rope: 5, slide: 5, skate: 3.4, pirouette: 1.6, freeze: 1.6, pick: 4, put: 3.6, land: 2.8, boing: 2.6, plop: 2.7, ripple: 4, hop: 3, hello: 2, love: 1.8, give: 1.3, open: 1.4, party: 1.2, bell: 1.3, slurp: 3.6, bite: 3.4, yum: 1.9, star: 1.4, clap: 6.4, dance: 1.1, along: 1.8, glad: 1.7, five: 4.6, hug: 1.2, winds: 1.5, whirl: 1.5, fly: 2, catch: 1.5, rapids: 3, whee: 1.9, slosh: 4, plunge: 5, bubble: 2.2, pop: 2.6, pat: 3, stack: 2.6, deco: 1.9, awake: 1.4, coo: 2, puff: 3, curtain: 3.4, tada: 1.5, wears: 1.8, trick: 1.7, dive: 4.2, surface: 3.6, leap: 3, dolphin: 4.6, swoop: 2.4, blub: 2.6, pearl: 1.5, kick: 3.4, throw: 1.9, toss: 3, bounce: 3, ping: 1.7, bonk: 3, rim: 1.6, net: 3.2, swish: 3.4, goal: 1.6, hoop: 1.6, caught: 3, dribble: 3, pock: 2.8, takes: 3, tick: 3, vacuum: 2, gulp: 2, spit: 2.4, rally: 1.5 };
 
 /** A lullaby in three-four time, a bar a line: chord (lowest note first), then the melody [beat, note, how long]. */
 const C = [48, 55, 64], Em = [52, 59, 67], F = [53, 60, 69], G = [55, 62, 71], Am = [57, 64, 72], Dm = [50, 57, 65];
@@ -32,6 +32,16 @@ export const DANCE = { beats: 10, long: 5, low: [[0, 48], [1, 55], [2, 53], [3, 
 export const VOICES = { "alien-cat": 1.12, "alien-bear": 0.82, "alien-penguin": 1.2, "alien-koala": 1, "alien-kangaroo": 1.06, "alien-tiger": 0.9, "alien-lamb": 1.25 };
 /** Whose voice quivers, like a little "baa". */
 const BLEATS = new Set(["alien-lamb"]);
+/**
+ * A paw that climbs reaches on in the way the friend goes (`way`: 1 up, -1 down), takes hold, and is left behind. True once each time it takes hold.
+ * `up`: how high it is above the friend's feet; `paw` is kept from picture to picture.
+ */
+export function takesHold(paw, up, way) {
+  const on = (up - (paw.was ?? up)) * way; paw.was = up;
+  if (on > 0) { paw.reach = (paw.reach ?? 0) + on; paw.back = 0; } else paw.back = (paw.back ?? 0) - on;
+  if (paw.back < 0.012 || !(paw.reach > 0.05)) return false;
+  paw.reach = 0; return true;
+}
 /** The same tune, quickly going up and down a little; its last note stays a moment. */
 export function quivers(tune, much = 0.075, beat = 0.052) {
   const [from] = tune[0], to = tune.at(-1)[0] + 0.16, points = [];
@@ -102,6 +112,14 @@ export function createMeadowSounds(context = null, light = touches()) {
       tone(t, [[0, any(120, 145)], [0.06, 70]], { strong: 0.055 * strong, down: 0.07, wet: 0 });                                                   // the soft paw
       for (let k = 0; k < 4; k++) breath(t + k * any(0.011, 0.02), any(1500, 3300), { strong: any(0.02, 0.045) * strong, up: 0.004, down: any(0.02, 0.045), width: 1.5, wet: 0.06 }); // and the snow that gives way
     },
+    /** A soft paw takes hold of a wall: the higher up (0 to 1), the higher it sounds. Fast, it swishes on to the next hold. */
+    grip(t, { on: under = "wood", strong = 1, high = 0, fast = false }) {
+      const f = any(235, 262) * (1 + 0.7 * clamp(high)), rough = under === "biscuit" ? 2500 : under === "snow" ? 2000 : 1350;
+      tone(t, [[0, f * 1.4], [0.045, f]], { strong: 0.05 * strong, up: 0.004, down: fast ? 0.07 : 0.1, wet: 0.2 }); breath(t + 0.006, rough * any(0.9, 1.15), { to: rough * 0.6, strong: 0.034 * strong, up: 0.01, down: 0.05, width: 1.2, wet: 0.08 });
+      if (fast) breath(t + 0.06, 650, { to: 1700, strong: 0.016 * strong, up: 0.05, down: 0.06, width: 0.9 });
+    },
+    /** Up over the edge: a small "hup!", and plush that rubs on it. */
+    heave(t, { who }) { voice(t, who, [[0, 0.92], [0.08, 1.4]], { long: 0.11, strong: 0.05 }); breath(t + 0.05, 1000, { to: 520, strong: 0.03, up: 0.08, down: 0.22, width: 0.9 }); },
     jump(t) { breath(t, 500, { to: 1500, strong: 0.045, up: 0.05, down: 0.16 }); tone(t, [[0, 230], [0.14, 420]], { strong: 0.035, up: 0.02, down: 0.14 }); },
     land(t, { strong = 1 }) { tone(t, [[0, 130], [0.1, 58]], { strong: 0.13 * strong, down: 0.13, wet: 0.1 }); breath(t, 1500, { to: 600, strong: 0.08 * strong, down: 0.17 }); },
     tumble(t, { who }) { // over it goes: a soft bump, snow, another bump, and a little hoop!
