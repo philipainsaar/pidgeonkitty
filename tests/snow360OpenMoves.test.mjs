@@ -246,6 +246,29 @@ test("climbing, the friend holds on to the wall and stays out of it", () => {
   }
 });
 
+test("climbing fast, a paw and the other foot hold on while the friend passes them, then it leaps to the next hold", () => {
+  const { duration } = clip("Climb_Fast"), N = 48, HOLDS = 0.19; // a paw holds on for that much of the move: the left one from the start, the right one from the middle
+  for (const [name, { look }] of friends) {
+    let deepest = 0; const rows = [];
+    for (let k = 0; k < N; k++) {
+      const near = { pawL: 9, pawR: 9 }, high = { pawL: [0, 0], pawR: [0, 0] };
+      look("Climb_Fast", k / N, (part, { y, z }) => {
+        if (part === "soft") return;
+        deepest = Math.max(deepest, z - WALL);
+        if (near[part]) { near[part] = Math.min(near[part], WALL - z); high[part][0] += y; high[part][1]++; }
+      });
+      rows.push({ near, high: { pawL: high.pawL[0] / high.pawL[1], pawR: high.pawR[0] / high.pawR[1] } });
+    }
+    assert.ok(deepest < 0.015, `${name} is ${(100 * deepest).toFixed(1)} cm in the wall`);
+    for (const [paw, from] of [["pawL", 0], ["pawR", N / 2]]) {
+      const first = from + 2, last = from + Math.floor(HOLDS * N) - 1, speed = ((rows[first].high[paw] - rows[last].high[paw]) * N) / ((last - first) * duration);
+      for (let k = first; k <= last; k++) assert.ok(rows[k].near[paw] < 0.02, `${name}: ${paw} ${(100 * rows[k].near[paw]).toFixed(1)} cm from the wall at ${k}/${N}`);
+      assert.ok(Math.abs(speed - TRAVEL.Climb_Fast) < 0.4, `${name}: ${paw} goes down ${speed.toFixed(2)} m/s, the friend goes up ${TRAVEL.Climb_Fast}`);
+      assert.ok(Math.max(...rows.map(({ near }) => near[paw])) > 0.07, `${name}: lifts ${paw} off the wall`);
+    }
+  }
+});
+
 test("hanging on the ledge and climbing over it, the friend stays out of the wall", () => {
   for (const [name, { look }] of friends) {
     for (const move of ["Ledge_Hold", "Ledge_Up"]) for (const share of [...SHARES, 1]) {
